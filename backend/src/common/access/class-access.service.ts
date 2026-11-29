@@ -459,10 +459,51 @@ export class ClassAccessService {
 
   async liveResults(user: AccessUser, termId?: string) {
     if (!user.schoolId) throw new ForbiddenException('No school context is active');
+
+    const activityKey = (studentId: string, subjectId: string, resultTermId: string) =>
+      `${studentId}:${subjectId}:${resultTermId}`;
+
+    const computedRows = await this.prisma.computedResult.findMany({
+      where: {
+        schoolId: user.schoolId,
+        ...(termId ? { termId } : {}),
+        OR: [
+          { finalPercentage: { not: null } },
+          { totalRawScore: { not: null } },
+          { isAbsent: true },
+        ],
+        student: { status: 'ACTIVE' },
+      },
+      orderBy: [{ updatedAt: 'desc' }, { computedAt: 'desc' }],
+      take: 100,
+      include: {
+        subject: { select: { id: true, name: true, code: true } },
+        student: { select: { id: true, firstName: true, lastName: true } },
+        term: { select: { id: true, name: true, academicYearId: true } },
+        class: { select: { id: true, name: true } },
+      },
+    });
+    const seenComputedKeys = new Set<string>();
+    const computed = computedRows.filter((result) => {
+      const key = activityKey(result.studentId, result.subjectId, result.termId);
+      if (seenComputedKeys.has(key)) return false;
+      seenComputedKeys.add(key);
+      return true;
+    });
+
+    const legacyPairFilters = computed.map((result) => ({
+      studentId: result.studentId,
+      subjectId: result.subjectId,
+      termId: result.termId,
+    }));
     const results = await this.prisma.result.findMany({
-      where: { schoolId: user.schoolId, ...(termId ? { termId } : {}) },
+      where: {
+        schoolId: user.schoolId,
+        ...(termId ? { termId } : {}),
+        ...(legacyPairFilters.length > 0 ? { OR: legacyPairFilters } : {}),
+      },
       orderBy: { createdAt: 'desc' },
-      take: 30,
+      take: 100,
       include: {
         teacher: { select: { id: true, firstName: true, lastName: true } },
         subject: { select: { id: true, name: true, code: true } },
@@ -470,25 +511,7 @@ export class ClassAccessService {
         term: { select: { id: true, name: true, academicYearId: true } },
       },
     });
-    const studentIds = [...new Set(results.map((result) => result.studentId))];
-    const enrollments = await this.prisma.enrollment.findMany({
-      where: { schoolId: user.schoolId, studentId: { in: studentIds }, ...(termId ? { academicYearId: results[0]?.term?.academicYearId } : {}) },
-      select: { studentId: true, class: { select: { id: true, name: true } } },
-    });
-    const classes = new Map(enrollments.map((enrollment) => [enrollment.studentId, enrollment.class]));
-    const legacyActivities = results.map((result) => ({
-      id: result.id,
-      score: result.score,
-      timestamp: result.createdAt,
-      teacher: result.teacher,
-      subject: result.subject,
-      student: result.student,
-      term: result.term,
-      class: classes.get(result.studentId) || null,
-    }));
 
-    // Component-based entry is stored in StudentAssessmentResult until a final
-    // result is computed, so include it in live tracking as well.
     const componentResults = await this.prisma.studentAssessmentResult.findMany({
       where: {
         ...(termId ? { termId } : {}),
@@ -496,8 +519,8 @@ export class ClassAccessService {
         class: { schoolId: user.schoolId },
         student: { status: 'ACTIVE' },
       },
-      orderBy: { enteredAt: 'desc' },
-      take: 30,
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
       include: {
         subject: { select: { id: true, name: true, code: true } },
         student: { select: { id: true, firstName: true, lastName: true } },
@@ -506,28 +529,119 @@ export class ClassAccessService {
         assessmentDef: { select: { name: true, code: true } },
       },
     });
+
+    const legacyStudentIds = [...new Set(results.map((result) => result.studentId))];
+    const enrollments = await this.prisma.enrollment.findMany({
+      where: {
+        schoolId: user.schoolId,
+        studentId: { in: legacyStudentIds },
+        ...(termId
+          ? { academicYearId: computed[0]?.term?.academicYearId || results[0]?.term?.academicYearId }
+          : {}),
+      },
+      select: { studentId: true, class: { select: { id: true, name: true } } },
+    });
+    const classes = new Map(enrollments.map((enrollment) => [enrollment.studentId, enrollment.class]));
+
+    const teacherByKey = new Map<string, any>();
+    for (const result of results) {
+      const key = activityKey(result.studentId, result.subjectId, result.termId);
+      if (!teacherByKey.has(key)) teacherByKey.set(key, result.teacher);
+    }
+    const componentByKey = new Map<string, any>();
+    for (const result of componentResults) {
+      const key = activityKey(result.studentId, result.subjectId, result.termId);
+      if (!componentByKey.has(key)) componentByKey.set(key, result);
+    }
     const enteredByIds = [...new Set(componentResults.map((result) => result.enteredBy))];
     const enteredByUsers = await this.prisma.user.findMany({
       where: { id: { in: enteredByIds } },
       select: { id: true, firstName: true, lastName: true },
     });
-    const teachers = new Map(enteredByUsers.map((teacher) => [teacher.id, teacher]));
-    const componentActivities = componentResults.map((result) => {
-      const teacher = teachers.get(result.enteredBy);
+    const enteredByMap = new Map(enteredByUsers.map((teacher) => [teacher.id, teacher]));
+    for (const result of componentResults) {
+      const key = activityKey(result.studentId, result.subjectId, result.termId);
+      if (!teacherByKey.has(key)) teacherByKey.set(key, enteredByMap.get(result.enteredBy) || null);
+    }
+
+    const computedActivities = computed.map((result) => {
+      const key = activityKey(result.studentId, result.subjectId, result.termId);
+      const teacher = teacherByKey.get(key) || null;
       return {
         id: result.id,
-        score: result.isAbsent ? null : result.rawScore,
-        timestamp: result.enteredAt,
+        studentId: result.studentId,
+        subjectId: result.subjectId,
+        termId: result.termId,
+        classId: result.classId,
+        examType: result.examType,
+        score: result.isAbsent ? null : (result.finalPercentage ?? result.totalRawScore),
+        isAbsent: result.isAbsent,
+        timestamp: result.updatedAt ?? result.computedAt ?? result.createdAt,
         teacher,
+        teacherId: teacher?.id || null,
+        teacherName: teacher ? `${teacher.firstName} ${teacher.lastName}`.trim() : undefined,
         subject: result.subject,
         student: result.student,
         term: result.term,
         class: result.class,
-        assessmentDef: result.assessmentDef,
+        assessmentDef: componentByKey.get(key)?.assessmentDef || undefined,
       };
     });
 
-    return [...legacyActivities, ...componentActivities]
+    const seenKeys = new Set(computedActivities.map((activity) =>
+      activityKey(activity.studentId, activity.subjectId, activity.termId)));
+    const legacyActivities = results
+      .filter((result) => {
+        const key = activityKey(result.studentId, result.subjectId, result.termId);
+        if (seenKeys.has(key)) return false;
+        seenKeys.add(key);
+        return true;
+      })
+      .map((result) => ({
+        id: result.id,
+        studentId: result.studentId,
+        subjectId: result.subjectId,
+        termId: result.termId,
+        score: result.score,
+        timestamp: result.createdAt,
+        teacher: result.teacher,
+        teacherId: result.teacher?.id || null,
+        teacherName: result.teacher ? `${result.teacher.firstName} ${result.teacher.lastName}`.trim() : undefined,
+        subject: result.subject,
+        student: result.student,
+        term: result.term,
+        class: classes.get(result.studentId) || null,
+      }));
+
+    const componentActivities = componentResults
+      .filter((result) => {
+        const key = activityKey(result.studentId, result.subjectId, result.termId);
+        if (seenKeys.has(key)) return false;
+        seenKeys.add(key);
+        return true;
+      })
+      .map((result) => {
+        const teacher = teacherByKey.get(activityKey(result.studentId, result.subjectId, result.termId)) || null;
+        return {
+          id: result.id,
+          studentId: result.studentId,
+          subjectId: result.subjectId,
+          termId: result.termId,
+          score: result.isAbsent ? null : result.rawScore,
+          isAbsent: result.isAbsent,
+          timestamp: result.updatedAt ?? result.enteredAt,
+          teacher,
+          teacherId: teacher?.id || null,
+          teacherName: teacher ? `${teacher.firstName} ${teacher.lastName}`.trim() : undefined,
+          subject: result.subject,
+          student: result.student,
+          term: result.term,
+          class: result.class,
+          assessmentDef: result.assessmentDef,
+        };
+      });
+
+    return [...computedActivities, ...legacyActivities, ...componentActivities]
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
       .slice(0, 30);
   }
@@ -545,13 +659,13 @@ export class ClassAccessService {
     });
     return Promise.all(classes.map((classEntity) => this.runExclusive(async () => {
       const enrolled = await this.prisma.enrollment.count({ where: { schoolId: user.schoolId, classId: classEntity.id, academicYearId: term.academicYearId, status: 'ACTIVE', student: { status: 'ACTIVE' } } });
-      const enrolledFallback = await this.prisma.computedResult.findMany({ where: { schoolId: user.schoolId, classId: classEntity.id, termId: term.id, finalPercentage: { not: null }, student: { status: 'ACTIVE' } }, select: { studentId: true }, distinct: ['studentId'] }).then(r => r.length);
+      const enrolledFallback = await this.prisma.computedResult.findMany({ where: { schoolId: user.schoolId, classId: classEntity.id, termId: term.id, OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } }, select: { studentId: true }, distinct: ['studentId'] }).then(r => r.length);
       const effectiveEnrolled = enrolled || enrolledFallback;
       const subjects = await Promise.all(classEntity.classSubjects.map(async ({ subjectId, subject }) => {
         const [entered, componentEntered, computedEntered] = await Promise.all([
           this.prisma.result.findMany({ where: { schoolId: user.schoolId, termId: term.id, subjectId, student: { status: 'ACTIVE', enrollments: { some: { classId: classEntity.id, academicYearId: term.academicYearId, status: 'ACTIVE' } } } }, select: { studentId: true }, distinct: ['studentId'] }),
           this.prisma.studentAssessmentResult.findMany({ where: { classId: classEntity.id, termId: term.id, subjectId, student: { status: 'ACTIVE' }, OR: [{ rawScore: { not: null } }, { isAbsent: true }] }, select: { studentId: true }, distinct: ['studentId'] }),
-          this.prisma.computedResult.findMany({ where: { classId: classEntity.id, termId, subjectId, finalPercentage: { not: null }, student: { status: 'ACTIVE' } }, select: { studentId: true }, distinct: ['studentId'] }),
+          this.prisma.computedResult.findMany({ where: { classId: classEntity.id, termId, subjectId, OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } }, select: { studentId: true }, distinct: ['studentId'] }),
         ]);
         const enteredStudentIds = new Set([...entered, ...componentEntered, ...computedEntered].map((row) => row.studentId));
         const enteredCount = enteredStudentIds.size;

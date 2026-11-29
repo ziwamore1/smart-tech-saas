@@ -9,6 +9,7 @@ import Icon3D from '@/components/Icon3D';
 import { INSTITUTION_TYPE_LABELS, INSTITUTION_TYPE_FEATURES, InstitutionTypeCode } from '@/lib/institution-types';
 import { accessApi } from '@/lib/api';
 import { useSchoolSocket } from '@/lib/use-school-socket';
+import { mergeLiveActivities } from '@/lib/live-results';
 import SchoolPerformanceOverview from '@/components/dashboard/SchoolPerformanceOverview';
 
 export default function DashboardPage() {
@@ -117,7 +118,7 @@ export default function DashboardPage() {
       const res = await accessApi.getLiveResults(selectedTermId || currentTerm?.id);
       const data = res.data?.data || res.data || [];
       const results = Array.isArray(data) ? data : [];
-      setLiveActivities(results);
+      setLiveActivities((current) => mergeLiveActivities(current, results));
       return results;
     },
     enabled: !!canViewLive && !!user?.schoolId && !!currentTerm?.id,
@@ -126,7 +127,7 @@ export default function DashboardPage() {
 
   useSchoolSocket({
     'results:live': (activity) => {
-      setLiveActivities((current) => [activity, ...current.filter((item) => item.id !== activity.id)].slice(0, 30));
+      setLiveActivities((current) => mergeLiveActivities(current, [activity]));
     },
   });
 

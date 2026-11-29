@@ -841,7 +841,7 @@ export class TeacherService {
         subjectName,
         classId,
         className,
-      }).catch(() => {});
+      });
     }
 
     this.activityService?.publish({

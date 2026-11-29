@@ -25,6 +25,57 @@ export class ResultService {
     @Optional() private readonly activityService?: SchoolActivityService,
   ) {}
 
+  private async emitLiveResult(data: {
+    schoolId: string;
+    termId: string;
+    classId: string;
+    subjectId: string;
+    studentId: string;
+    score: number | null;
+    userId: string;
+    examType: string;
+    resultId?: string;
+  }) {
+    if (!this.schoolEvents) return;
+    try {
+      const timestamp = new Date();
+      const [teacher, subject, classEntity] = await Promise.all([
+        this.prisma.user.findUnique({
+          where: { id: data.userId },
+          select: { id: true, firstName: true, lastName: true },
+        }),
+        this.prisma.subject.findUnique({
+          where: { id: data.subjectId },
+          select: { id: true, name: true, code: true },
+        }),
+        this.prisma.class.findUnique({
+          where: { id: data.classId },
+          select: { id: true, name: true },
+        }),
+      ]);
+      this.schoolEvents.emitResultsLive(data.schoolId, {
+        id: data.resultId || `${data.studentId}:${data.subjectId}:${data.termId}:${data.examType}:${timestamp.getTime()}`,
+        studentId: data.studentId,
+        subjectId: data.subjectId,
+        termId: data.termId,
+        classId: data.classId,
+        examType: data.examType,
+        score: data.score,
+        savedBy: data.userId,
+        timestamp,
+        action: 'result-saved',
+        teacherName: teacher ? `${teacher.firstName} ${teacher.lastName}`.trim() : undefined,
+        className: classEntity?.name,
+        subjectName: subject?.name,
+        teacher,
+        class: classEntity,
+        subject,
+      });
+    } catch (error: any) {
+      this.logger.warn(`emitLiveResult failed: ${error.message}`);
+    }
+  }
+
   async findAll(
     schoolId: string,
     classId?: string,
@@ -435,6 +486,18 @@ export class ResultService {
           status: 'COMPUTED',
           computedAt: new Date(),
         },
+      });
+
+      void this.emitLiveResult({
+        schoolId,
+        termId,
+        classId: enrollment.classId,
+        subjectId,
+        studentId,
+        score,
+        userId: teacherId,
+        examType: normalizedExamType,
+        resultId: updated.id,
       });
 
       return updated;
@@ -1310,6 +1373,18 @@ export class ResultService {
     }], userId, normalizedExamType).catch(error =>
       this.logger.warn(`Assessment result sync failed: ${error.message}`),
     );
+
+    void this.emitLiveResult({
+      schoolId,
+      termId: result.termId,
+      classId: enrollment.classId,
+      subjectId: result.subjectId,
+      studentId: result.studentId,
+      score,
+      userId,
+      examType: normalizedExamType,
+      resultId: updated.id,
+    });
 
     return updated;
   }

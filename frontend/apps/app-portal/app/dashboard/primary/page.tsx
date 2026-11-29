@@ -10,6 +10,7 @@ import { TIER_ORDER, SubscriptionTier } from '@/types/subscription';
 import Icon3D from '@/components/Icon3D';
 import { SchoolLogo } from '@/components/SchoolLogo';
 import { useSchoolSocket } from '@/lib/use-school-socket';
+import { mergeLiveActivities } from '@/lib/live-results';
 import SchoolPerformanceOverview from '@/components/dashboard/SchoolPerformanceOverview';
 
 const GRADE_LABELS = ['Pre', '1', '2', '3', '4', '5', '6', '7'];
@@ -52,7 +53,7 @@ export default function PrimaryDashboardPage() {
       const res = await accessApi.getLiveResults(currentTerm?.id);
       const data = res.data?.data || res.data || [];
       const results = Array.isArray(data) ? data : [];
-      setLiveActivities(results);
+      setLiveActivities((current) => mergeLiveActivities(current, results));
       return results;
     },
     enabled: !!canViewLive && !!user?.schoolId && !!currentTerm?.id,
@@ -60,7 +61,7 @@ export default function PrimaryDashboardPage() {
   });
 
   useSchoolSocket({
-    'results:live': (activity) => setLiveActivities((current) => [activity, ...current.filter((item) => item.id !== activity.id)].slice(0, 30)),
+    'results:live': (activity) => setLiveActivities((current) => mergeLiveActivities(current, [activity])),
   });
 
   const { data: academicYears } = useQuery({
