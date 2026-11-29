@@ -909,6 +909,7 @@ export class ResultService {
                 studentId: item.studentId,
                 subjectId: item.subjectId,
                 termId: item.termId,
+                examType: normalizedExamType,
                 classId: classId || '',
                 schoolId,
                 totalRawScore: effectiveScore,
