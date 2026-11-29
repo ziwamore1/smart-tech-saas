@@ -189,6 +189,7 @@ export class ResultController {
       subjectId: string;
       termId: string;
       score: number;
+      examType?: string;
     },
     @Req() req: any,
   ) {
@@ -218,6 +219,7 @@ export class ResultController {
       body.score,
       req.user.roles || [],
       req.user.isSuperAdmin === true,
+      body.examType,
     );
   }
 
@@ -307,7 +309,7 @@ export class ResultController {
   @Roles(...RESULTS_ENTRY_ROLES)
   async update(
     @Param('id') id: string,
-    @Body() body: { score: number },
+    @Body() body: { score: number; examType?: string },
     @Req() req: any,
   ) {
     const userId = req.user.id;
@@ -318,6 +320,7 @@ export class ResultController {
       body.score,
       req.user.roles || [],
       req.user.isSuperAdmin === true,
+      body.examType,
     );
   }
 

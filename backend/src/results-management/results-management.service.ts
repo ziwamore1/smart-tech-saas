@@ -472,14 +472,18 @@ export class ResultsManagementService {
         const crResults = computedResults
           .filter((r) => r.studentId === student.id && (r.finalPercentage != null || r.totalRawScore > 0 || r.isAbsent))
           .map((cr) => {
+            const metadataAbsentCode = (cr.metadata as any)?.absentCode;
+            const absentCode = String(metadataAbsentCode || cr.finalRemark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase();
             return {
               ...cr,
               score: cr.isAbsent ? null : (cr.finalPercentage ?? cr.totalRawScore ?? null),
               grade: cr.finalGrade ?? null,
               remark: cr.finalRemark ?? null,
+              absentCode: cr.isAbsent ? (absentCode === 'A' ? 'A' : 'X') : null,
             };
           });
         return { ...student, results: crResults };
+
       }),
     };
   }

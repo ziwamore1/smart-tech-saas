@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { api, teacherApi, resultApi, termApi, assessmentApi, assessmentEngineApi, studentApi } from '@/lib/api';
 import { socket } from '@/lib/socket';
+import { EXAM_TYPE_OPTIONS } from '@/lib/exam-types';
 
 const PASS_THRESHOLD = 50;
 
@@ -31,12 +32,20 @@ export default function TeacherResultsPage() {
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedTerm, setSelectedTerm] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('all');
+  const [selectedExamType, setSelectedExamType] = useState('END_TERM');
   const [selectedAssessmentType, setSelectedAssessmentType] = useState('');
   const [entryMode, setEntryMode] = useState<EntryMode>('single');
   const [scores, setScores] = useState<Record<string, number>>({});
   const [absentCells, setAbsentCells] = useState<Set<string>>(new Set());
+  const [absentCodes, setAbsentCodes] = useState<Record<string, 'X' | 'A'>>({});
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isBulkEntry, setIsBulkEntry] = useState(false);
+
+  useEffect(() => {
+    setScores({});
+    setAbsentCells(new Set());
+    setAbsentCodes({});
+  }, [selectedClass, selectedTerm, selectedSubject, selectedExamType, selectedAssessmentType]);
 
   useEffect(() => {
     const schoolId = user?.schoolId;
@@ -181,6 +190,7 @@ export default function TeacherResultsPage() {
           assessmentDefId: selectedAssessmentType,
           rawScore: data.score,
           maxScore: config?.maxScore || 100,
+          examType: selectedExamType,
           enteredBy: user?.id || '',
         });
       }
@@ -189,6 +199,7 @@ export default function TeacherResultsPage() {
         subjectId: selectedSubject,
         termId: selectedTerm,
         score: data.score,
+        examType: selectedExamType,
       });
     },
     onSuccess: () => {
@@ -204,14 +215,18 @@ export default function TeacherResultsPage() {
   });
 
   const bulkEnterScoresMutation = useMutation({
-    mutationFn: (scoreList: Array<{ studentId: string; subjectId: string; score: number }>) =>
+    mutationFn: (scoreList: Array<{ studentId: string; subjectId: string; score: number; isAbsent?: boolean; absentCode?: 'X' | 'A' }>) =>
       resultApi.createBulk(
         scoreList.map(s => ({
           studentId: s.studentId,
           subjectId: s.subjectId,
           termId: selectedTerm,
           score: s.score,
-        }))
+          isAbsent: s.isAbsent,
+          absentCode: s.absentCode,
+          examType: selectedExamType,
+        })),
+        selectedExamType,
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['results'] });
@@ -276,11 +291,17 @@ export default function TeacherResultsPage() {
       : classSubjects.filter((s: any) => (s.subject?.id || s.subjectId || s.id) === selectedSubject);
 
   const handleSaveAll = () => {
-    const scoreList: Array<{ studentId: string; subjectId: string; score: number }> = [];
+    const scoreList: Array<{ studentId: string; subjectId: string; score: number; isAbsent?: boolean; absentCode?: 'X' | 'A' }> = [];
 
     absentCells.forEach(key => {
       const [studentId, subjectId] = key.split('|');
-      scoreList.push({ studentId, subjectId, score: 0 });
+      scoreList.push({
+        studentId,
+        subjectId,
+        score: 0,
+        isAbsent: true,
+        absentCode: absentCodes[key] || 'X',
+      });
     });
 
     Object.entries(scores)
@@ -425,6 +446,19 @@ export default function TeacherResultsPage() {
           </div>
 
           <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Exam Type</label>
+            <select
+              value={selectedExamType}
+              onChange={(e) => setSelectedExamType(e.target.value)}
+              className="w-full px-3 py-2 border rounded-lg"
+            >
+              {EXAM_TYPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">Assessment Type</label>
             <select
               value={selectedAssessmentType}
@@ -540,7 +574,7 @@ export default function TeacherResultsPage() {
                             {absentCells.has(scoreKey) && (
                               <div className="mb-1">
                                 <span className="px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">
-                                  Absent
+                                  Absent ({absentCodes[scoreKey] || existing?.absentCode || 'X'})
                                 </span>
                               </div>
                             )}
@@ -559,6 +593,7 @@ export default function TeacherResultsPage() {
                                 const val = e.target.value.trim().toUpperCase();
                                 if (val === 'X' || val === 'A') {
                                   setAbsentCells(prev => new Set(prev).add(scoreKey));
+                                  setAbsentCodes(prev => ({ ...prev, [scoreKey]: val }));
                                   setScores(prev => {
                                     const next = { ...prev };
                                     delete next[scoreKey];
@@ -566,6 +601,7 @@ export default function TeacherResultsPage() {
                                   });
                                 } else {
                                   setAbsentCells(prev => { const next = new Set(prev); next.delete(scoreKey); return next; });
+                                  setAbsentCodes(prev => { const next = { ...prev }; delete next[scoreKey]; return next; });
                                   setScores(prev => ({
                                     ...prev,
                                     [scoreKey]: val ? Number(val) : 0,

@@ -325,7 +325,9 @@ export class ResultService {
     score: number,
     roles: string[] = [],
     isSuperAdmin = false,
+    examType?: string,
   ) {
+    const normalizedExamType = normalizeExamType(examType);
     const term = await this.prisma.term.findUnique({
       where: { id: termId },
       include: { academicYear: true },
@@ -396,12 +398,13 @@ export class ResultService {
             studentId,
             subjectId,
             termId,
-            examType: 'END_TERM',
+            examType: normalizedExamType,
           },
         },
         update: {
           classId: enrollment.classId,
           schoolId,
+
           totalRawScore: score,
           finalPercentage: score,
           finalGrade: gradeData.grade,
@@ -415,6 +418,7 @@ export class ResultService {
           studentId,
           subjectId,
           termId,
+          examType: normalizedExamType,
           classId: enrollment.classId,
           schoolId,
           totalRawScore: score,
@@ -454,12 +458,13 @@ export class ResultService {
             studentId,
             subjectId,
             termId,
-            examType: 'END_TERM',
+            examType: normalizedExamType,
           },
         },
         update: {
           totalRawScore: score,
           finalPercentage: score,
+
           finalGrade: gradeData.grade,
           finalRemark: gradeData.remark,
           points: gradeData.points,
@@ -471,6 +476,7 @@ export class ResultService {
           studentId,
           subjectId,
           termId,
+          examType: normalizedExamType,
           classId: enrollment.classId,
           schoolId,
           totalRawScore: score,
@@ -485,7 +491,7 @@ export class ResultService {
       });
 
       // Ensure ResultSheet exists, then update counts and auto-submit
-      const sheetInfo = await this.ensureSheet(schoolId, enrollment.classId, termId, term.academicYearId, userId);
+      const sheetInfo = await this.ensureSheet(schoolId, enrollment.classId, termId, term.academicYearId, userId, normalizedExamType);
       if (!sheetInfo.justCreated) {
         await this.prisma.resultSheet.updateMany({
           where: { classId: enrollment.classId, termId, schoolId },
@@ -494,7 +500,7 @@ export class ResultService {
       }
 
       // Auto-submit DRAFT sheet so results become visible immediately
-      await this.autoSubmitSheet(schoolId, enrollment.classId, termId, userId);
+      await this.autoSubmitSheet(schoolId, enrollment.classId, termId, userId, normalizedExamType);
 
       // Recompute any composite subjects that include this subject
       await this.compositeSubjectService.recomputeAllComposites(subjectId, enrollment.classId, termId, schoolId).catch(e =>
@@ -1058,7 +1064,9 @@ export class ResultService {
     score: number,
     roles: string[] = [],
     isSuperAdmin = false,
+    examType?: string,
   ) {
+    const normalizedExamType = normalizeExamType(examType);
     const result = await this.prisma.result.findUnique({
       where: { id },
       include: { term: { include: { academicYear: true } } },
@@ -1114,7 +1122,7 @@ export class ResultService {
           studentId: result.studentId,
           subjectId: result.subjectId,
           termId: result.termId,
-          examType: 'END_TERM',
+          examType: normalizedExamType,
         },
       },
       update: {
@@ -1131,6 +1139,7 @@ export class ResultService {
         studentId: result.studentId,
         subjectId: result.subjectId,
         termId: result.termId,
+        examType: normalizedExamType,
         classId: enrollment?.classId || '',
         schoolId,
         totalRawScore: score,

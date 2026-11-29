@@ -395,11 +395,10 @@ export class AssessmentEngineService {
       : triggeringDefinition?.examType
         ? normalizeExamType(triggeringDefinition.examType)
         : null;
-    const configs = targetExamType
-      ? allConfigs
-      : resolvedExamType
-        ? allConfigs.filter(c => normalizeExamType(c.assessmentDef.examType) === resolvedExamType)
-        : allConfigs;
+    const configs = resolvedExamType
+      ? allConfigs.filter(c => normalizeExamType(c.assessmentDef.examType) === resolvedExamType)
+      : allConfigs;
+
     // Resolve the academic year for this term so the enrollment query is
     // reliable even when the Term ↔ AcademicYear join is missing or the
     // nested Prisma query doesn't traverse correctly.
@@ -433,15 +432,26 @@ export class AssessmentEngineService {
         },
         include: { assessmentDef: { select: { examType: true } } },
       });
-      const results = targetExamType
-        ? allResults
-        : resolvedExamType
-          ? allResults.filter(r => normalizeExamType(r.assessmentDef.examType) === resolvedExamType)
-          : allResults;
+      const results = resolvedExamType
+        ? allResults.filter(r => {
+            const metadataExamType = (r.metadata as any)?.examType
+              ? normalizeExamType((r.metadata as any).examType)
+              : null;
+            if (metadataExamType) return metadataExamType === resolvedExamType;
+            return normalizeExamType(r.assessmentDef.examType) === resolvedExamType;
+          })
+        : allResults;
+      const absentResult = results.find(r => r.isAbsent);
+      const absentCode = String(
+        (absentResult?.metadata as any)?.absentCode
+          || absentResult?.remarks?.match(/\[Absent-([XA])\]/i)?.[1]
+          || 'X',
+      ).toUpperCase();
 
       if (configs.length === 0) {
         const scoredResults = results.filter(r => r.rawScore != null);
         if (scoredResults.length > 0) {
+
           const totalRaw = scoredResults.reduce((s, r) => s + (r.rawScore ?? 0), 0);
           const totalMax = scoredResults.reduce((s, r) => s + (r.maxScore ?? 100), 0);
           const pct = totalMax > 0 ? parseFloat(((totalRaw / totalMax) * 100).toFixed(2)) : null;
@@ -477,14 +487,15 @@ export class AssessmentEngineService {
                 examType: resolvedExamType || 'END_TERM',
               },
             },
-            update: { classId, schoolId, totalRawScore: 0, finalPercentage: null, finalGrade: null, finalRemark: 'ABSENT (X)', points: null, isAbsent: true, status: 'COMPUTED', metadata: { absentCode: 'X' }, computedAt: new Date() },
+            update: { classId, schoolId, totalRawScore: 0, finalPercentage: null, finalGrade: null, finalRemark: `ABSENT (${absentCode})`, points: null, isAbsent: true, status: 'COMPUTED', metadata: { absentCode }, computedAt: new Date() },
             create: {
               studentId: enrollment.studentId,
               subjectId, termId, examType: resolvedExamType || 'END_TERM', classId, schoolId,
-              totalRawScore: 0, finalPercentage: null, finalGrade: null, finalRemark: 'ABSENT (X)', points: null, isAbsent: true, status: 'COMPUTED', metadata: { absentCode: 'X' }, computedAt: new Date(),
+              totalRawScore: 0, finalPercentage: null, finalGrade: null, finalRemark: `ABSENT (${absentCode})`, points: null, isAbsent: true, status: 'COMPUTED', metadata: { absentCode }, computedAt: new Date(),
             },
           });
         }
+
         continue;
       }
 
@@ -559,7 +570,7 @@ export class AssessmentEngineService {
         });
       } else if (results.some(r => r.isAbsent)) {
         // Entries exist but none carry a usable score (absence-only data).
-        const metadata = allComponentsAbsent ? { absentCode: 'X' } : {};
+        const metadata = allComponentsAbsent ? { absentCode } : {};
         await this.prisma.computedResult.upsert({
           where: {
             studentId_subjectId_termId_examType: {
@@ -576,7 +587,7 @@ export class AssessmentEngineService {
             totalWeightedScore: null,
             finalPercentage: null,
             finalGrade: null,
-            finalRemark: allComponentsAbsent ? 'ABSENT (X)' : null,
+            finalRemark: allComponentsAbsent ? `ABSENT (${absentCode})` : null,
             points: null,
             isAbsent: true,
             status: allComponentsAbsent && allFilled ? 'COMPUTED' : 'PENDING',
@@ -590,7 +601,7 @@ export class AssessmentEngineService {
             totalWeightedScore: null,
             finalPercentage: null,
             finalGrade: null,
-            finalRemark: allComponentsAbsent ? 'ABSENT (X)' : null,
+            finalRemark: allComponentsAbsent ? `ABSENT (${absentCode})` : null,
             points: null,
             isAbsent: true,
             status: allComponentsAbsent && allFilled ? 'COMPUTED' : 'PENDING',
@@ -653,40 +664,24 @@ export class AssessmentEngineService {
       },
     });
 
-    // Find all assessment definitions matching this exam type
-    const matchingDefs = await this.prisma.assessmentDefinition.findMany({
-      where: { schoolId, examType: resolvedExamType as any },
-      select: { id: true },
-    });
-    const defIds = matchingDefs.map(d => d.id);
+    const scoredStudents = await this.prisma.computedResult.findMany({
+      where: {
 
-    const classSubjects = await this.prisma.classSubject.findMany({
-      where: { classId },
-      select: { subjectId: true },
+        classId,
+        termId,
+        schoolId,
+        examType: resolvedExamType,
+        OR: [{ finalPercentage: { not: null } }, { isAbsent: true }],
+        student: { status: 'ACTIVE' },
+      },
+      select: { studentId: true },
+      distinct: ['studentId'],
     });
-
-    const scoredStudents = new Set<string>();
-    for (const cs of classSubjects) {
-      const results = await this.prisma.studentAssessmentResult.findMany({
-        where: {
-          classId,
-          subjectId: cs.subjectId,
-          termId,
-          ...(defIds.length > 0 ? { assessmentDefId: { in: defIds } } : {}),
-          OR: [
-            { rawScore: { not: null } },
-            { isAbsent: true },
-          ],
-        },
-        select: { studentId: true },
-      });
-      results.forEach(r => scoredStudents.add(r.studentId));
-    }
 
     await this.prisma.resultSheet.update({
       where: { id: sheet.id },
       data: {
-        enteredCount: scoredStudents.size,
+        enteredCount: scoredStudents.length,
       },
     });
 
@@ -700,7 +695,7 @@ export class AssessmentEngineService {
           classId,
           termId,
           performedBy: userId || 'SYSTEM',
-          metadata: { scoredStudents: scoredStudents.size, totalStudents },
+          metadata: { scoredStudents: scoredStudents.length, totalStudents },
         },
       });
     } catch { }
@@ -710,6 +705,7 @@ export class AssessmentEngineService {
 
   async bulkEnterScores(schoolId: string, data: BulkScoreEntryDto) {
     const { classId, subjectId, termId, assessmentDefId, maxScore, scores, enteredBy } = data;
+    const entryExamType = data.examType ? normalizeExamType(data.examType) : null;
 
     const config = await this.prisma.termAssessmentConfiguration.findUnique({
       where: {
@@ -840,6 +836,7 @@ export class AssessmentEngineService {
               grade: isAbsent ? null : grade,
               isAbsent,
               remarks: absentRemarks || entry.remarks || null,
+              metadata: { ...(entryExamType ? { examType: entryExamType } : {}), ...(isAbsent ? { absentCode: entry.absentCode || 'X' } : {}) },
               enteredBy,
               status: 'SUBMITTED',
               batchId: batch.id,
@@ -857,6 +854,7 @@ export class AssessmentEngineService {
               grade: isAbsent ? null : grade,
               isAbsent,
               remarks: absentRemarks || entry.remarks || null,
+              metadata: { ...(entryExamType ? { examType: entryExamType } : {}), ...(isAbsent ? { absentCode: entry.absentCode || 'X' } : {}) },
               enteredBy,
               status: 'SUBMITTED',
               batchId: batch.id,
@@ -880,20 +878,23 @@ export class AssessmentEngineService {
 
     this.logger.log(`Bulk entered ${results.length} scores for batch ${batch.id}`);
 
-    // Everything below is derived from the saved scores and must not delay the
-    // response the teacher is waiting on.
-    void (async () => {
+    const def = await this.prisma.assessmentDefinition.findUnique({
+      where: { id: assessmentDefId },
+      select: { examType: true },
+    });
+    let sheet: any = null;
+    try {
       await this.syncComputedResult(classId, subjectId, termId, schoolId, assessmentDefId, data.examType);
-      await this.compositeSubjectService.recomputeAllComposites(subjectId, classId, termId, schoolId);
-
-      const def = await this.prisma.assessmentDefinition.findUnique({
-        where: { id: assessmentDefId },
-        select: { examType: true },
-      });
-      const sheet = await this.syncResultSheet(
+      sheet = await this.syncResultSheet(
         schoolId, classId, termId, enteredBy,
         (data.examType || def?.examType) as string | undefined,
       );
+    } catch (error: any) {
+      this.logger.warn(`Post-save result sync failed: ${error.message}`);
+    }
+
+    void (async () => {
+      await this.compositeSubjectService.recomputeAllComposites(subjectId, classId, termId, schoolId);
 
       // Emit real-time WebSocket event (safe — server may be null in serverless)
       try {
@@ -902,6 +903,7 @@ export class AssessmentEngineService {
           subjectId,
           termId,
           batchId: batch.id,
+
           sheetId: sheet?.id,
           enteredCount: results.filter(r => r.rawScore !== null).length,
           timestamp: new Date(),
@@ -933,9 +935,9 @@ export class AssessmentEngineService {
       });
     })().catch(error => this.logger.warn(`Post-save assessment sync failed: ${error.message}`));
 
-
     return {
       batch,
+
       results,
       validationErrors,
       summary: {
@@ -949,6 +951,7 @@ export class AssessmentEngineService {
   }
 
   async enterSingleScore(schoolId: string, data: ScoreEntryDto) {
+    const entryExamType = data.examType ? normalizeExamType(data.examType) : null;
     const config = await this.prisma.termAssessmentConfiguration.findUnique({
       where: {
         classId_subjectId_termId_assessmentDefId: {
@@ -987,6 +990,7 @@ export class AssessmentEngineService {
           grade: null,
           isAbsent: true,
           remarks: absentRemarks || null,
+          metadata: { ...(entryExamType ? { examType: entryExamType } : {}), absentCode: data.absentCode || 'X' },
           enteredBy: data.enteredBy,
           status: 'SUBMITTED',
         },
@@ -1003,6 +1007,7 @@ export class AssessmentEngineService {
           grade: null,
           isAbsent: true,
           remarks: absentRemarks || null,
+          metadata: { ...(entryExamType ? { examType: entryExamType } : {}), absentCode: data.absentCode || 'X' },
           enteredBy: data.enteredBy,
           status: 'SUBMITTED',
         },
@@ -1093,6 +1098,7 @@ export class AssessmentEngineService {
         grade,
         isAbsent: false,
         remarks: data.remarks || null,
+        metadata: entryExamType ? { examType: entryExamType } : {},
         enteredBy: data.enteredBy,
         status: 'SUBMITTED',
       },
@@ -1109,6 +1115,7 @@ export class AssessmentEngineService {
         grade,
         isAbsent: false,
         remarks: data.remarks || null,
+        metadata: entryExamType ? { examType: entryExamType } : {},
         enteredBy: data.enteredBy,
         status: 'SUBMITTED',
       },

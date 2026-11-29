@@ -13,6 +13,10 @@ import { openTeacherMarkSchedulesReport } from '@/lib/report-utils';
 
 const PASS_THRESHOLD = 50;
 
+function normalizeExamType(value?: string | null) {
+  return String(value || '').trim().toUpperCase().replace(/[ -]+/g, '_');
+}
+
 function getGradeColor(score: number | null) {
   if (score == null) return { bg: '#fef3c7', text: '#d97706' };
   if (score === -1) return { bg: '#fef3c7', text: '#92400e' };
@@ -135,11 +139,13 @@ export default function ResultEntryPage() {
   const [scores, setScores] = useState<Record<string, Record<string, number | null>>>({});
   const [dirtyCells, setDirtyCells] = useState<Set<string>>(new Set());
   const [absentCells, setAbsentCells] = useState<Set<string>>(new Set());
+  const [absentCodes, setAbsentCodes] = useState<Record<string, 'X' | 'A'>>({});
   const [pasteMode, setPasteMode] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [showSavedBanner, setShowSavedBanner] = useState(false);
   const [lastSavedCount, setLastSavedCount] = useState(0);
   const [componentScores, setComponentScores] = useState<Record<string, Record<string, { rawScore: number | null; isAbsent: boolean }>>>({});
+  const [componentAbsentCodes, setComponentAbsentCodes] = useState<Record<string, 'X' | 'A'>>({});
   const [dirtyComponentCells, setDirtyComponentCells] = useState<Set<string>>(new Set());
   const [savingComponents, setSavingComponents] = useState(false);
   const [scheduleLoading, setScheduleLoading] = useState(false);
@@ -255,7 +261,12 @@ export default function ResultEntryPage() {
     enabled: !!selectedClass && !!selectedSubject && selectedSubject !== 'all' && !!selectedTerm,
     staleTime: 5 * 60 * 1000,
   });
-  const subjectConfigs = useMemo(() => Array.isArray(subjectConfigsData) ? subjectConfigsData : [], [subjectConfigsData]);
+  const subjectConfigs = useMemo(() => {
+    if (!Array.isArray(subjectConfigsData) || !selectedExamType) return [];
+    return subjectConfigsData.filter((config: any) =>
+      normalizeExamType(config.assessmentDef?.examType) === normalizeExamType(selectedExamType),
+    );
+  }, [subjectConfigsData, selectedExamType]);
 
   const componentMode = entryMode === 'single' && selectedSubject !== 'all' && subjectConfigs.length > 0;
 
@@ -275,10 +286,12 @@ export default function ResultEntryPage() {
     // result sheet — drop any unsaved cells and the cached sheet reference so
     // they can never leak into the wrong exam's save batch.
     setComponentScores({});
+    setComponentAbsentCodes({});
     setDirtyComponentCells(new Set());
     setScores({});
     setDirtyCells(new Set());
     setAbsentCells(new Set());
+    setAbsentCodes({});
     setSheetId(null);
   }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, entryMode]);
 
@@ -286,13 +299,20 @@ export default function ResultEntryPage() {
     const data = existingComponentsData;
     if (!Array.isArray(data) || data.length === 0) return;
     const map: Record<string, Record<string, { rawScore: number | null; isAbsent: boolean }>> = {};
+    const codes: Record<string, 'X' | 'A'> = {};
     data.forEach((r: any) => {
       const key = `${r.studentId}::${r.subjectId}`;
       map[key] = map[key] || {};
       map[key][r.assessmentDefId] = { rawScore: r.rawScore ?? null, isAbsent: !!r.isAbsent };
+      if (r.isAbsent) {
+        const code = String(r.metadata?.absentCode || r.remarks?.match(/\[Absent-([XA])\]/i)?.[1] || 'X').toUpperCase();
+        codes[`${key}::${r.assessmentDefId}`] = code === 'A' ? 'A' : 'X';
+      }
     });
     setComponentScores(map);
+    setComponentAbsentCodes(codes);
   }, [existingComponentsData]);
+
 
   // Find-or-create the result sheet for the selected class + term + exam.
   // The backend auto-provisions a DRAFT sheet when none matches yet, so this
@@ -418,8 +438,10 @@ export default function ResultEntryPage() {
 
       setDirtyCells(new Set());
       setAbsentCells(new Set());
+      setAbsentCodes({});
       setBulkSaving(false);
       const requested = variables?.length || 0;
+
       const confirmed = data?.created ?? requested;
       const errorCount = data?.errors ?? 0;
 
@@ -484,6 +506,7 @@ export default function ResultEntryPage() {
         return updated;
       });
       setAbsentCells(prev => new Set(prev).add(key));
+      setAbsentCodes(prev => ({ ...prev, [key]: trimmed as 'X' | 'A' }));
       setDirtyCells(prev => new Set(prev).add(key));
       setEditingCell(null);
       return;
@@ -498,7 +521,9 @@ export default function ResultEntryPage() {
       [studentId]: { ...(prev[studentId] || {}), [subjectId]: score },
     }));
     setAbsentCells(prev => { const next = new Set(prev); next.delete(key); return next; });
+    setAbsentCodes(prev => { const next = { ...prev }; delete next[key]; return next; });
     setDirtyCells(prev => new Set(prev).add(key));
+
     setEditingCell(null);
   }, []);
 
@@ -524,6 +549,12 @@ export default function ResultEntryPage() {
       }
       return { ...prev, [key]: cell };
     });
+    setComponentAbsentCodes(prev => {
+      const next = { ...prev };
+      if (trimmed === 'X' || trimmed === 'A') next[`${key}::${defId}`] = trimmed;
+      else delete next[`${key}::${defId}`];
+      return next;
+    });
     setDirtyComponentCells(prev => new Set(prev).add(`${key}::${defId}`));
   }, []);
 
@@ -545,14 +576,19 @@ export default function ResultEntryPage() {
     if (savingComponents) return;
     const subjectId = selectedSubject;
 
-    const entriesForDef: Record<string, Array<{ studentId: string; rawScore: number | null; isAbsent: boolean }>> = {};
+    const entriesForDef: Record<string, Array<{ studentId: string; rawScore: number | null; isAbsent: boolean; absentCode?: 'X' | 'A' }>> = {};
     Object.entries(componentScores).forEach(([key, cell]) => {
       const [studentId, subjId] = key.split('::');
       if (subjId !== subjectId) return;
       Object.entries(cell).forEach(([defId, entry]) => {
         if (!dirtyComponentCells.has(`${key}::${defId}`)) return;
         entriesForDef[defId] = entriesForDef[defId] || [];
-        entriesForDef[defId].push({ studentId, rawScore: entry.rawScore, isAbsent: entry.isAbsent });
+        entriesForDef[defId].push({
+          studentId,
+          rawScore: entry.rawScore,
+          isAbsent: entry.isAbsent,
+          absentCode: entry.isAbsent ? (componentAbsentCodes[`${key}::${defId}`] || 'X') : undefined,
+        });
       });
     });
 
@@ -578,7 +614,7 @@ export default function ResultEntryPage() {
             studentId: e.studentId,
             rawScore: e.rawScore,
             isAbsent: e.isAbsent,
-            absentCode: e.isAbsent ? 'X' : undefined,
+            absentCode: e.absentCode,
           })),
         }, { timeout: 120000, chunkSize: 50, maxRetries: 3 });
       }
@@ -617,7 +653,7 @@ export default function ResultEntryPage() {
     } finally {
       setSavingComponents(false);
     }
-  }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, componentScores, dirtyComponentCells, students, subjectConfigs, savingComponents, sheetId, queryClient]);
+  }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, componentScores, componentAbsentCodes, dirtyComponentCells, students, subjectConfigs, savingComponents, sheetId, queryClient]);
 
   const handleBulkSaveAll = useCallback(() => {
     if (dirtyCells.size === 0) {
@@ -642,8 +678,9 @@ export default function ResultEntryPage() {
           termId: selectedTerm,
           score: scoreToSave as number,
           examType: selectedExamType,
-          ...(isAbsent ? { isAbsent: true, absentCode: 'X' as const } : {}),
+          ...(isAbsent ? { isAbsent: true, absentCode: absentCodes[key] || 'X' } : {}),
         });
+
       }
     });
     if (scoreList.length > 0) {
@@ -651,7 +688,7 @@ export default function ResultEntryPage() {
       toast.info(`Saving ${scoreList.length} score${scoreList.length !== 1 ? 's' : ''}...`);
       bulkSaveMutation.mutate(scoreList);
     }
-  }, [dirtyCells, scores, selectedTerm, selectedExamType, bulkSaveMutation, bulkSaving, absentCells]);
+  }, [dirtyCells, scores, selectedTerm, selectedExamType, bulkSaveMutation, bulkSaving, absentCells, absentCodes]);
 
   const handlePasteFromExcel = useCallback(async () => {
     try {
@@ -692,6 +729,7 @@ export default function ResultEntryPage() {
 
           if (upper === 'X' || upper === 'A') {
             setAbsentCells(prev => new Set(prev).add(key));
+            setAbsentCodes(prev => ({ ...prev, [key]: upper }));
           } else {
             const score = parseFloat(scoreVal);
             if (isNaN(score) || score < 0 || score > 100) { errors++; continue; }
@@ -700,6 +738,7 @@ export default function ResultEntryPage() {
               [student.id]: { ...(prev[student.id] || {}), [subjectId]: score },
             }));
             setAbsentCells(prev => { const n = new Set(prev); n.delete(key); return n; });
+            setAbsentCodes(prev => { const next = { ...prev }; delete next[key]; return next; });
           }
           setDirtyCells(prev => new Set(prev).add(key));
           pasted++;
@@ -1325,13 +1364,14 @@ export default function ResultEntryPage() {
                         {subjectConfigs.map((c: any, cIdx: number) => {
                           const entry = cell?.[c.assessmentDefId];
                           const isAbsent = !!entry?.isAbsent;
-                          const value = isAbsent ? 'X' : entry?.rawScore != null ? String(entry.rawScore) : '';
+                          const absentCode = componentAbsentCodes[`${student.id}::${selectedSubject}::${c.assessmentDefId}`] || 'X';
+                          const value = isAbsent ? absentCode : entry?.rawScore != null ? String(entry.rawScore) : '';
                           return (
                             <td key={c.assessmentDefId} style={{ textAlign: 'center', padding: '6px 8px', borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1', background: isAbsent ? '#fef3c7' : value !== '' ? '#dcfce7' : '#fef9c3' }}>
                               <input
                                 type="text" inputMode="text"
                                 value={value}
-                                placeholder={entry?.isAbsent ? 'X' : `0-${c.maxScore || 100}`}
+                                placeholder={entry?.isAbsent ? absentCode : `0-${c.maxScore || 100}`}
                                 onChange={e => handleComponentCell(student.id, selectedSubject, c.assessmentDefId, c.maxScore || 100, e.target.value)}
                                 style={{
                                   width: '80px', padding: '8px 6px', textAlign: 'center',
@@ -1473,6 +1513,8 @@ export default function ResultEntryPage() {
                         // Absent when typed locally (not yet saved) OR when the saved
                         // data marks the student absent (component scores entered as X/A).
                         const isAbsent = absentCells.has(cellKey) || !!result?.isAbsent;
+                        const savedAbsentCode = String(result?.absentCode || result?.metadata?.absentCode || 'X').toUpperCase();
+                        const absentLabel = absentCodes[cellKey] || (savedAbsentCode === 'A' ? 'A' : 'X');
                         const effectiveScore = isAbsent ? null : (pendingScore != null ? pendingScore : dbScore);
                         const isEmpty = effectiveScore == null && !isAbsent && (!editingCell || editingCell.studentId !== student.id || editingCell.subjectId !== subjId);
                         const isEditing = editingCell?.studentId === student.id && editingCell?.subjectId === subjId;
@@ -1526,7 +1568,7 @@ export default function ResultEntryPage() {
                                   color: isAbsent ? '#92400e' : effectiveScore != null ? colors.text : '#d1d5db',
                                   fontSize: '14px'
                                 }}>
-                                  {isAbsent ? 'X' : effectiveScore != null ? effectiveScore : '-'}
+                                  {isAbsent ? absentLabel : effectiveScore != null ? effectiveScore : '-'}
                                 </span>
                                 {effectiveScore != null && !isAbsent && (
                                   <span style={{

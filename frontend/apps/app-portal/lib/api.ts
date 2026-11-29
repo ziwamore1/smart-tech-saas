@@ -445,11 +445,21 @@ export const resultApi = {
     api.get('/results/computed', { params: { classId, termId } }),
   getByStudent: (studentId: string, termId: string) =>
     api.get(`/results/student/${studentId}`, { params: { termId } }),
-  create: (data: { studentId: string; subjectId: string; termId: string; score: number }) =>
+  create: (data: { studentId: string; subjectId: string; termId: string; score: number; examType?: string }) =>
     api.post('/results', data),
-  createBulk: (results: Array<{ studentId: string; subjectId: string; termId: string; score: number }>) =>
-    api.post('/results/bulk', { results }),
-  update: (id: string, score: number) => api.patch(`/results/${id}`, { score }),
+  createBulk: (
+    results: Array<{
+      studentId: string;
+      subjectId: string;
+      termId: string;
+      score: number;
+      isAbsent?: boolean;
+      absentCode?: string | null;
+      examType?: string;
+    }>,
+    examType?: string,
+  ) => api.post('/results/bulk', { results, examType }),
+  update: (id: string, score: number, examType?: string) => api.patch(`/results/${id}`, { score, examType }),
   delete: (id: string) => api.delete(`/results/${id}`),
   uploadExcel: (termId: string, formData: FormData) =>
     api.post(`/results/upload/${termId}`, formData, {
@@ -2803,7 +2813,7 @@ export async function bulkSaveResults(
       let lastError: any = null;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          const res = await api.post('/results/bulk', { results: chunk }, { timeout });
+          const res = await api.post('/results/bulk', { results: chunk, examType: chunk[0]?.examType }, { timeout });
           const data = res.data;
           totalCreated.created += data?.created ?? chunk.length;
           totalCreated.errors += data?.errors ?? 0;
