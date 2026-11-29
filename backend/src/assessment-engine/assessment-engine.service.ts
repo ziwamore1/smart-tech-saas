@@ -1336,7 +1336,7 @@ export class AssessmentEngineService {
     if (!selectedTerm) return pending;
     const classIds = [...new Set(assignments.map((assignment) => assignment.classId))];
     const subjectIds = [...new Set(assignments.map((assignment) => assignment.subjectId))];
-    const [configs, enrollmentCounts, enteredCounts] = await Promise.all([
+    const [configs, enrollmentCounts, enteredCounts, examTypeCounts, examDefs] = await Promise.all([
       this.prisma.termAssessmentConfiguration.findMany({
         where: { termId: selectedTerm.id, classId: { in: classIds }, subjectId: { in: subjectIds } },
         include: { assessmentDef: true },
@@ -1358,15 +1358,42 @@ export class AssessmentEngineService {
         },
         _count: { _all: true },
       }),
+      this.prisma.computedResult.groupBy({
+        by: ['classId', 'subjectId', 'examType'],
+        where: {
+          schoolId,
+          termId: selectedTerm.id,
+          classId: { in: classIds },
+          subjectId: { in: subjectIds },
+          student: { status: 'ACTIVE' },
+          OR: [{ finalPercentage: { not: null } }, { isAbsent: true }],
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.assessmentDefinition.findMany({
+        where: { schoolId, active: true, examType: { not: null } },
+        select: { id: true, examType: true, name: true, defaultMaxScore: true, defaultWeight: true },
+        orderBy: { sortOrder: 'asc' },
+      }),
     ]);
     const enrolledByClass = new Map(enrollmentCounts.map((row) => [row.classId, row._count._all]));
     const enteredByKey = new Map(enteredCounts.map((row) => [`${row.classId}:${row.subjectId}:${row.assessmentDefId}:${row.enteredBy}`, row._count._all]));
     const configsByPair = new Map<string, typeof configs>();
+    const configuredExamTypes = new Map<string, Set<string>>();
     for (const config of configs) {
       const key = `${config.classId}:${config.subjectId}`;
       const current = configsByPair.get(key) || [];
       current.push(config);
       configsByPair.set(key, current);
+      if (config.assessmentDef.examType) {
+        const examTypes = configuredExamTypes.get(key) || new Set<string>();
+        examTypes.add(config.assessmentDef.examType);
+        configuredExamTypes.set(key, examTypes);
+      }
+    }
+    const examDefByType = new Map<string, (typeof examDefs)[number]>();
+    for (const def of examDefs) {
+      if (def.examType && !examDefByType.has(def.examType)) examDefByType.set(def.examType, def);
     }
 
     for (const assignment of assignments) {
@@ -1395,6 +1422,43 @@ export class AssessmentEngineService {
           });
         }
       }
+    }
+
+    for (const row of examTypeCounts) {
+      const examType = row.examType || 'END_TERM';
+      const key = `${row.classId}:${row.subjectId}`;
+      if (configuredExamTypes.get(key)?.has(examType)) continue;
+
+      const assignment = assignments.find(
+        (item) => item.classId === row.classId && item.subjectId === row.subjectId,
+      );
+      if (!assignment) continue;
+
+      const enrolledStudents = enrolledByClass.get(row.classId) || 0;
+      const enteredCount = row._count._all;
+      if (!includeCompleted && enteredCount >= enrolledStudents) continue;
+
+      const def = examDefByType.get(examType);
+      const examLabel = examType.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
+      pending.push({
+        teacherId: assignment.teacherId,
+        teacherName: `${assignment.teacher.firstName || ''} ${assignment.teacher.lastName || ''}`.trim(),
+        classId: row.classId,
+        className: assignment.class.name,
+        subjectId: row.subjectId,
+        subjectName: assignment.subject.name,
+        termId: selectedTerm.id,
+        termName: selectedTerm.name,
+        assessmentDefId: def?.id || `exam-type:${examType}`,
+        assessmentName: def?.name || `${examLabel} Examination`,
+        maxScore: def?.defaultMaxScore || 100,
+        weightPercentage: def?.defaultWeight || 0,
+        totalStudents: enrolledStudents,
+        enteredCount,
+        missingCount: Math.max(enrolledStudents - enteredCount, 0),
+        completionRate: enrolledStudents > 0 ? Math.min((enteredCount / enrolledStudents) * 100, 100) : 0,
+        completed: enrolledStudents > 0 && enteredCount >= enrolledStudents,
+      });
     }
 
     return pending;

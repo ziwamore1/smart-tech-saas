@@ -10,7 +10,7 @@ import { GradingEngineService } from '../grading-engine/grading-engine.service';
 import { SchoolActivityService } from '../common/services/school-activity.service';
 import { ActivityEventType, ActivityCategory, ActivitySeverity } from '../common/types/activity-event.types';
 import { mapBounded } from '../common/utils/concurrency.util';
-import { normalizeExamType } from '../common/utils/exam-type.util';
+import { normalizeExamType, VALID_EXAM_TYPES } from '../common/utils/exam-type.util';
 
 @Injectable()
 export class ResultService {
@@ -490,6 +490,18 @@ export class ResultService {
         },
       });
 
+      await this.syncExamResultsToAssessmentResults(schoolId, termId, [{
+        studentId,
+        subjectId,
+        termId,
+        classId: enrollment.classId,
+        score,
+        grade: gradeData.grade,
+        remarks: gradeData.remark,
+      }], userId, normalizedExamType).catch(error =>
+        this.logger.warn(`Assessment result sync failed: ${error.message}`),
+      );
+
       // Ensure ResultSheet exists, then update counts and auto-submit
       const sheetInfo = await this.ensureSheet(schoolId, enrollment.classId, termId, term.academicYearId, userId, normalizedExamType);
       if (!sheetInfo.justCreated) {
@@ -556,6 +568,107 @@ export class ResultService {
 
       return created;
     }
+
+  private async syncExamResultsToAssessmentResults(
+    schoolId: string,
+    termId: string,
+    scores: Array<{
+      studentId: string;
+      subjectId: string;
+      termId?: string;
+      classId: string;
+      score: number;
+      isAbsent?: boolean;
+      absentCode?: string;
+      grade?: string | null;
+      remarks?: string | null;
+    }>,
+    enteredBy: string,
+    examType: string,
+  ): Promise<void> {
+    if (!scores.length || !VALID_EXAM_TYPES.includes(examType as any)) return;
+
+    const classIds = [...new Set(scores.map(item => item.classId).filter(Boolean))];
+    const subjectIds = [...new Set(scores.map(item => item.subjectId).filter(Boolean))];
+    if (!classIds.length || !subjectIds.length) return;
+
+    const configs = await this.prisma.termAssessmentConfiguration.findMany({
+      where: {
+        termId,
+        classId: { in: classIds },
+        subjectId: { in: subjectIds },
+        assessmentDef: { schoolId, active: true, examType: examType as any },
+      },
+      select: { classId: true, subjectId: true, assessmentDefId: true, maxScore: true },
+    });
+    if (!configs.length) return;
+
+    const configMap = new Map(configs.map(config => [`${config.classId}:${config.subjectId}`, config]));
+    const CHUNK_SIZE = 100;
+
+    for (let i = 0; i < scores.length; i += CHUNK_SIZE) {
+      const chunk = scores.slice(i, i + CHUNK_SIZE);
+      await this.prisma.$transaction(async (tx) => {
+        await Promise.all(chunk.map(async (item) => {
+          const config = configMap.get(`${item.classId}:${item.subjectId}`);
+          if (!config) return;
+
+          const isAbsent = !!item.isAbsent;
+          const rawScore = isAbsent ? null : item.score;
+          const weightedScore = isAbsent || config.maxScore <= 0 ? null : (item.score / config.maxScore) * 100;
+          const metadata = {
+            examType,
+            ...(isAbsent ? { absentCode: item.absentCode || 'X' } : {}),
+          };
+
+          await tx.studentAssessmentResult.upsert({
+            where: {
+              studentId_subjectId_termId_assessmentDefId: {
+                studentId: item.studentId,
+                subjectId: item.subjectId,
+                termId: item.termId || termId,
+                assessmentDefId: config.assessmentDefId,
+              },
+            },
+            update: {
+              classId: item.classId,
+              rawScore,
+              maxScore: config.maxScore,
+              weightedScore,
+              percentage: weightedScore,
+              grade: isAbsent ? null : item.grade ?? null,
+              remarks: isAbsent ? `[Absent-${item.absentCode || 'X'}]` : item.remarks ?? null,
+              isAbsent,
+              metadata,
+              enteredBy,
+              enteredAt: new Date(),
+              status: 'SUBMITTED',
+              syncStatus: 'SYNCED',
+            },
+            create: {
+              studentId: item.studentId,
+              subjectId: item.subjectId,
+              termId: item.termId || termId,
+              classId: item.classId,
+              assessmentDefId: config.assessmentDefId,
+              rawScore,
+              maxScore: config.maxScore,
+              weightedScore,
+              percentage: weightedScore,
+              grade: isAbsent ? null : item.grade ?? null,
+              remarks: isAbsent ? `[Absent-${item.absentCode || 'X'}]` : item.remarks ?? null,
+              isAbsent,
+              metadata,
+              enteredBy,
+              enteredAt: new Date(),
+              status: 'SUBMITTED',
+              syncStatus: 'SYNCED',
+            },
+          });
+        }));
+      }, { maxWait: 30000, timeout: 60000 });
+    }
+  }
 
   private async autoSubmitSheet(
     schoolId: string,
@@ -826,6 +939,7 @@ export class ResultService {
 
     // ── Batch 4: Execute upserts inside a transaction ──
     const created: any[] = [];
+    const savedItems: any[] = [];
     const errors: any[] = [...missingEnrollment];
     const permBlockedPairs = new Set(permissionErrors.map(e => `${e.classId}::${e.subjectId}`));
 
@@ -925,7 +1039,7 @@ export class ResultService {
                 computedAt: new Date(),
               },
             });
-            return { result: saved, error: null };
+            return { result: saved, error: null, item, classId, gradeData };
           } catch (error: any) {
             return {
               result: null,
@@ -936,6 +1050,14 @@ export class ResultService {
       }, { maxWait: 30000, timeout: 60000 });
 
       created.push(...chunkResult.filter((entry) => entry.result).map((entry) => entry.result));
+      savedItems.push(...chunkResult
+        .filter((entry) => entry.result)
+        .map((entry) => ({
+          ...entry.item,
+          classId: entry.classId,
+          grade: entry.gradeData.grade,
+          remarks: entry.gradeData.remark,
+        })));
       errors.push(...chunkResult.filter((entry) => entry.error).map((entry) => entry.error));
     }
 
@@ -943,64 +1065,33 @@ export class ResultService {
     // counts, events and composite recomputes catch up asynchronously.
     if (created.length > 0) {
       void (async () => {
-      const classIds = [...new Set(created.map(r => enrollmentMap.get(r.studentId)).filter(Boolean))] as string[];
+      const classIds = [...new Set(savedItems.map(item => item.classId).filter(Boolean))] as string[];
+      const allSubjectIds = [...new Set(savedItems.map(item => item.subjectId).filter(Boolean))] as string[];
 
-      // Batch-fetch enrollment counts
-      const enrollmentCounts = await this.prisma.enrollment.groupBy({
-        by: ['classId'],
-        where: {
-          classId: { in: classIds },
-          academicYearId,
-          status: 'ACTIVE',
-          student: { status: 'ACTIVE' },
-        },
-        _count: { id: true },
-      });
-      const enrollmentCountMap = new Map(enrollmentCounts.map(e => [e.classId, e._count.id]));
+      const [teacher, ...nameRows] = await Promise.all([
+        this.prisma.user.findUnique({ where: { id: teacherId }, select: { id: true, firstName: true, lastName: true } }),
+        ...classIds.map(cid => this.prisma.class.findUnique({ where: { id: cid }, select: { id: true, name: true } })),
+        this.prisma.subject.findMany({ where: { id: { in: allSubjectIds } }, select: { id: true, name: true } }),
+      ]).catch(() => [null, ...classIds.map(() => null), []] as any);
+      const subjectRows: any[] = nameRows.length > classIds.length ? nameRows[classIds.length] : [];
+      const classNames = nameRows.slice(0, classIds.length);
+      const classNamesMap = new Map(classNames.filter(Boolean).map((c: any) => [c.id, c.name]));
+      const subjectNamesMap = new Map(subjectRows.filter(Boolean).map((s: any) => [s.id, s.name]));
+      const teacherName = teacher ? `${teacher.firstName} ${teacher.lastName}`.trim() : undefined;
 
-      // Recompute entered students instead of incrementing per score: a student
-      // with several subjects must only count once, and re-saving must not
-      // inflate the sheet above its enrolled size.
-      const enteredRows = await this.prisma.computedResult.findMany({
-        where: {
-          classId: { in: classIds },
-          termId: firstTermId,
-          examType: normalizedExamType,
-          student: { status: 'ACTIVE' },
-          OR: [{ finalPercentage: { not: null } }, { isAbsent: true }],
-        },
-        select: { classId: true, studentId: true },
-        distinct: ['classId', 'studentId'],
-      });
-      const enteredCountMap = new Map<string, number>();
-      for (const row of enteredRows) {
-        if (!row.classId) continue;
-        enteredCountMap.set(row.classId, (enteredCountMap.get(row.classId) || 0) + 1);
-      }
-
-      for (const classId of classIds) {
-        const enrolled = enrollmentCountMap.get(classId) || 0;
-        const entered = enteredCountMap.get(classId) || 0;
-        await this.ensureSheet(schoolId, classId, firstTermId, academicYearId, teacherId, normalizedExamType);
-        await this.prisma.resultSheet.updateMany({
-          where: { classId, termId: firstTermId, schoolId, examType: normalizedExamType },
-          data: { totalStudents: enrolled, enteredCount: entered },
-        });
-        await this.autoSubmitSheet(schoolId, classId, firstTermId, teacherId, normalizedExamType);
+      // Monitoring reads assessment completion from StudentAssessmentResult, so
+      // exam-type scores saved through result entry must be mirrored there first.
+      try {
+        await this.syncExamResultsToAssessmentResults(schoolId, firstTermId, savedItems, teacherId, normalizedExamType);
+      } catch (error: any) {
+        this.logger.warn(`Assessment result sync failed: ${error.message}`);
       }
 
       // ── Emit real-time events (fire-and-forget) ──
-      const [teacher, ...classNames] = await Promise.all([
-        this.prisma.user.findUnique({ where: { id: teacherId }, select: { firstName: true, lastName: true } }),
-        ...classIds.map(cid => this.prisma.class.findUnique({ where: { id: cid }, select: { id: true, name: true } })),
-      ]);
-      const classNamesMap = new Map(classNames.filter(Boolean).map((c: any) => [c.id, c.name]));
-      const teacherName = teacher ? `${teacher.firstName} ${teacher.lastName}`.trim() : undefined;
-
       if (this.schoolEvents) {
         for (const classId of classIds) {
-          const classResults = created.filter(r => enrollmentMap.get(r.studentId) === classId);
-          const subjectIds = [...new Set(classResults.map(r => r.subjectId))];
+          const classResults = savedItems.filter(item => item.classId === classId);
+          const subjectIds = [...new Set(classResults.map(item => item.subjectId))];
           this.schoolEvents.emitResultsSaved(schoolId, {
             classId,
             termId: firstTermId,
@@ -1012,6 +1103,7 @@ export class ResultService {
             id: `${classId}-${firstTermId}-${Date.now()}`,
             classId,
             termId: firstTermId,
+            examType: normalizedExamType,
             subjectId: subjectIds.length === 1 ? subjectIds[0] : undefined,
             score: classResults[0]?.score ?? null,
             count: classResults.length,
@@ -1020,8 +1112,8 @@ export class ResultService {
             action: 'result-saved',
             teacherName,
             className: classNamesMap.get(classId),
-            subjectName: classResults[0]?.subject?.name,
-            teacher: teacher ? { id: teacherId, firstName: teacher.firstName, lastName: teacher.lastName } : undefined,
+            subjectName: subjectNamesMap.get(subjectIds[0]),
+            teacher: teacher ? { id: teacher.id, firstName: teacher.firstName, lastName: teacher.lastName } : undefined,
             class: classId ? { id: classId, name: classNamesMap.get(classId) } : undefined,
           });
         }
@@ -1036,18 +1128,66 @@ export class ResultService {
         userName: teacherName,
         title: 'Results entered',
         description: `${created.length} scores entered`,
-        metadata: { count: created.length, classes: classIds, termIds: [...new Set(created.map(r => r.termId))], teacherName },
+        metadata: { count: created.length, classes: classIds, termIds: [...new Set(savedItems.map(item => item.termId))], teacherName },
       });
 
-      // Recompute composite subjects for all affected class+subject combinations
-      const affectedSubjects = [...new Set(created.map(r => r.subjectId))];
-      await Promise.all(affectedSubjects.flatMap(subjectId =>
-        uniqueClassIds.map(classId =>
-          this.compositeSubjectService.recomputeAllComposites(subjectId, classId, firstTermId, schoolId).catch(e =>
-            this.logger.warn(`Composite recompute failed for subject ${subjectId}: ${e.message}`),
+      try {
+        // Batch-fetch enrollment counts
+        const enrollmentCounts = await this.prisma.enrollment.groupBy({
+          by: ['classId'],
+          where: {
+            classId: { in: classIds },
+            academicYearId,
+            status: 'ACTIVE',
+            student: { status: 'ACTIVE' },
+          },
+          _count: { id: true },
+        });
+        const enrollmentCountMap = new Map(enrollmentCounts.map(e => [e.classId, e._count.id]));
+
+        // Recompute entered students instead of incrementing per score: a student
+        // with several subjects must only count once, and re-saving must not
+        // inflate the sheet above its enrolled size.
+        const enteredRows = await this.prisma.computedResult.findMany({
+          where: {
+            classId: { in: classIds },
+            termId: firstTermId,
+            examType: normalizedExamType,
+            student: { status: 'ACTIVE' },
+            OR: [{ finalPercentage: { not: null } }, { isAbsent: true }],
+          },
+          select: { classId: true, studentId: true },
+          distinct: ['classId', 'studentId'],
+        });
+        const enteredCountMap = new Map<string, number>();
+        for (const row of enteredRows) {
+          if (!row.classId) continue;
+          enteredCountMap.set(row.classId, (enteredCountMap.get(row.classId) || 0) + 1);
+        }
+
+        for (const classId of classIds) {
+          const enrolled = enrollmentCountMap.get(classId) || 0;
+          const entered = enteredCountMap.get(classId) || 0;
+          await this.ensureSheet(schoolId, classId, firstTermId, academicYearId, teacherId, normalizedExamType);
+          await this.prisma.resultSheet.updateMany({
+            where: { classId, termId: firstTermId, schoolId, examType: normalizedExamType },
+            data: { totalStudents: enrolled, enteredCount: entered },
+          });
+          await this.autoSubmitSheet(schoolId, classId, firstTermId, teacherId, normalizedExamType);
+        }
+
+        // Recompute composite subjects for all affected class+subject combinations
+        const affectedSubjects = [...new Set(allSubjectIds)];
+        await Promise.all(affectedSubjects.flatMap(subjectId =>
+          uniqueClassIds.map(classId =>
+            this.compositeSubjectService.recomputeAllComposites(subjectId, classId, firstTermId, schoolId).catch(e =>
+              this.logger.warn(`Composite recompute failed for subject ${subjectId}: ${e.message}`),
+            ),
           ),
-        ),
-      ));
+        ));
+      } catch (error: any) {
+        this.logger.warn(`Post-save result sync failed: ${error.message}`);
+      }
       })().catch(error => this.logger.warn(`Post-save result sync failed: ${error.message}`));
     }
 
@@ -1153,6 +1293,18 @@ export class ResultService {
         computedAt: new Date(),
       },
     });
+
+    await this.syncExamResultsToAssessmentResults(schoolId, result.termId, [{
+      studentId: result.studentId,
+      subjectId: result.subjectId,
+      termId: result.termId,
+      classId: enrollment.classId,
+      score,
+      grade: gradeData.grade,
+      remarks: gradeData.remark,
+    }], userId, normalizedExamType).catch(error =>
+      this.logger.warn(`Assessment result sync failed: ${error.message}`),
+    );
 
     return updated;
   }
