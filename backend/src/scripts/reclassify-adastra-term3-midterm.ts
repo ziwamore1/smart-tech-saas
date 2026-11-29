@@ -1,8 +1,17 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 
+process.env.DATABASE_URL = process.env.DATABASE_URL
+  ? process.env.DATABASE_URL + (process.env.DATABASE_URL.includes('?') ? '&' : '?') + 'sslmode=require'
+  : process.env.DATABASE_URL;
+
 const prisma = new PrismaClient();
 const APPLY = process.argv.includes('--apply');
+
+const rowKey = (row: { studentId: string; subjectId: string; termId: string }) =>
+  `${row.studentId}:${row.subjectId}:${row.termId}`;
+
+const sheetKey = (sheet: { classId: string; termId: string }) => `${sheet.classId}:${sheet.termId}`;
 
 async function main() {
   const school = await prisma.school.findFirst({
@@ -21,9 +30,9 @@ async function main() {
   });
 
   if (terms.length === 0) throw new Error('No Term 3 was found for Adastra Secondary School');
-  const termIds = terms.map(t => t.id);
+  const termIds = terms.map((term) => term.id);
 
-  const computed = await prisma.computedResult.findMany({
+  const endTermComputed = await prisma.computedResult.findMany({
     where: { schoolId: school.id, termId: { in: termIds }, examType: 'END_TERM' },
     select: {
       id: true,
@@ -50,23 +59,65 @@ async function main() {
     },
   });
 
-  const sheets = await prisma.resultSheet.findMany({
+  const midTermKeys = new Set(
+    (await prisma.computedResult.findMany({
+      where: { schoolId: school.id, termId: { in: termIds }, examType: 'MID_TERM' },
+      select: { studentId: true, subjectId: true, termId: true },
+    })).map(rowKey),
+  );
+
+  const computedToMove = endTermComputed.filter((row) => !midTermKeys.has(rowKey(row)));
+
+  const endTermSheets = await prisma.resultSheet.findMany({
     where: { schoolId: school.id, termId: { in: termIds }, examType: 'END_TERM' },
     select: { id: true, classId: true, termId: true, status: true },
   });
 
+  const midTermSheetKeys = new Set(
+    (await prisma.resultSheet.findMany({
+      where: { schoolId: school.id, termId: { in: termIds }, examType: 'MID_TERM' },
+      select: { classId: true, termId: true },
+    })).map(sheetKey),
+  );
+
+  const sheetsToMove = endTermSheets.filter((sheet) => !midTermSheetKeys.has(sheetKey(sheet)));
+
   console.log(JSON.stringify({
     apply: APPLY,
     school: school.name,
-    terms: terms.map(t => `${t.academicYear.name} ${t.name}`),
-    computedResults: computed.length,
-    resultSheets: sheets.length,
+    terms: terms.map((term) => `${term.academicYear.name} ${term.name}`),
+    endTermComputedRows: endTermComputed.length,
+    computedRowsToMove: computedToMove.length,
+    skippedComputedRowsWithMidTermCounterpart: endTermComputed.length - computedToMove.length,
+    endTermSheets: endTermSheets.length,
+    sheetsToMove: sheetsToMove.length,
+    skippedSheetsWithMidTermCounterpart: endTermSheets.length - sheetsToMove.length,
   }, null, 2));
 
   if (!APPLY) return;
 
   await prisma.$transaction(async (tx) => {
-    for (const row of computed) {
+    for (const row of computedToMove) {
+      const data = {
+        classId: row.classId,
+        schoolId: row.schoolId,
+        totalRawScore: row.totalRawScore,
+        totalWeightedScore: row.totalWeightedScore,
+        finalPercentage: row.finalPercentage,
+        finalGrade: row.finalGrade,
+        finalRemark: row.finalRemark,
+        classRank: row.classRank,
+        subjectRank: row.subjectRank,
+        gpa: row.gpa,
+        points: row.points,
+        status: row.status,
+        isAbsent: row.isAbsent,
+        computedAt: row.computedAt,
+        verifiedBy: row.verifiedBy,
+        verifiedAt: row.verifiedAt,
+        metadata: row.metadata,
+      };
+
       await tx.computedResult.upsert({
         where: {
           studentId_subjectId_termId_examType: {
@@ -76,63 +127,55 @@ async function main() {
             examType: 'MID_TERM',
           },
         },
-        update: {
-          classId: row.classId,
-          schoolId: row.schoolId,
-          totalRawScore: row.totalRawScore,
-          totalWeightedScore: row.totalWeightedScore,
-          finalPercentage: row.finalPercentage,
-          finalGrade: row.finalGrade,
-          finalRemark: row.finalRemark,
-          classRank: row.classRank,
-          subjectRank: row.subjectRank,
-          gpa: row.gpa,
-          points: row.points,
-          status: row.status,
-          isAbsent: row.isAbsent,
-          computedAt: row.computedAt,
-          verifiedBy: row.verifiedBy,
-          verifiedAt: row.verifiedAt,
-          metadata: row.metadata,
-        },
+        update: data,
         create: {
           studentId: row.studentId,
           subjectId: row.subjectId,
           termId: row.termId,
           examType: 'MID_TERM',
-          classId: row.classId,
-          schoolId: row.schoolId,
-          totalRawScore: row.totalRawScore,
-          totalWeightedScore: row.totalWeightedScore,
-          finalPercentage: row.finalPercentage,
-          finalGrade: row.finalGrade,
-          finalRemark: row.finalRemark,
-          classRank: row.classRank,
-          subjectRank: row.subjectRank,
-          gpa: row.gpa,
-          points: row.points,
-          status: row.status,
-          isAbsent: row.isAbsent,
-          computedAt: row.computedAt,
-          verifiedBy: row.verifiedBy,
-          verifiedAt: row.verifiedAt,
-          metadata: row.metadata,
+          ...data,
         },
       });
       await tx.computedResult.delete({ where: { id: row.id } });
     }
 
-    for (const sheet of sheets) {
-      const midSheet = await tx.resultSheet.findUnique({
-        where: { classId_termId_examType: { classId: sheet.classId, termId: sheet.termId, examType: 'MID_TERM' } },
-        select: { id: true },
-      });
-      if (midSheet) await tx.resultSheet.delete({ where: { id: midSheet.id } });
+    for (const sheet of sheetsToMove) {
       await tx.resultSheet.update({ where: { id: sheet.id }, data: { examType: 'MID_TERM' } });
     }
   }, { maxWait: 30000, timeout: 120000 });
 
-  console.log(`Reclassified ${computed.length} computed results and ${sheets.length} result sheets to MID_TERM.`);
+  const midTermSheets = await prisma.resultSheet.findMany({
+    where: { schoolId: school.id, termId: { in: termIds }, examType: 'MID_TERM' },
+    select: { id: true, classId: true, termId: true, academicYearId: true },
+  });
+
+  for (const sheet of midTermSheets) {
+    const academicYearId = sheet.academicYearId
+      || (await prisma.term.findUnique({ where: { id: sheet.termId }, select: { academicYearId: true } }))?.academicYearId;
+    if (!academicYearId) continue;
+
+    const totalStudents = await prisma.enrollment.count({
+      where: { classId: sheet.classId, academicYearId, status: 'ACTIVE', student: { status: 'ACTIVE' } },
+    });
+    const enteredResults = await prisma.computedResult.groupBy({
+      by: ['studentId'],
+      where: {
+        schoolId: school.id,
+        classId: sheet.classId,
+        termId: sheet.termId,
+        examType: 'MID_TERM',
+        OR: [{ finalPercentage: { not: null } }, { isAbsent: true }],
+        student: { status: 'ACTIVE' },
+      },
+    });
+    await prisma.resultSheet.update({
+      where: { id: sheet.id },
+      data: { totalStudents, enteredCount: enteredResults.length },
+    });
+  }
+
+  console.log(`Reclassified ${computedToMove.length} computed results and ${sheetsToMove.length} result sheets to MID_TERM.`);
+  console.log(`Recalculated counts for ${midTermSheets.length} Mid-Term sheets.`);
 }
 
 main()

@@ -101,6 +101,11 @@ export default function TeacherResultsPage() {
   const classes = Array.isArray(classesResponse) ? classesResponse : [];
   const terms = Array.isArray(termsResponse) ? termsResponse : [];
 
+  useEffect(() => {
+    const term = terms.find((t: any) => t.id === selectedTerm);
+    if (term && /term\s*3/i.test(term.name || '')) setSelectedExamType('MID_TERM');
+  }, [selectedTerm, terms]);
+
   const { data: assessmentConfigs = [] } = useQuery({
     queryKey: ['assessment-configs', selectedClass, selectedSubject, selectedTerm],
     queryFn: async () => {
@@ -150,14 +155,17 @@ export default function TeacherResultsPage() {
   });
 
   const { data: sheetStudentsData } = useQuery({
-    queryKey: ['sheet-students-teacher', selectedClass, selectedTerm],
+    queryKey: ['sheet-students-teacher', selectedClass, selectedTerm, selectedExamType],
     queryFn: async () => {
       if (!selectedClass || !selectedTerm) return [];
       try {
-        const r = await api.get('/results-management/sheets', { params: { classId: selectedClass, termId: selectedTerm } });
+        const r = await api.get('/results-management/sheets', {
+          params: { classId: selectedClass, termId: selectedTerm, examType: selectedExamType },
+        });
         const sheets = r.data?.data || r.data;
         const sheetArr = Array.isArray(sheets) ? sheets : [];
-        const sheetId = sheetArr.length > 0 ? sheetArr[0].id : null;
+        const sheet = sheetArr.find((s: any) => s.examType === selectedExamType) || sheetArr[0];
+        const sheetId = sheet?.id || null;
         if (sheetId) {
           const sr = await api.get(`/results-management/sheets/${sheetId}/students`);
           let sd = sr.data?.data || sr.data;
