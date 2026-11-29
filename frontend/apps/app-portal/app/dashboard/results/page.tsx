@@ -1768,7 +1768,7 @@ export default function ResultsPage() {
                 <tbody>
                   {studentRows.map((row) => {
                     const totalPoints = [...row.cells.values()].reduce((sum: number, r: any) => {
-                      const sc = r.score ?? r.finalPercentage ?? null;
+                      const sc = r.score ?? r.finalPercentage ?? r.totalRawScore ?? null;
                       if (r.points != null) return sum + r.points;
                       if (sc == null) return sum;
                       if (sc >= 75) return sum + 1;
@@ -1814,8 +1814,8 @@ export default function ResultsPage() {
                             );
                           }
 
-                          const isAbsent = result.isAbsent || (result.score == null && result.finalPercentage == null);
-                          const score = result.score ?? result.finalPercentage ?? null;
+                          const isAbsent = result.isAbsent === true;
+                          const score = result.score ?? result.finalPercentage ?? result.totalRawScore ?? null;
                           const grade = result.grade ?? result.finalGrade ?? null;
 
                           if (isEditingThis) {

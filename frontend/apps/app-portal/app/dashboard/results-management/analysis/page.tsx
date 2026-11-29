@@ -402,7 +402,10 @@ export default function AnalysisPage() {
                         padding: '3px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 700,
                         background: '#fee2e2', color: '#dc2626'
                       }}>
-                        {(student.percentage || student.totalPercentage || student.avgPercentage || 0).toFixed(1)}%
+                        {(() => {
+                          const pct = student.percentage ?? student.totalPercentage ?? student.avgPercentage ?? student.score ?? null;
+                          return pct != null ? `${pct.toFixed(1)}%` : '-';
+                        })()}
                       </span>
                     </div>
                   </div>

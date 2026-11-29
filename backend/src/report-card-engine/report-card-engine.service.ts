@@ -166,7 +166,7 @@ let resultSheet = examType
 
       // If ComputedResult has NULL scores, fall back to Result table
       let totalRawScore = result.totalRawScore;
-      let finalPercentage = result.finalPercentage;
+      let finalPercentage = result.finalPercentage ?? result.totalRawScore;
       let finalGrade = result.finalGrade;
       let finalRemark = result.finalRemark;
       let points = result.points;
@@ -318,7 +318,7 @@ let resultSheet = examType
 
     const allStudentResults = await this.prisma.computedResult.findMany({
       where: { termId, classId: enrollment.classId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
-      select: { studentId: true, subjectId: true, finalPercentage: true },
+      select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true },
     });
     // Also get Result table fallback for students with NULL finalPercentage
     const allLegacyResults = await this.prisma.result.findMany({
@@ -344,8 +344,9 @@ let resultSheet = examType
     for (const sr of allStudentResults) {
       const key = sr.studentId;
       const existing = studentAvgMap.get(key) ?? { total: 0, count: 0 };
-      if (sr.finalPercentage != null) {
-        existing.total += sr.finalPercentage;
+      const score = sr.finalPercentage ?? sr.totalRawScore;
+      if (score != null) {
+        existing.total += score;
         existing.count += 1;
       }
       studentAvgMap.set(key, existing);
@@ -1055,8 +1056,8 @@ let resultSheet = examType
       const prev = prevResults.find(p => p.subjectId === curr.subjectId);
       return {
         subjectName: curr.subject.name,
-        previousPercentage: prev?.finalPercentage ?? null,
-        currentPercentage: curr.finalPercentage ?? null,
+        previousPercentage: prev?.finalPercentage ?? prev?.totalRawScore ?? null,
+        currentPercentage: curr.finalPercentage ?? curr.totalRawScore ?? null,
       };
     }).filter(sc => sc.previousPercentage !== null || sc.currentPercentage !== null);
 
@@ -1109,8 +1110,9 @@ let resultSheet = examType
       }
     }
 
-    const getScore = (r: { studentId: string; subjectId: string; finalPercentage: number | null }) => {
+    const getScore = (r: { studentId: string; subjectId: string; finalPercentage: number | null; totalRawScore?: number | null }) => {
       if (r.finalPercentage != null) return r.finalPercentage;
+      if (r.totalRawScore != null) return r.totalRawScore;
       return legacyScoreMap.get(`${r.studentId}_${r.subjectId}`) ?? 0;
     };
 
@@ -1141,7 +1143,7 @@ let resultSheet = examType
 
     if (results.length === 0) return null;
 
-    const percentages = results.map(r => r.finalPercentage ?? 0).filter(p => p > 0);
+    const percentages = results.map(r => r.finalPercentage ?? r.totalRawScore ?? 0).filter(p => p > 0);
     const classAverage = percentages.length > 0
       ? parseFloat((percentages.reduce((a, b) => a + b, 0) / percentages.length).toFixed(1))
       : null;

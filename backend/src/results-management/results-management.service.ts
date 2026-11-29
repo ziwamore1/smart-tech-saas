@@ -143,7 +143,7 @@ export class ResultsManagementService {
           classId: sheet.classId,
           termId: sheet.termId,
           examType: sheet.examType,
-          OR: [{ finalPercentage: { not: null } }, { isAbsent: true }],
+          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
           student: { status: 'ACTIVE' },
         },
       }),
@@ -170,7 +170,7 @@ export class ResultsManagementService {
     Promise.all([
       this.prisma.computedResult.count({ where: activeWhere }),
       this.prisma.computedResult.findFirst({
-        where: { ...activeWhere, finalPercentage: null },
+        where: { ...activeWhere, finalPercentage: null, totalRawScore: null, isAbsent: false },
         select: { id: true },
       }),
     ]).then(([count, missingScoreRow]) => {
@@ -234,7 +234,7 @@ export class ResultsManagementService {
               });
               const enteredStudents = await this.prisma.computedResult.groupBy({
                 by: ['studentId'],
-                where: { schoolId, classId: cls.id, termId, examType, OR: [{ finalPercentage: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } },
+                where: { schoolId, classId: cls.id, termId, examType, OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } },
               });
               await this.prisma.resultSheet.create({
                 data: {
@@ -281,7 +281,7 @@ export class ResultsManagementService {
       });
       const liveEntered = await this.prisma.computedResult.groupBy({
         by: ['studentId'],
-        where: { schoolId, classId: sheet.classId, termId: sheet.termId, examType: normalizeExamType(sheet.examType), OR: [{ finalPercentage: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } },
+        where: { schoolId, classId: sheet.classId, termId: sheet.termId, examType: normalizeExamType(sheet.examType), OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } },
       });
       const liveEnteredCount = liveEntered.length;
 
@@ -307,7 +307,7 @@ export class ResultsManagementService {
         });
         const enteredStudents = await this.prisma.computedResult.groupBy({
           by: ['studentId'],
-          where: { schoolId, classId: filters.classId, termId: targetTermId, examType, OR: [{ finalPercentage: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } },
+          where: { schoolId, classId: filters.classId, termId: targetTermId, examType, OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } },
         });
         const newSheet = await this.prisma.resultSheet.create({
           data: {
@@ -461,7 +461,7 @@ export class ResultsManagementService {
     // that found no component data but still upserted a PENDING record.
     // Absent records are legitimate — they carry the ABSENT flag instead of a score.
     const phantomIds = computedResults
-      .filter(cr => cr.finalPercentage == null && cr.totalRawScore === 0 && !cr.isAbsent)
+      .filter(cr => cr.finalPercentage == null && cr.totalRawScore == null && !cr.isAbsent)
       .map(cr => cr.id);
     if (phantomIds.length > 0) {
       this.prisma.computedResult.deleteMany({ where: { id: { in: phantomIds } } }).catch(() => {});
@@ -470,7 +470,7 @@ export class ResultsManagementService {
     return {
       students: students.map((student) => {
         const crResults = computedResults
-          .filter((r) => r.studentId === student.id && (r.finalPercentage != null || r.totalRawScore > 0 || r.isAbsent))
+          .filter((r) => r.studentId === student.id && (r.finalPercentage != null || r.totalRawScore != null || r.isAbsent))
           .map((cr) => {
             const metadataAbsentCode = (cr.metadata as any)?.absentCode;
             const absentCode = String(metadataAbsentCode || cr.finalRemark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase();
@@ -998,6 +998,7 @@ export class ResultsManagementService {
         select: {
           studentId: true,
           finalPercentage: true,
+          totalRawScore: true,
           student: {
             select: { id: true, firstName: true, lastName: true, admissionNumber: true, gender: true },
           },
@@ -1025,7 +1026,9 @@ export class ResultsManagementService {
                 count: 0,
               };
             }
-            acc[r.studentId].totalPercentage += r.finalPercentage ?? 0;
+            const score = r.finalPercentage ?? r.totalRawScore;
+            if (score == null) return acc;
+            acc[r.studentId].totalPercentage += score;
             acc[r.studentId].count += 1;
             return acc;
           },
@@ -1190,7 +1193,7 @@ export class ResultsManagementService {
     }
 
     const records = computedResults.map(cr => {
-      const effectivePercentage = cr.finalPercentage;
+      const effectivePercentage = cr.finalPercentage ?? cr.totalRawScore;
 
       const scale = percentageScale(effectivePercentage, scales);
       const grade = scale?.grade || cr.finalGrade || null;
@@ -1458,7 +1461,7 @@ export class ResultsManagementService {
         const cr = computedResults.find(
           (r) => r.studentId === student.id && r.subjectId === cs.subjectId,
         );
-        const finalPercentage = cr?.finalPercentage ?? null;
+        const finalPercentage = cr?.finalPercentage ?? cr?.totalRawScore ?? null;
         const points = cr?.points ?? (finalPercentage != null
           ? finalPercentage >= 75 ? 1
             : finalPercentage >= 65 ? 2
@@ -1585,7 +1588,7 @@ export class ResultsManagementService {
     const rows = students.map((s: any) => {
       const subjectCells = subjects.map((sub: any) => {
         const subResult = s.subjects?.find((sr: any) => sr.subjectId === sub.id);
-        const pct = subResult?.finalPercentage;
+        const pct = subResult?.finalPercentage ?? subResult?.totalRawScore ?? null;
         const passed = pct != null && pct >= passThreshold;
         const grade = subResult?.finalGrade || '-';
         const points = subResult?.points != null ? subResult.points : '-';
@@ -1595,9 +1598,12 @@ export class ResultsManagementService {
         </td>`;
       });
 
-      const validSubjects = s.subjects?.filter((sr: any) => sr.finalPercentage != null) || [];
+      const validSubjects = (s.subjects || []).map((sr: any) => ({
+        ...sr,
+        score: sr.finalPercentage ?? sr.totalRawScore ?? null,
+      })).filter((sr: any) => sr.score != null);
       const avg = validSubjects.length > 0
-        ? validSubjects.reduce((sum: number, sr: any) => sum + sr.finalPercentage, 0) / validSubjects.length
+        ? validSubjects.reduce((sum: number, sr: any) => sum + sr.score, 0) / validSubjects.length
         : null;
 
       return `<tr>
@@ -2057,7 +2063,7 @@ export class ResultsManagementService {
         classId: data.classId,
         termId: data.termId,
         examType,
-        OR: [{ finalPercentage: { not: null } }, { isAbsent: true }],
+        OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
         student: { status: 'ACTIVE' },
       },
     });

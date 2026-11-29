@@ -164,9 +164,13 @@ export class ResultService {
 
     const output: any[] = [];
     for (const [studentId, studentRows] of byStudent) {
-      const computedMap = new Map<string, { finalPercentage: number | null; subjectName: string }>();
+      const computedMap = new Map<string, { finalPercentage: number | null; totalRawScore?: number | null; subjectName: string }>();
       for (const r of studentRows) {
-        computedMap.set(r.subjectId, { finalPercentage: r.finalPercentage, subjectName: r.subject?.name ?? '' });
+        computedMap.set(r.subjectId, {
+          finalPercentage: r.finalPercentage ?? r.totalRawScore,
+          totalRawScore: r.totalRawScore,
+          subjectName: r.subject?.name ?? '',
+        });
       }
 
       let studentResult = studentRows;
@@ -269,13 +273,14 @@ export class ResultService {
           student: { status: 'ACTIVE' },
           isAbsent: false,
         },
-        select: { studentId: true, finalPercentage: true, finalGrade: true },
+        select: { studentId: true, finalPercentage: true, totalRawScore: true, finalGrade: true },
       });
       const avgMap = new Map<string, { total: number; count: number }>();
       for (const p of peers) {
-        if (p.finalPercentage == null || p.finalGrade == null || p.finalGrade.trim() === '') continue;
+        const score = p.finalPercentage ?? p.totalRawScore;
+        if (score == null || p.finalGrade == null || p.finalGrade.trim() === '') continue;
         const existing = avgMap.get(p.studentId) ?? { total: 0, count: 0 };
-        existing.total += p.finalPercentage;
+        existing.total += score;
         existing.count += 1;
         avgMap.set(p.studentId, existing);
       }
@@ -301,8 +306,8 @@ export class ResultService {
       studentId: r.studentId,
       subjectId: r.subjectId,
       subject: { id: r.subject.id, name: r.subject.name, code: r.subject.code },
-      score: r.finalPercentage,
-      finalPercentage: r.finalPercentage,
+      score: r.isAbsent ? null : (r.finalPercentage ?? r.totalRawScore),
+      finalPercentage: r.isAbsent ? null : (r.finalPercentage ?? r.totalRawScore),
       totalRawScore: r.totalRawScore,
       totalWeightedScore: r.totalWeightedScore,
       grade: r.finalGrade,
@@ -310,8 +315,8 @@ export class ResultService {
       points: r.points,
       gradePoints: r.points,
       gpa: r.gpa,
-       classRank: classRank ?? (!r.isAbsent && r.finalPercentage != null && r.finalGrade ? r.classRank : null),
-       subjectRank: !r.isAbsent && r.finalPercentage != null && r.finalGrade ? r.subjectRank : null,
+       classRank: classRank ?? (!r.isAbsent && (r.finalPercentage ?? r.totalRawScore) != null && r.finalGrade ? r.classRank : null),
+       subjectRank: !r.isAbsent && (r.finalPercentage ?? r.totalRawScore) != null && r.finalGrade ? r.subjectRank : null,
       isAbsent: r.isAbsent,
     }));
   }
@@ -1154,7 +1159,7 @@ export class ResultService {
             termId: firstTermId,
             examType: normalizedExamType,
             student: { status: 'ACTIVE' },
-            OR: [{ finalPercentage: { not: null } }, { isAbsent: true }],
+            OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
           },
           select: { classId: true, studentId: true },
           distinct: ['classId', 'studentId'],

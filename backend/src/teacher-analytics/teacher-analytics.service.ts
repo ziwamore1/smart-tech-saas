@@ -42,6 +42,7 @@ type ComputedResultRow = {
   studentId: string;
   subjectId: string;
   finalPercentage: number | null;
+  totalRawScore?: number | null;
   finalGrade: string | null;
   points: number | null;
   isAbsent: boolean;
@@ -438,7 +439,7 @@ export class TeacherAnalyticsService {
       legacyMap.set(`${lr.studentId}:${lr.subjectId}`, { score: lr.score, grade: lr.grade });
     }
     for (const r of results) {
-      if (r.finalPercentage == null) {
+      if (r.finalPercentage == null && r.totalRawScore == null) {
         const legacy = legacyMap.get(`${r.studentId}:${r.subjectId}`);
         if (legacy) {
           r.finalPercentage = legacy.score;
@@ -477,6 +478,7 @@ export class TeacherAnalyticsService {
         studentId: true,
         subjectId: true,
         finalPercentage: true,
+        totalRawScore: true,
         finalGrade: true,
         points: true,
         isAbsent: true,
@@ -1795,6 +1797,7 @@ export class TeacherAnalyticsService {
         select: {
           studentId: true,
           finalPercentage: true,
+          totalRawScore: true,
           finalGrade: true,
           points: true,
           isAbsent: true,
@@ -1802,7 +1805,7 @@ export class TeacherAnalyticsService {
           status: true,
         },
       });
-      const hasAnyComputed = computed.some((c) => c.finalPercentage != null || c.isAbsent);
+      const hasAnyComputed = computed.some((c) => c.finalPercentage != null || c.totalRawScore != null || c.isAbsent);
       if (!hasAnyComputed) continue; // skip assignments without entered/computed results
 
       const profile = await resolveGradingProfile(this.prisma, classId, context.schoolId);
@@ -1849,8 +1852,8 @@ export class TeacherAnalyticsService {
         const partialFinal =
           writtenWeight > 0 ? this.stats.round2(earnedWeighted / (writtenWeight / 100)) : null;
         const canDerive = !cr?.isAbsent && partialFinal != null;
-        const finalPercentage = cr?.isAbsent ? null : cr?.finalPercentage ?? (canDerive ? partialFinal : null);
-        const isPartialFinal = cr?.finalPercentage == null && canDerive && missedCount > 0;
+        const finalPercentage = cr?.isAbsent ? null : cr?.finalPercentage ?? cr?.totalRawScore ?? (canDerive ? partialFinal : null);
+        const isPartialFinal = cr?.finalPercentage == null && cr?.totalRawScore == null && canDerive && missedCount > 0;
         const derivedGrade = finalPercentage != null ? gradeForScore(finalPercentage) : null;
 
         return {

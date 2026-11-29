@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, classApi, termApi } from '@/lib/api';
 import { toast } from 'sonner';
@@ -48,6 +48,13 @@ export default function ViewResultsPage() {
     },
   });
   const terms = useMemo(() => Array.isArray(termsData) ? termsData : [], [termsData]);
+
+  useEffect(() => {
+    const term = terms.find((t: any) => t.id === selectedTerm);
+    if (term && /term\s*3/i.test(String(term.name || ''))) {
+      setSelectedExamType(prev => prev || 'MID_TERM');
+    }
+  }, [selectedTerm, terms]);
 
   const { data: sheetData, isLoading: sheetLoading } = useQuery({
     queryKey: ['view-results-sheet', selectedClass, selectedTerm, selectedExamType],
@@ -126,7 +133,7 @@ export default function ViewResultsPage() {
     const mapped = studentsData.map((s: any) => {
       const results = (s.results || []).map((r: any) => ({
         subject: r.subject?.name || r.subjectName || 'Subject',
-        score: r.score ?? r.finalPercentage ?? null,
+        score: r.score ?? r.finalPercentage ?? r.totalRawScore ?? null,
         grade: r.grade || r.finalGrade || null,
         remark: r.remark || null,
         maxScore: r.maxScore || 100,
@@ -471,7 +478,7 @@ export default function ViewResultsPage() {
                       <td style={{ padding: '8px 12px', color: '#6b7280', fontSize: '12px', borderBottom: '1px solid #e8ddd0', background: '#fdfaf7', position: 'sticky', left: '220px' }}>{s.admissionNumber || '-'}</td>
                       {subjects.map((subj) => {
                         const r = resultBySubject[subj];
-                        const isAbsent = r != null && (r.isAbsent === true || r.score == null);
+                        const isAbsent = r?.isAbsent === true;
                         const sc = r?.score != null ? getScoreColorLocal(r.score) : undefined;
                         const gc = r?.grade ? getGradeColorLocal(r.grade) : null;
                         return (

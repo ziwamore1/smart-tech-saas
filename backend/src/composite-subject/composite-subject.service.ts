@@ -202,7 +202,7 @@ export class CompositeSubjectService {
     schoolId: string,
     compositeCache?: Map<string, any>,
     gradeCache?: Map<string, any>,
-    computedMap?: Map<string, { finalPercentage: number | null; subjectName: string }>,
+    computedMap?: Map<string, { finalPercentage: number | null; totalRawScore?: number | null; subjectName: string }>,
   ) {
     const composite = await this.memoLookup(
       compositeCache,
@@ -234,10 +234,13 @@ export class CompositeSubjectService {
             },
             include: { subject: true },
           });
+      const score = computed
+        ? (computed.finalPercentage ?? (computed as any).totalRawScore ?? null)
+        : null;
       const row = computed
         ? {
-            finalPercentage: computed.finalPercentage,
-            subject: { name: computed.subjectName ?? computed.subject?.name },
+            finalPercentage: score,
+            subject: { name: (computed as any).subjectName ?? (computed as any).subject?.name },
           }
         : null;
 
@@ -246,7 +249,7 @@ export class CompositeSubjectService {
         subjectName: row?.subject?.name || component.subjectId,
         percentage: row?.finalPercentage ?? null,
         weight: component.weight,
-        present: row != null,
+        present: row != null && (row.finalPercentage != null || (computed as any)?.isAbsent === true),
       });
 
       if (row?.finalPercentage != null) {

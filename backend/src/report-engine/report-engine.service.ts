@@ -696,16 +696,17 @@ case ReportType.RESULTS_ANALYSIS:
     if (!assignments.length) throw new BadRequestException('Teacher Performance Awards require at least one verified subject assignment for the selected academic year.');
     const rows = await this.prisma.computedResult.findMany({
       where: { termId: request.termId, schoolId: request.schoolId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, OR: assignments.map(a => ({ classId: a.classId, subjectId: a.subjectId })) },
-      select: { classId: true, subjectId: true, finalPercentage: true },
+      select: { classId: true, subjectId: true, finalPercentage: true, totalRawScore: true },
     });
-    const scored = rows.filter(r => r.finalPercentage != null);
+    const scored = rows.filter(r => r.finalPercentage != null || r.totalRawScore != null);
     if (!scored.length) throw new BadRequestException('Teacher Performance Awards require assessed student results in the selected subjects.');
-    const average = scored.reduce((sum, row) => sum + (row.finalPercentage || 0), 0) / scored.length;
-    const passRate = scored.filter(row => (row.finalPercentage || 0) >= 40).length / scored.length * 100;
+    const scoreOf = (row: any) => row.finalPercentage ?? row.totalRawScore ?? 0;
+    const average = scored.reduce((sum, row) => sum + scoreOf(row), 0) / scored.length;
+    const passRate = scored.filter(row => scoreOf(row) >= 40).length / scored.length * 100;
     if (average < 60) throw new BadRequestException(`Teacher Performance Awards require at least a 60% average student result; the calculated average is ${average.toFixed(1)}%.`);
     if (passRate < 70) throw new BadRequestException(`Teacher Performance Awards require at least a 70% student pass rate; the calculated pass rate is ${passRate.toFixed(1)}%.`);
-    const best = assignments.map(a => ({ assignment: a, rows: scored.filter(r => r.classId === a.classId && r.subjectId === a.subjectId) })).filter(x => x.rows.length).sort((a, b) => b.rows.reduce((s, r) => s + (r.finalPercentage || 0), 0) / b.rows.length - a.rows.reduce((s, r) => s + (r.finalPercentage || 0), 0) / a.rows.length)[0];
-    const bestAverage = best ? best.rows.reduce((s, r) => s + (r.finalPercentage || 0), 0) / best.rows.length : average;
+    const best = assignments.map(a => ({ assignment: a, rows: scored.filter(r => r.classId === a.classId && r.subjectId === a.subjectId) })).filter(x => x.rows.length).sort((a, b) => b.rows.reduce((s, r) => s + scoreOf(r), 0) / b.rows.length - a.rows.reduce((s, r) => s + scoreOf(r), 0) / a.rows.length)[0];
+    const bestAverage = best ? best.rows.reduce((s, r) => s + scoreOf(r), 0) / best.rows.length : average;
     const subjectLabel = best ? `${best.assignment.subject.name} (${best.assignment.class.name})` : 'assigned subjects';
     return { category, statement: `For measurable impact across ${assignments.length} assigned subject class${assignments.length === 1 ? '' : 'es'}: ${average.toFixed(1)}% average student result and ${passRate.toFixed(1)}% pass rate. Strongest area: ${subjectLabel} at ${bestAverage.toFixed(1)}%.`, evidence: { assignments: assignments.map(a => ({ subject: a.subject.name, class: a.class.name })), assessedResults: scored.length, studentAverage: Number(average.toFixed(2)), passRate: Number(passRate.toFixed(2)), strongestAssignmentAverage: Number(bestAverage.toFixed(2)) } };
   }
@@ -723,9 +724,9 @@ case ReportType.RESULTS_ANALYSIS:
 
     const average = Number(performance.termSummary?.overallPercentage ?? 0);
     const attendance = Number(performance.attendance?.attendanceRate ?? 0);
-    const subjects = (performance.subjectBreakdown || []).filter((subject: any) => subject.finalPercentage != null);
+    const subjects = (performance.subjectBreakdown || []).filter((subject: any) => subject.finalPercentage != null || subject.totalRawScore != null);
     const minimumSubject = Number(rules.minimumSubjectPercentage ?? 0);
-    const failedSubjects = subjects.filter((subject: any) => Number(subject.finalPercentage) < minimumSubject);
+    const failedSubjects = subjects.filter((subject: any) => Number(subject.finalPercentage ?? subject.totalRawScore) < minimumSubject);
     const failures: string[] = [];
     if (!subjects.length) failures.push('at least one assessed subject is required');
     if (rules.requiresSecondaryFinalClass && !/grade\s*12|form\s*6|sixth\s*form|final\s*year/i.test(String(performance.class?.name || ''))) {
@@ -1037,7 +1038,7 @@ case ReportType.RESULTS_ANALYSIS:
       : checkEczEligibility(
           (breakdown || []).map((s: any) => ({
             name: s.subjectName,
-            score: s.finalPercentage,
+            score: s.finalPercentage ?? s.totalRawScore,
             grade: s.finalGrade,
             points: s.points,
           })),
@@ -1053,7 +1054,7 @@ case ReportType.RESULTS_ANALYSIS:
       schoolLogo: school?.logoUrl || school?.logo,
       subjects: breakdown.map((s: any) => ({
         subject: s.subjectName,
-        score: s.finalPercentage,
+        score: s.finalPercentage ?? s.totalRawScore,
         grade: s.finalGrade,
         points: s.points,
         remark: s.finalRemark,
@@ -1102,7 +1103,7 @@ case ReportType.RESULTS_ANALYSIS:
       charts: {
         bar: {
           labels: breakdown.map((s: any) => (s.subjectName || '').slice(0, 8)),
-          values: breakdown.map((s: any) => s.finalPercentage ?? 0),
+          values: breakdown.map((s: any) => s.finalPercentage ?? s.totalRawScore ?? 0),
           title: 'Subject Performance',
           color: '#1e3a8a',
         },
@@ -1141,7 +1142,7 @@ case ReportType.RESULTS_ANALYSIS:
     const subjectRows = subjects.map((s: any, i: number) =>
       `<tr style="background:${i % 2 === 0 ? 'white' : '#f8fafc'};">
         <td style="padding:7px 8px;border:1px solid #e5e7eb;font-size:11px;font-weight:600;">${s.subjectName || ''}</td>
-        <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;font-weight:bold;">${s.finalPercentage != null ? s.finalPercentage.toFixed(1) + '%' : ''}</td>
+        <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;font-weight:bold;">${(() => { const score = s.finalPercentage ?? s.totalRawScore; return score != null ? score.toFixed(1) + '%' : ''; })()}</td>
         <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.finalGrade || ''}</td>
         <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.points != null ? s.points : ''}</td>
         <td style="padding:7px 8px;border:1px solid #e5e7eb;font-size:10px;color:#555;">${s.finalRemark || ''}</td>
@@ -1305,7 +1306,7 @@ case ReportType.RESULTS_ANALYSIS:
     const subjects = performance.subjectBreakdown || [];
     const scoreAverage = summary.overallPercentage ?? (
       subjects.length > 0
-        ? subjects.reduce((sum: number, subject: any) => sum + (subject.finalPercentage || 0), 0) / subjects.length
+        ? subjects.reduce((sum: number, subject: any) => sum + (subject.finalPercentage ?? subject.totalRawScore ?? 0), 0) / subjects.length
         : 0
     );
     const student = performance.student || {};
@@ -1313,7 +1314,7 @@ case ReportType.RESULTS_ANALYSIS:
     const comparisonMap = new Map((comparison || []).map((item: any) => [item.subjectName, item]));
 
     const subjectRows = subjects.map((subject: any, index: number) => {
-      const score = subject.finalPercentage;
+      const score = subject.finalPercentage ?? subject.totalRawScore ?? null;
       const classAverage = comparisonMap.get(subject.subjectName)?.classAverage;
       const difference = score != null && classAverage != null ? score - classAverage : null;
       const gradeStyle = this.gradeColor(subject.finalGrade);
@@ -1328,7 +1329,7 @@ case ReportType.RESULTS_ANALYSIS:
     }).join('');
 
     const performanceBars = subjects.map((subject: any) => {
-      const score = Math.max(0, Math.min(100, Number(subject.finalPercentage) || 0));
+      const score = Math.max(0, Math.min(100, Number(subject.finalPercentage ?? subject.totalRawScore ?? 0)));
       return `<div style="display:grid;grid-template-columns:150px 1fr 55px;gap:8px;align-items:center;margin:7px 0;font-size:11px;">
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${subject.subjectName || ''}</span>
         <div class="bar-track"><div class="chart-bar" style="width:${score}%;background:${this.scoreColor(score)}"></div></div>
@@ -1481,7 +1482,7 @@ case ReportType.RESULTS_ANALYSIS:
       attendanceRate: performance?.attendance?.attendanceRate,
       subjects: (performance?.subjectBreakdown || []).map((subject: any) => ({
         name: subject.subjectName,
-        score: subject.finalPercentage,
+        score: subject.finalPercentage ?? subject.totalRawScore,
         grade: subject.finalGrade,
       })),
     });
@@ -1707,7 +1708,7 @@ case ReportType.RESULTS_ANALYSIS:
       termId: request.termId,
       schoolId: request.schoolId,
       status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
-      finalPercentage: { not: null },
+      OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
       student: { status: 'ACTIVE' },
     };
     if (request.classId) {
@@ -1774,7 +1775,7 @@ case ReportType.RESULTS_ANALYSIS:
     // Total enrolled students (always use enrollment count)
     const totalStudents = enrolledStudentIds.length || new Set(computedResults.map(r => r.studentId)).size;
 
-    const percentages = computedResults.map(r => r.finalPercentage ?? 0).filter(p => p > 0);
+    const percentages = computedResults.map(r => r.finalPercentage ?? r.totalRawScore ?? 0).filter(p => p > 0);
     const avg = percentages.length > 0
       ? (percentages.reduce((a, b) => a + b, 0) / percentages.length).toFixed(1)
       : '0';
@@ -1791,7 +1792,7 @@ case ReportType.RESULTS_ANALYSIS:
       const sname = (r.subject as any)?.name || 'Unknown';
       const sid = (r.subject as any)?.id || '';
       if (!subjectMap.has(sname)) subjectMap.set(sname, { scores: [], subjectId: sid, subjectName: sname });
-      subjectMap.get(sname)!.scores.push(r.finalPercentage ?? 0);
+      subjectMap.get(sname)!.scores.push(r.finalPercentage ?? r.totalRawScore ?? 0);
     }
 
     const subjectRows = Array.from(subjectMap.entries())
@@ -1832,7 +1833,8 @@ case ReportType.RESULTS_ANALYSIS:
       if (!studentMap.has(r.studentId)) {
         studentMap.set(r.studentId, { name, gender, pcts: [] });
       }
-      if (r.finalPercentage != null) studentMap.get(r.studentId)!.pcts.push(r.finalPercentage);
+      const score = r.finalPercentage ?? r.totalRawScore;
+      if (score != null) studentMap.get(r.studentId)!.pcts.push(score);
     }
 
     const studentAvg = (v: { pcts: number[] }) =>
@@ -1892,11 +1894,12 @@ case ReportType.RESULTS_ANALYSIS:
     for (const r of computedResults) {
       const sname = (r.subject as any)?.name || 'Unknown';
       const gender = ((r.student as any)?.gender || '').toUpperCase();
-      if (r.finalPercentage == null) continue;
+      const score = r.finalPercentage ?? r.totalRawScore;
+      if (score == null) continue;
       if (!subjectGenderMap.has(sname)) subjectGenderMap.set(sname, { maleScores: [], femaleScores: [] });
       const entry = subjectGenderMap.get(sname)!;
-      if (gender.startsWith('M')) entry.maleScores.push(r.finalPercentage);
-      else entry.femaleScores.push(r.finalPercentage);
+      if (gender.startsWith('M')) entry.maleScores.push(score);
+      else entry.femaleScores.push(score);
     }
 
     const enhancedSubjectRows = Array.from(subjectMap.entries()).map(([name, data]) => {
@@ -2088,7 +2091,7 @@ case ReportType.RESULTS_ANALYSIS:
       const studentResults = results.filter(r => r.studentId === e.studentId);
       const cells = classSubjects.map(cs => {
         const result = studentResults.find(r => r.subjectId === cs.subjectId);
-        const pct = result?.finalPercentage;
+        const pct = result?.finalPercentage ?? result?.totalRawScore ?? null;
         const grade = result?.finalGrade || null;
         const remark = result?.finalRemark || null;
         if (result?.isAbsent) {
@@ -2104,7 +2107,7 @@ case ReportType.RESULTS_ANALYSIS:
         </td>`;
       }).join('');
 
-      const scored = studentResults.map(r => r.finalPercentage).filter((p): p is number => p != null);
+      const scored = studentResults.map(r => r.finalPercentage ?? r.totalRawScore).filter((p): p is number => p != null);
       const avg = scored.length > 0 ? scored.reduce((a, b) => a + b, 0) / scored.length : 0;
       const totalPoints = studentResults.reduce((sum, r) => sum + (r.points || 0), 0);
       const grade = avg >= 75 ? 'A' : avg >= 65 ? 'B' : avg >= 50 ? 'C' : avg >= 40 ? 'D' : 'E';
@@ -2142,7 +2145,7 @@ case ReportType.RESULTS_ANALYSIS:
       </tr>`;
     }).join('');
 
-    const allScores = results.map(r => r.finalPercentage).filter((p): p is number => p != null);
+    const allScores = results.map(r => r.finalPercentage ?? r.totalRawScore).filter((p): p is number => p != null);
     const classAvg = allScores.length > 0 ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(1) : '0';
     const passRate = allScores.length > 0 ? (allScores.filter(p => p >= 50).length / allScores.length * 100).toFixed(1) : '0';
     const topScore = allScores.length > 0 ? Math.max(...allScores).toFixed(1) : '0';

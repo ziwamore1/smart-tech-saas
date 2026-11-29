@@ -1507,7 +1507,7 @@ export default function ResultEntryPage() {
                           r.subjectId === subjId || r.subject?.id === subjId
                         );
                         const cellKey = `${student.id}::${subjId}`;
-                        const dbScore = result?.finalPercentage ?? result?.score;
+                        const dbScore = result?.finalPercentage ?? result?.totalRawScore ?? result?.score;
                         const pendingScore = studentScores[subjId];
                         // Absent when typed locally (not yet saved) OR when the saved
                         // data marks the student absent (component scores entered as X/A).

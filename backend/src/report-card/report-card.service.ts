@@ -507,7 +507,7 @@ export class ReportCardService {
     for (const r of allComputed) {
       const grade = r.points != null
         ? { points: r.points }
-        : await this.getGradeFromScore(schoolId, r.finalPercentage ?? r.score, enrollment.classId);
+        : await this.getGradeFromScore(schoolId, r.finalPercentage ?? r.totalRawScore ?? (r as any).score, enrollment.classId);
 
       if (!pointsMap[r.studentId]) {
         pointsMap[r.studentId] = 0;
@@ -602,14 +602,14 @@ export class ReportCardService {
     for (const r of results) {
       const gradeScale = r.finalGrade != null && r.points != null
         ? { grade: r.finalGrade, remark: r.finalRemark ?? '', points: r.points }
-        : await this.getGradeFromScore(schoolId, r.finalPercentage ?? 0, enrollment.classId);
+        : await this.getGradeFromScore(schoolId, r.finalPercentage ?? r.totalRawScore ?? 0, enrollment.classId);
 
-      totalMarks += r.finalPercentage ?? 0;
+      totalMarks += r.finalPercentage ?? r.totalRawScore ?? 0;
       totalPoints += gradeScale.points;
 
       subjectsWithGrades.push({
         subject: r.subject.name,
-        score: r.finalPercentage ?? 0,
+        score: r.finalPercentage ?? r.totalRawScore ?? 0,
         grade: gradeScale.grade,
         remark: gradeScale.remark,
         points: gradeScale.points,
@@ -1119,7 +1119,8 @@ const report = await this.getReportCard(schoolId, studentId, termId);
         }
 
         for (const r of results) {
-          const finalPercentage = r.finalPercentage ?? 0;
+          if (r.finalPercentage == null && r.totalRawScore == null && (r as any).score == null) continue;
+          const finalPercentage = r.finalPercentage ?? r.totalRawScore ?? (r as any).score ?? 0;
           const grade = (r.finalGrade != null && r.points != null)
             ? { grade: r.finalGrade, points: r.points }
             : await this.getGradeFromScore(schoolId, finalPercentage, enrollment.classId);

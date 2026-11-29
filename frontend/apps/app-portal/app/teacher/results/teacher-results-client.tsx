@@ -574,8 +574,8 @@ export default function TeacherResultsPage() {
                         const subjId = subj.id || subj.subjectId || subj.subject?.id;
                         const existing: any = existingResultsMap.get(`${student.id}-${subjId}`);
                         const scoreKey = `${student.id}|${subjId}`;
-                        const currentScore = scores[scoreKey] ?? existing?.score ?? 0;
-                        const isMissing = !scores[scoreKey] && !existing?.score;
+                        const currentScore = scores[scoreKey] ?? existing?.score ?? existing?.finalPercentage ?? existing?.totalRawScore;
+                        const isMissing = currentScore == null;
 
                         return (
                           <td key={scoreKey} className={`py-2 px-3 text-center ${isMissing ? 'bg-yellow-50' : ''}`}>
@@ -586,7 +586,7 @@ export default function TeacherResultsPage() {
                                 </span>
                               </div>
                             )}
-                            {currentScore > 0 && !isMissing && !absentCells.has(scoreKey) && (
+                            {currentScore != null && !isMissing && !absentCells.has(scoreKey) && (
                               <div className="mb-1">
                                 <span className={`px-2 py-0.5 rounded text-xs font-medium ${getGradeColor(currentScore)}`}>
                                   {getGrade(existing, currentScore)}

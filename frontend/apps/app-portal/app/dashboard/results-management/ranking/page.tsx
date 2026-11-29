@@ -378,7 +378,7 @@ export default function RankingPage() {
                   {filteredRankings.map((student: any, idx: number) => {
                     const firstName = student.firstName || (student.studentName ? student.studentName.split(' ')[0] : '');
                     const lastName = student.lastName || (student.studentName ? student.studentName.split(' ').slice(1).join(' ') : '');
-                    const pct = student.percentage || student.totalPercentage || student.average || 0;
+                    const pct = student.percentage ?? student.totalPercentage ?? student.average ?? student.score ?? null;
                     const prevRank = student.previousRank || student.prevRank;
                     const rankChange = prevRank ? (student.rank || idx + 1) - prevRank : null;
                     return (
@@ -410,7 +410,7 @@ export default function RankingPage() {
                           padding: '12px 16px', textAlign: 'center', fontWeight: 700,
                           color: getGradeColor(pct)
                         }}>
-                          {pct.toFixed(1)}
+                          {pct != null ? pct.toFixed(1) : '-'}
                         </td>
                         <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                           <span style={{

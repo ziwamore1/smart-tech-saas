@@ -34,6 +34,7 @@ export class ResultAnalyticsService {
         studentId: true,
         subjectId: true,
         finalPercentage: true,
+        totalRawScore: true,
         finalGrade: true,
         isAbsent: true,
         subject: { select: { id: true, name: true } },
@@ -52,7 +53,7 @@ export class ResultAnalyticsService {
         legacyMap.set(`${lr.studentId}:${lr.subjectId}`, { score: lr.score, grade: lr.grade });
       }
       for (const r of computedResults) {
-        if (r.finalPercentage == null) {
+        if (r.finalPercentage == null && r.totalRawScore == null) {
           const legacy = legacyMap.get(`${r.studentId}:${r.subjectId}`);
           if (legacy) {
             r.finalPercentage = legacy.score;
@@ -75,7 +76,7 @@ export class ResultAnalyticsService {
       computedResults.filter(r => r.isAbsent).map(r => r.studentId),
     );
 
-    const nonAbsentResults = computedResults.filter(r => !r.isAbsent);
+    const nonAbsentResults = computedResults.filter(r => !r.isAbsent && (r.finalPercentage != null || r.totalRawScore != null));
 
     if (nonAbsentResults.length === 0) {
       return {
@@ -103,7 +104,7 @@ export class ResultAnalyticsService {
           absentCount: 0,
         };
       }
-      acc[result.subjectId].scores.push(result.finalPercentage ?? 0);
+      acc[result.subjectId].scores.push(result.finalPercentage ?? result.totalRawScore ?? 0);
       return acc;
     }, {} as Record<string, any>);
 
@@ -136,7 +137,7 @@ export class ResultAnalyticsService {
       };
     });
 
-    const overallScores = nonAbsentResults.map(r => r.finalPercentage ?? 0);
+    const overallScores = nonAbsentResults.map(r => r.finalPercentage ?? r.totalRawScore ?? 0);
     const overallAvg = overallScores.reduce((a, b) => a + b, 0) / overallScores.length;
 
     const gradeDistribution = nonAbsentResults.reduce((acc, result) => {
@@ -280,6 +281,7 @@ export class ResultAnalyticsService {
       select: {
         studentId: true,
         finalPercentage: true,
+        totalRawScore: true,
         finalGrade: true,
         points: true,
         student: {
@@ -295,6 +297,7 @@ export class ResultAnalyticsService {
     });
 
     computedResults = await this.filterComputedResultsBySubjects(computedResults, classId);
+    computedResults = computedResults.filter(r => r.finalPercentage != null || r.totalRawScore != null);
 
     if (computedResults.length === 0) {
       return [];
@@ -321,7 +324,7 @@ export class ResultAnalyticsService {
       }
       acc[result.studentId].subjects.push({
         subjectName: result.subject.name,
-        percentage: result.finalPercentage,
+        percentage: result.finalPercentage ?? result.totalRawScore ?? null,
         grade: result.finalGrade,
         points: result.points,
       });

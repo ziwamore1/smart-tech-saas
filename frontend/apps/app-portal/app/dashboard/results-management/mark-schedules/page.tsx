@@ -110,7 +110,7 @@ export default function MarkSchedulesPage() {
     const students: ReportStudent[] = schedule.students.map((s: any) => {
       const results = (s.subjects || []).map((sr: any) => ({
         subject: sr.subjectName || sr.subjectCode || '',
-        score: sr.finalPercentage ?? null,
+        score: sr.finalPercentage ?? sr.totalRawScore ?? null,
         grade: sr.finalGrade || null,
         remark: sr.finalRemark || null,
         isAbsent: sr.isAbsent === true,
@@ -339,7 +339,7 @@ export default function MarkSchedulesPage() {
                       </td>
                       {subjects.map((subjName: string) => {
                         const sr = (student.subjects || []).find((s: any) => s.subjectName === subjName);
-                        const pct = sr?.finalPercentage;
+                        const pct = sr?.finalPercentage ?? sr?.totalRawScore ?? null;
                         return (
                           <td key={subjName} style={{
                             padding: '8px 12px', textAlign: 'center', border: '1px solid #e5e7eb',

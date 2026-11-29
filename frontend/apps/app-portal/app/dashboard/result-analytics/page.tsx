@@ -84,7 +84,7 @@ export default function ResultAnalyticsPage() {
       }
       grouped[sid].subjects.push({
         name: r.subject?.name || r.subjectName || 'Unknown',
-        score: r.finalPercentage ?? r.score ?? null,
+        score: r.finalPercentage ?? r.totalRawScore ?? r.score ?? null,
         grade: r.finalGrade ?? r.grade ?? null,
         points: typeof r.points === 'number' ? r.points : null,
         remark: r.finalRemark ?? r.remark ?? '-',
