@@ -830,8 +830,7 @@ export default function ResultEntryPage() {
 
   const hasSavedResults = componentMode
     ? Boolean(existingComponentsData?.length)
-    : Boolean(sheetData?.enteredCount)
-      || students.some((student: any) => (student.results || []).some((result: any) => result.score != null || result.isAbsent));
+    : students.some((student: any) => (student.results || []).some((result: any) => result.score != null || result.isAbsent));
   const saveCount = componentMode ? dirtyComponentCells.size : dirtyCells.size;
   const saving = componentMode ? savingComponents : (bulkSaving || bulkSaveMutation.isPending);
 
