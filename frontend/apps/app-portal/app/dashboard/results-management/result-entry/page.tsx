@@ -275,12 +275,21 @@ export default function ResultEntryPage() {
   }, [subjectConfigsData, selectedExamType]);
   const editableConfigIds = useMemo(() => {
     const selected = normalizeExamType(selectedExamType);
+    const enteredDefIds = new Set<string>();
+    if (Array.isArray(existingComponentsData)) {
+      existingComponentsData.forEach((r: any) => {
+        if (r?.assessmentDefId && (r.rawScore != null || r.isAbsent)) enteredDefIds.add(r.assessmentDefId);
+      });
+    }
     const ids = new Set<string>();
     subjectConfigs.forEach((c: any) => {
-      if (normalizeExamType(c.assessmentDef?.examType) === selected) ids.add(c.assessmentDefId);
+      const defId = c.assessmentDefId;
+      const isSelectedExam = normalizeExamType(c.assessmentDef?.examType) === selected;
+      // Selected exam components are editable; non-selected components are editable only when no scores entered yet.
+      if (isSelectedExam || !enteredDefIds.has(defId)) ids.add(defId);
     });
     return ids;
-  }, [subjectConfigs, selectedExamType]);
+  }, [subjectConfigs, selectedExamType, existingComponentsData]);
 
   const componentMode = entryMode === 'single' && selectedSubject !== 'all' && subjectConfigs.length > 0;
 
@@ -618,12 +627,13 @@ export default function ResultEntryPage() {
     try {
       for (const defId of defIds) {
         const config = subjectConfigs.find((c: any) => c.assessmentDefId === defId);
+        const defExamType = normalizeExamType(config?.assessmentDef?.examType) || selectedExamType;
         await bulkSaveAssessmentScores({
           classId: selectedClass,
           subjectId,
           termId: selectedTerm,
           assessmentDefId: defId,
-          examType: selectedExamType,
+          examType: defExamType,
           maxScore: config?.maxScore || 100,
           scores: entriesForDef[defId].map(e => ({
             studentId: e.studentId,
@@ -1346,12 +1356,13 @@ export default function ResultEntryPage() {
                     <th style={{ textAlign: 'left', padding: '12px 14px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '110px', background: '#1e293b', borderRight: '2px solid #334155', borderBottom: '2px solid #0f172a' }}>Admission No.</th>
                         {subjectConfigs.map((c: any) => {
                           const defExam = normalizeExamType(c.assessmentDef?.examType);
-                          const isCurrentExam = editableConfigIds.has(c.assessmentDefId);
+                          const isSelectedExam = defExam === normalizeExamType(selectedExamType);
+                          const isEditable = editableConfigIds.has(c.assessmentDefId);
                           return (
-                      <th key={c.assessmentDefId} style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '120px', background: isCurrentExam ? '#1e293b' : '#334155', borderRight: '2px solid #475569', borderBottom: '2px solid #0f172a' }}>
+                      <th key={c.assessmentDefId} style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '120px', background: isEditable ? '#1e293b' : '#334155', borderRight: '2px solid #475569', borderBottom: '2px solid #0f172a' }}>
                         <div style={{ fontSize: '12px', fontWeight: 700 }}>{c.assessmentDef?.name || 'Component'}</div>
                         <div style={{ fontSize: '11px', fontWeight: 500, marginTop: '2px', color: '#94a3b8' }}>Max {c.maxScore || 100} • {c.weightPercentage}%</div>
-                        {!isCurrentExam && <div style={{ fontSize: '10px', marginTop: '2px', color: '#fbbf24' }}>{examTypeLabel(defExam)}</div>}
+                        {!isSelectedExam && <div style={{ fontSize: '10px', marginTop: '2px', color: isEditable ? '#86efac' : '#fbbf24' }}>{examTypeLabel(defExam)}{isEditable ? ' (bulk editable)' : ''}</div>}
                       </th>
                           );
                         })}
