@@ -251,7 +251,7 @@ export default function ResultEntryPage() {
   });
 
   const { data: subjectConfigsData } = useQuery({
-    queryKey: ['assessment-configs-single', selectedClass, selectedSubject, selectedTerm, selectedExamType],
+    queryKey: ['assessment-configs-single', selectedClass, selectedSubject, selectedTerm],
     queryFn: async () => {
       if (!selectedClass || !selectedSubject || !selectedTerm || selectedSubject === 'all') return [];
       const r = await assessmentEngineApi.configurations.get(selectedClass, selectedSubject, selectedTerm);
@@ -263,10 +263,24 @@ export default function ResultEntryPage() {
   });
   const subjectConfigs = useMemo(() => {
     if (!Array.isArray(subjectConfigsData) || !selectedExamType) return [];
-    return subjectConfigsData.filter((config: any) =>
-      normalizeExamType(config.assessmentDef?.examType) === normalizeExamType(selectedExamType),
+    const selected = normalizeExamType(selectedExamType);
+    const sameExam = subjectConfigsData.filter((config: any) =>
+      normalizeExamType(config.assessmentDef?.examType) === selected,
     );
+    const examTypes = new Set(subjectConfigsData.map((c: any) => normalizeExamType(c.assessmentDef?.examType)));
+    // If this subject has weighted components across multiple exam types (e.g. Mid-Term 40% + End-Term 60%),
+    // show all contributing components in the entry table so the final aggregate can be computed.
+    if (examTypes.size > 1) return subjectConfigsData;
+    return sameExam;
   }, [subjectConfigsData, selectedExamType]);
+  const editableConfigIds = useMemo(() => {
+    const selected = normalizeExamType(selectedExamType);
+    const ids = new Set<string>();
+    subjectConfigs.forEach((c: any) => {
+      if (normalizeExamType(c.assessmentDef?.examType) === selected) ids.add(c.assessmentDefId);
+    });
+    return ids;
+  }, [subjectConfigs, selectedExamType]);
 
   const componentMode = entryMode === 'single' && selectedSubject !== 'all' && subjectConfigs.length > 0;
 
@@ -582,6 +596,7 @@ export default function ResultEntryPage() {
       if (subjId !== subjectId) return;
       Object.entries(cell).forEach(([defId, entry]) => {
         if (!dirtyComponentCells.has(`${key}::${defId}`)) return;
+        if (!editableConfigIds.has(defId)) return;
         entriesForDef[defId] = entriesForDef[defId] || [];
         entriesForDef[defId].push({
           studentId,
@@ -1329,12 +1344,17 @@ export default function ResultEntryPage() {
                     <th style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '40px', background: '#1e293b', borderRight: '2px solid #334155', borderBottom: '2px solid #0f172a' }}>#</th>
                     <th style={{ textAlign: 'left', padding: '12px 14px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', position: 'sticky', left: 0, background: '#1e293b', zIndex: 11, minWidth: '180px', borderRight: '2px solid #334155', borderBottom: '2px solid #0f172a' }}>Student Name</th>
                     <th style={{ textAlign: 'left', padding: '12px 14px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '110px', background: '#1e293b', borderRight: '2px solid #334155', borderBottom: '2px solid #0f172a' }}>Admission No.</th>
-                    {subjectConfigs.map((c: any, idx: number) => (
-                      <th key={c.assessmentDefId} style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '120px', background: '#1e293b', borderRight: '2px solid #334155', borderBottom: '2px solid #0f172a' }}>
+                        {subjectConfigs.map((c: any) => {
+                          const defExam = normalizeExamType(c.assessmentDef?.examType);
+                          const isCurrentExam = editableConfigIds.has(c.assessmentDefId);
+                          return (
+                      <th key={c.assessmentDefId} style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '120px', background: isCurrentExam ? '#1e293b' : '#334155', borderRight: '2px solid #475569', borderBottom: '2px solid #0f172a' }}>
                         <div style={{ fontSize: '12px', fontWeight: 700 }}>{c.assessmentDef?.name || 'Component'}</div>
-                        <div style={{ fontSize: '11px', fontWeight: 500, marginTop: '2px', color: '#94a3b8' }}>Max {c.maxScore || 100} · {c.weightPercentage}%</div>
+                        <div style={{ fontSize: '11px', fontWeight: 500, marginTop: '2px', color: '#94a3b8' }}>Max {c.maxScore || 100} • {c.weightPercentage}%</div>
+                        {!isCurrentExam && <div style={{ fontSize: '10px', marginTop: '2px', color: '#fbbf24' }}>{examTypeLabel(defExam)}</div>}
                       </th>
-                    ))}
+                          );
+                        })}
                     <th style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '80px', background: '#0f172a', borderRight: '2px solid #334155', borderBottom: '2px solid #0f172a' }}>Total %</th>
                     <th style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '70px', background: '#0f172a', borderRight: '2px solid #334155', borderBottom: '2px solid #0f172a' }}>Grade</th>
                     <th style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '90px', background: '#0f172a', borderBottom: '2px solid #0f172a' }}>Status</th>
@@ -1360,24 +1380,27 @@ export default function ResultEntryPage() {
                         <td style={{ padding: '10px 14px', color: '#1e293b', fontSize: '13px', fontWeight: 600, borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1' }}>
                           {student.admissionNumber || '-'}
                         </td>
-                        {subjectConfigs.map((c: any, cIdx: number) => {
+                        {subjectConfigs.map((c: any) => {
                           const entry = cell?.[c.assessmentDefId];
                           const isAbsent = !!entry?.isAbsent;
+                          const isEditable = editableConfigIds.has(c.assessmentDefId);
                           const absentCode = componentAbsentCodes[`${student.id}::${selectedSubject}::${c.assessmentDefId}`] || 'X';
                           const value = isAbsent ? absentCode : entry?.rawScore != null ? String(entry.rawScore) : '';
                           return (
-                            <td key={c.assessmentDefId} style={{ textAlign: 'center', padding: '6px 8px', borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1', background: isAbsent ? '#fef3c7' : value !== '' ? '#dcfce7' : '#fef9c3' }}>
+                            <td key={c.assessmentDefId} style={{ textAlign: 'center', padding: '6px 8px', borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1', background: isAbsent ? '#fef3c7' : value !== '' ? (isEditable ? '#dcfce7' : '#e5e7eb') : (isEditable ? '#fef9c3' : '#f3f4f6') }}>
                               <input
                                 type="text" inputMode="text"
                                 value={value}
+                                disabled={!isEditable}
                                 placeholder={entry?.isAbsent ? absentCode : `0-${c.maxScore || 100}`}
-                                onChange={e => handleComponentCell(student.id, selectedSubject, c.assessmentDefId, c.maxScore || 100, e.target.value)}
+                                onChange={e => isEditable && handleComponentCell(student.id, selectedSubject, c.assessmentDefId, c.maxScore || 100, e.target.value)}
                                 style={{
                                   width: '80px', padding: '8px 6px', textAlign: 'center',
                                   border: isAbsent ? '2px solid #d97706' : '2px solid #94a3b8',
                                   borderRadius: '6px', fontSize: '14px', fontWeight: isAbsent ? 700 : 600,
-                                  outline: 'none', background: '#ffffff',
-                                  color: isAbsent ? '#92400e' : '#0f172a', fontStyle: isAbsent ? 'italic' : 'normal'
+                                  outline: 'none', background: isEditable ? '#ffffff' : '#f8fafc',
+                                  color: isAbsent ? '#92400e' : '#0f172a', fontStyle: isAbsent ? 'italic' : 'normal',
+                                  cursor: isEditable ? 'text' : 'not-allowed'
                                 }}
                               />
                             </td>

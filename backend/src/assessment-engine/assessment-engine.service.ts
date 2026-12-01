@@ -395,9 +395,15 @@ export class AssessmentEngineService {
       : triggeringDefinition?.examType
         ? normalizeExamType(triggeringDefinition.examType)
         : null;
-    const configs = resolvedExamType
+    const sameExamConfigs = resolvedExamType
       ? allConfigs.filter(c => normalizeExamType(c.assessmentDef.examType) === resolvedExamType)
       : allConfigs;
+    const allExamTypes = new Set(allConfigs.map(c => normalizeExamType(c.assessmentDef.examType)));
+    const totalAllWeight = allConfigs.reduce((s, c) => s + (c.weightPercentage || 0), 0);
+    // Cross-exam aggregation: when components span multiple exam types and total 100%,
+    // compute the final aggregate on the END_TERM sheet (e.g. Mid-Term 40% + End-Term 60%).
+    const crossExamAggregate = resolvedExamType === 'END_TERM' && allExamTypes.size > 1 && totalAllWeight === 100;
+    const configs = crossExamAggregate ? allConfigs : sameExamConfigs;
 
     // Resolve the academic year for this term so the enrollment query is
     // reliable even when the Term ↔ AcademicYear join is missing or the
@@ -885,9 +891,26 @@ export class AssessmentEngineService {
     let sheet: any = null;
     try {
       await this.syncComputedResult(classId, subjectId, termId, schoolId, assessmentDefId, data.examType);
+      const enteredExamType = normalizeExamType(data.examType || def?.examType);
+      // If this subject has cross-exam weighting (e.g. Mid-Term 40% + End-Term 60%),
+      // also recompute the END_TERM aggregate so the final score stays current.
+      let crossExamEndTerm = false;
+      if (enteredExamType !== 'END_TERM') {
+        const allConfigs = await this.prisma.termAssessmentConfiguration.findMany({
+          where: { classId, subjectId, termId },
+          include: { assessmentDef: { select: { examType: true } } },
+        });
+        const examTypes = new Set(allConfigs.map(c => normalizeExamType(c.assessmentDef.examType)));
+        const totalWeight = allConfigs.reduce((s, c) => s + (c.weightPercentage || 0), 0);
+        crossExamEndTerm = examTypes.size > 1 && totalWeight === 100 && examTypes.has('END_TERM');
+        if (crossExamEndTerm) {
+          await this.syncComputedResult(classId, subjectId, termId, schoolId, undefined, 'END_TERM');
+          await this.syncResultSheet(schoolId, classId, termId, enteredBy, 'END_TERM');
+        }
+      }
       sheet = await this.syncResultSheet(
         schoolId, classId, termId, enteredBy,
-        (data.examType || def?.examType) as string | undefined,
+        crossExamEndTerm ? 'END_TERM' : (data.examType || def?.examType) as string | undefined,
       );
     } catch (error: any) {
       this.logger.warn(`Post-save result sync failed: ${error.message}`);
@@ -1014,9 +1037,37 @@ export class AssessmentEngineService {
       });
 
       // Sync computed results and result sheet for real-time web analytics
-      await this.syncComputedResult(data.classId, data.subjectId, data.termId, schoolId, data.assessmentDefId, data.examType).catch(e =>
-        this.logger.error(`syncComputedResult failed: ${e.message}`),
-      );
+    await this.syncComputedResult(data.classId, data.subjectId, data.termId, schoolId, data.assessmentDefId, data.examType).catch(e =>
+      this.logger.error(`syncComputedResult failed: ${e.message}`),
+    );
+    const scoreExamType = normalizeExamType(data.examType || scoreDef?.examType);
+    if (scoreExamType !== 'END_TERM') {
+      const allConfigs = await this.prisma.termAssessmentConfiguration.findMany({
+        where: { classId: data.classId, subjectId: data.subjectId, termId: data.termId },
+        include: { assessmentDef: { select: { examType: true } } },
+      });
+      const examTypes = new Set(allConfigs.map(c => normalizeExamType(c.assessmentDef.examType)));
+      const totalWeight = allConfigs.reduce((s, c) => s + (c.weightPercentage || 0), 0);
+      if (examTypes.size > 1 && totalWeight === 100 && examTypes.has('END_TERM')) {
+        await this.syncComputedResult(data.classId, data.subjectId, data.termId, schoolId, undefined, 'END_TERM').catch(e =>
+          this.logger.error(`cross-exam syncComputedResult failed: ${e.message}`),
+        );
+      }
+    }
+      const absentExamType = normalizeExamType(data.examType || absentDef?.examType);
+      if (absentExamType !== 'END_TERM') {
+        const allConfigs = await this.prisma.termAssessmentConfiguration.findMany({
+          where: { classId: data.classId, subjectId: data.subjectId, termId: data.termId },
+          include: { assessmentDef: { select: { examType: true } } },
+        });
+        const examTypes = new Set(allConfigs.map(c => normalizeExamType(c.assessmentDef.examType)));
+        const totalWeight = allConfigs.reduce((s, c) => s + (c.weightPercentage || 0), 0);
+        if (examTypes.size > 1 && totalWeight === 100 && examTypes.has('END_TERM')) {
+          await this.syncComputedResult(data.classId, data.subjectId, data.termId, schoolId, undefined, 'END_TERM').catch(e =>
+            this.logger.error(`cross-exam syncComputedResult failed: ${e.message}`),
+          );
+        }
+      }
       await this.compositeSubjectService.recomputeAllComposites(data.subjectId, data.classId, data.termId, schoolId).catch(e =>
         this.logger.error(`composite recompute failed: ${e.message}`),
       );
