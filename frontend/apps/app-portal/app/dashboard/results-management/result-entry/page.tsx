@@ -286,23 +286,17 @@ export default function ResultEntryPage() {
     enabled: componentMode,
   });
 
-  const editableConfigIds = useMemo(() => {
-    const selected = normalizeExamType(selectedExamType);
-    const enteredDefIds = new Set<string>();
+  const enteredComponentKeys = useMemo(() => {
+    const keys = new Set<string>();
     if (Array.isArray(existingComponentsData)) {
       existingComponentsData.forEach((r: any) => {
-        if (r?.assessmentDefId && (r.rawScore != null || r.isAbsent)) enteredDefIds.add(r.assessmentDefId);
+        if (r?.studentId && r?.assessmentDefId && (r.rawScore != null || r.isAbsent)) {
+          keys.add(`${r.studentId}::${r.assessmentDefId}`);
+        }
       });
     }
-    const ids = new Set<string>();
-    subjectConfigs.forEach((c: any) => {
-      const defId = c.assessmentDefId;
-      const isSelectedExam = normalizeExamType(c.assessmentDef?.examType) === selected;
-      // Selected exam components are editable; non-selected components are editable only when no scores entered yet.
-      if (isSelectedExam || !enteredDefIds.has(defId)) ids.add(defId);
-    });
-    return ids;
-  }, [subjectConfigs, selectedExamType, existingComponentsData]);
+    return keys;
+  }, [existingComponentsData]);
 
   useEffect(() => {
     // Changing class / subject / term / exam / mode moves entry to a different
@@ -605,7 +599,10 @@ export default function ResultEntryPage() {
       if (subjId !== subjectId) return;
       Object.entries(cell).forEach(([defId, entry]) => {
         if (!dirtyComponentCells.has(`${key}::${defId}`)) return;
-        if (!editableConfigIds.has(defId)) return;
+        const config = subjectConfigs.find((c: any) => c.assessmentDefId === defId);
+        const isSelectedExam = normalizeExamType(config?.assessmentDef?.examType) === normalizeExamType(selectedExamType);
+        // Only block non-selected exam cells that already have a saved score for this student.
+        if (!isSelectedExam && enteredComponentKeys.has(`${key}::${defId}`)) return;
         entriesForDef[defId] = entriesForDef[defId] || [];
         entriesForDef[defId].push({
           studentId,
@@ -678,7 +675,7 @@ export default function ResultEntryPage() {
     } finally {
       setSavingComponents(false);
     }
-  }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, componentScores, componentAbsentCodes, dirtyComponentCells, students, subjectConfigs, savingComponents, sheetId, queryClient]);
+  }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, componentScores, componentAbsentCodes, dirtyComponentCells, enteredComponentKeys, students, subjectConfigs, savingComponents, sheetId, queryClient]);
 
   const handleBulkSaveAll = useCallback(() => {
     if (dirtyCells.size === 0) {
@@ -1357,7 +1354,8 @@ export default function ResultEntryPage() {
                         {subjectConfigs.map((c: any) => {
                           const defExam = normalizeExamType(c.assessmentDef?.examType);
                           const isSelectedExam = defExam === normalizeExamType(selectedExamType);
-                          const isEditable = editableConfigIds.has(c.assessmentDefId);
+                          const canBulkEnter = !isSelectedExam && students.some((s: any) => !enteredComponentKeys.has(`${s.id}::${c.assessmentDefId}`));
+                          const isEditable = isSelectedExam || canBulkEnter;
                           return (
                       <th key={c.assessmentDefId} style={{ textAlign: 'center', padding: '12px 10px', color: '#ffffff', fontWeight: 700, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', minWidth: '120px', background: isEditable ? '#1e293b' : '#334155', borderRight: '2px solid #475569', borderBottom: '2px solid #0f172a' }}>
                         <div style={{ fontSize: '12px', fontWeight: 700 }}>{c.assessmentDef?.name || 'Component'}</div>
@@ -1394,7 +1392,9 @@ export default function ResultEntryPage() {
                         {subjectConfigs.map((c: any) => {
                           const entry = cell?.[c.assessmentDefId];
                           const isAbsent = !!entry?.isAbsent;
-                          const isEditable = editableConfigIds.has(c.assessmentDefId);
+                          const isSelectedExam = normalizeExamType(c.assessmentDef?.examType) === normalizeExamType(selectedExamType);
+                          const hasEntered = enteredComponentKeys.has(`${student.id}::${c.assessmentDefId}`);
+                          const isEditable = isSelectedExam || !hasEntered;
                           const absentCode = componentAbsentCodes[`${student.id}::${selectedSubject}::${c.assessmentDefId}`] || 'X';
                           const value = isAbsent ? absentCode : entry?.rawScore != null ? String(entry.rawScore) : '';
                           return (
