@@ -273,6 +273,19 @@ export default function ResultEntryPage() {
     if (examTypes.size > 1) return subjectConfigsData;
     return sameExam;
   }, [subjectConfigsData, selectedExamType]);
+  const componentMode = entryMode === 'single' && selectedSubject !== 'all' && subjectConfigs.length > 0;
+
+  const { data: existingComponentsData } = useQuery({
+    queryKey: ['assessment-results-single', selectedClass, selectedSubject, selectedTerm, selectedExamType],
+    queryFn: async () => {
+      if (!selectedClass || !selectedSubject || !selectedTerm || selectedSubject === 'all') return [];
+      const r = await assessmentEngineApi.results.class(selectedClass, selectedSubject, selectedTerm);
+      const d = r.data?.data || r.data;
+      return Array.isArray(d) ? d : [];
+    },
+    enabled: componentMode,
+  });
+
   const editableConfigIds = useMemo(() => {
     const selected = normalizeExamType(selectedExamType);
     const enteredDefIds = new Set<string>();
@@ -290,19 +303,6 @@ export default function ResultEntryPage() {
     });
     return ids;
   }, [subjectConfigs, selectedExamType, existingComponentsData]);
-
-  const componentMode = entryMode === 'single' && selectedSubject !== 'all' && subjectConfigs.length > 0;
-
-  const { data: existingComponentsData } = useQuery({
-    queryKey: ['assessment-results-single', selectedClass, selectedSubject, selectedTerm, selectedExamType],
-    queryFn: async () => {
-      if (!selectedClass || !selectedSubject || !selectedTerm || selectedSubject === 'all') return [];
-      const r = await assessmentEngineApi.results.class(selectedClass, selectedSubject, selectedTerm);
-      const d = r.data?.data || r.data;
-      return Array.isArray(d) ? d : [];
-    },
-    enabled: componentMode,
-  });
 
   useEffect(() => {
     // Changing class / subject / term / exam / mode moves entry to a different
