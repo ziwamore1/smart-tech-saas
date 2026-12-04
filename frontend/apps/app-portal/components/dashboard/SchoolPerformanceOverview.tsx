@@ -18,6 +18,8 @@ export default function SchoolPerformanceOverview({ termId, accent = '#ea6645' }
     : [];
   const rankedClasses = [...classes].sort((a: any, b: any) => (b.classAverage || 0) - (a.classAverage || 0));
   const maxAverage = Math.max(...rankedClasses.map((item: any) => Number(item.classAverage || 0)), 100);
+  const midTermColor = '#3b82f6';
+  const endTermColor = '#f59e0b';
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
@@ -51,8 +53,8 @@ export default function SchoolPerformanceOverview({ termId, accent = '#ea6645' }
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-800">Term movement</h3>
               <div className="flex items-center gap-3 text-[10px] font-semibold text-slate-500">
-                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-blue-500" />Mid-Term</span>
-                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm" style={{ background: accent }} />End of Term</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm" style={{ background: midTermColor }} />Mid-Term</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm" style={{ background: endTermColor }} />End of Term</span>
               </div>
             </div>
             {history.length ? <div className="flex h-48 items-end gap-3 border-b border-slate-200 px-1 pb-1">{history.map((item: any) => {
@@ -63,12 +65,12 @@ export default function SchoolPerformanceOverview({ termId, accent = '#ea6645' }
               return <div key={item.termId} className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={title}>
                 <div className="flex w-full items-end justify-center gap-1">
                   <div className="flex flex-1 flex-col items-center justify-end gap-1">
-                    <span className="text-[9px] font-bold text-blue-600">{mid == null ? '–' : `${mid.toFixed(0)}%`}</span>
-                    <div className="w-full max-w-5 rounded-t-sm transition-all group-hover:opacity-80" style={{ height: `${barHeight(mid)}px`, background: mid == null ? '#e2e8f0' : '#3b82f6' }} />
+                    <span className="text-[9px] font-bold" style={{ color: midTermColor }}>{mid == null ? '–' : `${mid.toFixed(0)}%`}</span>
+                    <div className="w-full max-w-5 rounded-t-sm transition-all group-hover:opacity-80" style={{ height: `${barHeight(mid)}px`, background: mid == null ? '#e2e8f0' : midTermColor }} />
                   </div>
                   <div className="flex flex-1 flex-col items-center justify-end gap-1">
-                    <span className="text-[9px] font-bold" style={{ color: accent }}>{end == null ? '–' : `${end.toFixed(0)}%`}</span>
-                    <div className="w-full max-w-5 rounded-t-sm transition-all group-hover:opacity-80" style={{ height: `${barHeight(end)}px`, background: end == null ? '#e2e8f0' : accent }} />
+                    <span className="text-[9px] font-bold" style={{ color: endTermColor }}>{end == null ? '–' : `${end.toFixed(0)}%`}</span>
+                    <div className="w-full max-w-5 rounded-t-sm transition-all group-hover:opacity-80" style={{ height: `${barHeight(end)}px`, background: end == null ? '#e2e8f0' : endTermColor }} />
                   </div>
                 </div>
                 <span className="w-full truncate text-center text-[10px] text-slate-400">{item.termName}</span>
