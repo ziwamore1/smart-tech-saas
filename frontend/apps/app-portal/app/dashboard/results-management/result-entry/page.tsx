@@ -638,7 +638,7 @@ export default function ResultEntryPage() {
             isAbsent: e.isAbsent,
             absentCode: e.absentCode,
           })),
-        }, { timeout: 120000, chunkSize: 50, maxRetries: 3 });
+        }, { timeout: 120000, chunkSize: 2000, maxRetries: 3 });
       }
 
       // The backend's syncComputedResult (called inside bulkEnterScores) already computes

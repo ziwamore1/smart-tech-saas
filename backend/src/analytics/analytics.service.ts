@@ -1540,22 +1540,60 @@ Respond with ONLY valid JSON, no markdown.`;
       }),
     );
 
-    const history = await Promise.all(
-      terms.slice(-6).map(async (term) => {
-        const performance = await Promise.all(
-          classes.slice(0, 30).map((schoolClass) => this.getClassPerformance(schoolId, schoolClass.id, term.id).catch(() => null)),
-        );
-        const valid = performance.filter((item): item is NonNullable<typeof item> => !!item);
-        const totalStudents = valid.reduce((sum, item) => sum + item.totalStudents, 0);
-        return {
-          termId: term.id,
-          termName: term.name,
-          classCount: valid.length,
-          average: valid.length ? Number((valid.reduce((sum, item) => sum + item.classAverage, 0) / valid.length).toFixed(1)) : null,
-          passRate: totalStudents ? Number((valid.reduce((sum, item) => sum + item.passRate * item.totalStudents, 0) / totalStudents).toFixed(1)) : null,
-        };
-      }),
-    );
+    const historyTerms = terms.slice(-6);
+    const historyClassIds = classes.slice(0, 30).map((schoolClass) => schoolClass.id);
+    const historyResults = historyTerms.length && historyClassIds.length
+      ? await this.prisma.computedResult.findMany({
+          where: {
+            schoolId,
+            termId: { in: historyTerms.map((term) => term.id) },
+            classId: { in: historyClassIds },
+            status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
+            isAbsent: false,
+            student: { status: 'ACTIVE' },
+            finalPercentage: { not: null },
+          },
+          select: { termId: true, classId: true, examType: true, finalPercentage: true },
+        })
+      : [];
+
+    const classScores = new Map<string, number[]>();
+    for (const result of historyResults) {
+      const examType = normalizeExamType(result.examType);
+      const key = `${result.termId}::${examType}::${result.classId}`;
+      const scores = classScores.get(key) || [];
+      scores.push(Number(result.finalPercentage ?? 0));
+      classScores.set(key, scores);
+    }
+
+    const classAverages = new Map<string, number[]>();
+    for (const [key, scores] of classScores) {
+      if (!scores.length) continue;
+      const [termId, examType] = key.split('::');
+      const bucket = `${termId}::${examType}`;
+      const averages = classAverages.get(bucket) || [];
+      averages.push(scores.reduce((sum, score) => sum + score, 0) / scores.length);
+      classAverages.set(bucket, averages);
+    }
+
+    const history = historyTerms.map((term) => {
+      const midTermClasses = classAverages.get(`${term.id}::MID_TERM`) || [];
+      const endTermClasses = classAverages.get(`${term.id}::END_TERM`) || [];
+      const midTermAverage = midTermClasses.length
+        ? Number((midTermClasses.reduce((sum, value) => sum + value, 0) / midTermClasses.length).toFixed(1))
+        : null;
+      const endTermAverage = endTermClasses.length
+        ? Number((endTermClasses.reduce((sum, value) => sum + value, 0) / endTermClasses.length).toFixed(1))
+        : null;
+      return {
+        termId: term.id,
+        termName: term.name,
+        classCount: new Set(historyResults.filter((result) => result.termId === term.id).map((result) => result.classId)).size,
+        midTermAverage,
+        endTermAverage,
+        average: endTermAverage ?? midTermAverage,
+      };
+    });
 
     return {
       term: { id: selectedTerm.id, name: selectedTerm.name },

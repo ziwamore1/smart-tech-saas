@@ -5,6 +5,7 @@ import { SocketGateway } from '../messaging/socket.gateway';
 import { CompositeSubjectService } from '../composite-subject/composite-subject.service';
 import { SchoolEventsGateway } from '../common/school-events.gateway';
 import { normalizeExamType } from '../common/utils/exam-type.util';
+import { mapBounded } from '../common/utils/concurrency.util';
 import { SchoolActivityService } from '../common/services/school-activity.service';
 import { ActivityEventType, ActivityCategory, ActivitySeverity } from '../common/types/activity-event.types';
 
@@ -424,20 +425,31 @@ export class AssessmentEngineService {
       select: { studentId: true },
     });
 
-    for (const enrollment of enrollments) {
+    // Fetch every applicable result for the class once instead of issuing one
+    // query per student. Class-wide saves otherwise spend most of their time
+    // waiting on N+1 round trips.
+    const allStudentResults = await this.prisma.studentAssessmentResult.findMany({
+      where: {
+        subjectId,
+        termId,
+        classId,
+        OR: [{ rawScore: { not: null } }, { isAbsent: true }],
+      },
+      include: { assessmentDef: { select: { examType: true } } },
+    });
+    const resultsByStudent = new Map<string, typeof allStudentResults>();
+    for (const result of allStudentResults) {
+      const list = resultsByStudent.get(result.studentId) || [];
+      list.push(result);
+      resultsByStudent.set(result.studentId, list);
+    }
+    const gradeCache = new Map<string, any>();
+
+    await mapBounded(enrollments, async (enrollment) => {
       // Include absent entries (rawScore is null when isAbsent) so that
       // students who were absent for every component are recognised instead
       // of being treated as having no data at all.
-      const allResults = await this.prisma.studentAssessmentResult.findMany({
-        where: {
-          studentId: enrollment.studentId,
-          subjectId,
-          termId,
-          classId,
-          OR: [{ rawScore: { not: null } }, { isAbsent: true }],
-        },
-        include: { assessmentDef: { select: { examType: true } } },
-      });
+      const allResults = resultsByStudent.get(enrollment.studentId) || [];
       const results = resolvedExamType
         ? allResults.filter(r => {
             const metadataExamType = (r.metadata as any)?.examType
@@ -462,7 +474,7 @@ export class AssessmentEngineService {
           const totalMax = scoredResults.reduce((s, r) => s + (r.maxScore ?? 100), 0);
           const pct = totalMax > 0 ? parseFloat(((totalRaw / totalMax) * 100).toFixed(2)) : null;
           const grade = pct != null
-            ? await this.gradingEngine.computeGrade(pct, classId, subjectId, termId, schoolId)
+            ? (await this.gradingEngine.computeGradeFull(pct, classId, subjectId, termId, schoolId, gradeCache)).grade
             : null;
 
           await this.prisma.computedResult.upsert({
@@ -502,7 +514,7 @@ export class AssessmentEngineService {
           });
         }
 
-        continue;
+        return;
       }
 
       let totalWeighted = 0;
@@ -522,7 +534,7 @@ export class AssessmentEngineService {
         : null;
 
       const finalGrade = finalPct != null
-        ? await this.gradingEngine.computeGrade(finalPct, classId, subjectId, termId, schoolId)
+        ? (await this.gradingEngine.computeGradeFull(finalPct, classId, subjectId, termId, schoolId, gradeCache)).grade
         : null;
 
       const allFilled = configs.every(c => {
@@ -627,7 +639,7 @@ export class AssessmentEngineService {
           },
         });
       }
-    }
+    }, 10);
   }
 
   private async syncResultSheet(
@@ -1037,23 +1049,13 @@ export class AssessmentEngineService {
       });
 
       // Sync computed results and result sheet for real-time web analytics
-    await this.syncComputedResult(data.classId, data.subjectId, data.termId, schoolId, data.assessmentDefId, data.examType).catch(e =>
-      this.logger.error(`syncComputedResult failed: ${e.message}`),
-    );
-    const scoreExamType = normalizeExamType(data.examType || scoreDef?.examType);
-    if (scoreExamType !== 'END_TERM') {
-      const allConfigs = await this.prisma.termAssessmentConfiguration.findMany({
-        where: { classId: data.classId, subjectId: data.subjectId, termId: data.termId },
-        include: { assessmentDef: { select: { examType: true } } },
+      await this.syncComputedResult(data.classId, data.subjectId, data.termId, schoolId, data.assessmentDefId, data.examType).catch(e =>
+        this.logger.error(`syncComputedResult failed: ${e.message}`),
+      );
+      const absentDef = await this.prisma.assessmentDefinition.findUnique({
+        where: { id: data.assessmentDefId },
+        select: { examType: true },
       });
-      const examTypes = new Set(allConfigs.map(c => normalizeExamType(c.assessmentDef.examType)));
-      const totalWeight = allConfigs.reduce((s, c) => s + (c.weightPercentage || 0), 0);
-      if (examTypes.size > 1 && totalWeight === 100 && examTypes.has('END_TERM')) {
-        await this.syncComputedResult(data.classId, data.subjectId, data.termId, schoolId, undefined, 'END_TERM').catch(e =>
-          this.logger.error(`cross-exam syncComputedResult failed: ${e.message}`),
-        );
-      }
-    }
       const absentExamType = normalizeExamType(data.examType || absentDef?.examType);
       if (absentExamType !== 'END_TERM') {
         const allConfigs = await this.prisma.termAssessmentConfiguration.findMany({
@@ -1071,10 +1073,6 @@ export class AssessmentEngineService {
       await this.compositeSubjectService.recomputeAllComposites(data.subjectId, data.classId, data.termId, schoolId).catch(e =>
         this.logger.error(`composite recompute failed: ${e.message}`),
       );
-      const absentDef = await this.prisma.assessmentDefinition.findUnique({
-        where: { id: data.assessmentDefId },
-        select: { examType: true },
-      });
       await this.syncResultSheet(
         schoolId, data.classId, data.termId, data.enteredBy,
         (data.examType || absentDef?.examType) as string | undefined,

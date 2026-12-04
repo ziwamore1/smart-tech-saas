@@ -13,7 +13,9 @@ export default function SchoolPerformanceOverview({ termId, accent = '#ea6645' }
   });
 
   const classes = Array.isArray(data?.classes) ? data.classes : [];
-  const history = Array.isArray(data?.history) ? data.history.filter((item: any) => item.average != null) : [];
+  const history = Array.isArray(data?.history)
+    ? data.history.filter((item: any) => item.midTermAverage != null || item.endTermAverage != null)
+    : [];
   const rankedClasses = [...classes].sort((a: any, b: any) => (b.classAverage || 0) - (a.classAverage || 0));
   const maxAverage = Math.max(...rankedClasses.map((item: any) => Number(item.classAverage || 0)), 100);
 
@@ -46,8 +48,32 @@ export default function SchoolPerformanceOverview({ termId, accent = '#ea6645' }
             })}</div> : <p className="text-sm text-slate-500">No class-level results are available for this term.</p>}
           </div>
           <div>
-            <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-semibold text-slate-800">Term movement</h3><span className="text-xs text-slate-400">Average score</span></div>
-            {history.length ? <div className="flex h-40 items-end gap-2 border-b border-slate-200 px-1 pb-1">{history.map((item: any) => { const value = Number(item.average || 0); return <div key={item.termId} className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${item.termName}: ${value.toFixed(1)}%`}><span className="text-[10px] font-bold text-slate-600">{value.toFixed(0)}%</span><div className="w-full max-w-10 rounded-t-md transition-all group-hover:opacity-80" style={{ height: `${Math.max((value / 100) * 112, 4)}px`, background: accent }} /><span className="max-w-14 truncate text-[10px] text-slate-400">{item.termName}</span></div>; })}</div> : <p className="text-sm text-slate-500">Previous-term comparisons will appear after results are published.</p>}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-800">Term movement</h3>
+              <div className="flex items-center gap-3 text-[10px] font-semibold text-slate-500">
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-blue-500" />Mid-Term</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm" style={{ background: accent }} />End of Term</span>
+              </div>
+            </div>
+            {history.length ? <div className="flex h-48 items-end gap-3 border-b border-slate-200 px-1 pb-1">{history.map((item: any) => {
+              const mid = item.midTermAverage == null ? null : Number(item.midTermAverage);
+              const end = item.endTermAverage == null ? null : Number(item.endTermAverage);
+              const barHeight = (value: number | null) => value == null ? 4 : Math.max((value / 100) * 112, 4);
+              const title = `${item.termName} — Mid-Term: ${mid == null ? 'No data' : `${mid.toFixed(1)}%`} | End of Term: ${end == null ? 'No data' : `${end.toFixed(1)}%`}`;
+              return <div key={item.termId} className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={title}>
+                <div className="flex w-full items-end justify-center gap-1">
+                  <div className="flex flex-1 flex-col items-center justify-end gap-1">
+                    <span className="text-[9px] font-bold text-blue-600">{mid == null ? '–' : `${mid.toFixed(0)}%`}</span>
+                    <div className="w-full max-w-5 rounded-t-sm transition-all group-hover:opacity-80" style={{ height: `${barHeight(mid)}px`, background: mid == null ? '#e2e8f0' : '#3b82f6' }} />
+                  </div>
+                  <div className="flex flex-1 flex-col items-center justify-end gap-1">
+                    <span className="text-[9px] font-bold" style={{ color: accent }}>{end == null ? '–' : `${end.toFixed(0)}%`}</span>
+                    <div className="w-full max-w-5 rounded-t-sm transition-all group-hover:opacity-80" style={{ height: `${barHeight(end)}px`, background: end == null ? '#e2e8f0' : accent }} />
+                  </div>
+                </div>
+                <span className="w-full truncate text-center text-[10px] text-slate-400">{item.termName}</span>
+              </div>;
+            })}</div> : <p className="text-sm text-slate-500">Previous-term comparisons will appear after results are published.</p>}
           </div>
         </div>
       )}
