@@ -215,6 +215,7 @@ model School {
   competencyScores               CompetencyScore[]
   conversations                  Conversation[]
   dashboardConfigs               DashboardConfig?
+  dataSnapshots                  DataSnapshot[]
   enrollments                    Enrollment[]
   exams                          Exam[]
   examBlueprints                 ExamBlueprint[]
@@ -406,6 +407,7 @@ model AcademicYear {
   schoolId                String
   createdAt               DateTime                 @default(now())
   school                  School                   @relation(fields: [schoolId], references: [id])
+  dataSnapshots           DataSnapshot[]
   admissionSeqs           AdmissionSequence[]
   enrollments             Enrollment[]
   FeeCategory             FeeCategory[]
@@ -440,6 +442,7 @@ model Term {
   publications           ResultPublication[]
   studentGrowthRecords   StudentGrowthRecord[]
   academicYear           AcademicYear                  @relation(fields: [academicYearId], references: [id])
+  dataSnapshots          DataSnapshot[]
   timetables             Timetable[]
   uploadedExams          UploadedExam[]
   assessmentConfigs      TermAssessmentConfiguration[]
@@ -560,6 +563,7 @@ model User {
   departmentAssignments          DepartmentAssignment[]
   clubAssignments                ClubAssignment[]
   committeeAssignments           CommitteeAssignment[]
+  dataSnapshotsCreated           DataSnapshot[]                 @relation("DataSnapshotCreatedBy")
   calendarActivitiesCreated      CalendarActivity[]             @relation("CalendarActivityCreatedBy")
   calendarActivitiesUpdated      CalendarActivity[]             @relation("CalendarActivityUpdatedBy")
   calendarAudits                 CalendarAuditEvent[]
@@ -8402,4 +8406,135 @@ model AdministrativeDelegation {
 
   @@index([granteeUserId, isActive, effectiveFrom, effectiveTo])
   @@index([officeId, isActive])
+}
+
+// =============================================
+// DISTRICT PLATFORM - PHASE 3 SCHOOL DATA EXCHANGE
+// Source-derived, aggregate-only snapshots with provenance, freshness and
+// quality metadata. Schools remain the canonical owner of their source data.
+// =============================================
+
+enum DataSnapshotStatus {
+  READY
+  FAILED
+  SUPERSEDED
+}
+
+enum DataVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+}
+
+enum DataFreshnessStatus {
+  FRESH
+  STALE
+  UNKNOWN
+}
+
+enum DataQualitySeverity {
+  INFO
+  WARNING
+  ERROR
+}
+
+model DataCatalogueEntry {
+  id           String   @id @default(uuid())
+  code         String   @unique
+  name         String
+  category     String
+  description  String?
+  sourceModule String
+  sourceModel  String?
+  sensitivity  String   @default("INTERNAL")
+  version      String   @default("1.0")
+  isActive     Boolean  @default(true)
+  metadata     Json?    @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  mappings     DataMapping[]
+  snapshots    DataSnapshot[]
+
+  @@index([category, isActive])
+  @@index([sourceModule])
+}
+
+model DataMapping {
+  id               String             @id @default(uuid())
+  catalogueEntryId String
+  sourceField      String
+  targetField      String
+  transformation   String?
+  isActive         Boolean            @default(true)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  catalogueEntry   DataCatalogueEntry @relation(fields: [catalogueEntryId], references: [id], onDelete: Cascade)
+
+  @@unique([catalogueEntryId, sourceField])
+  @@index([catalogueEntryId, isActive])
+}
+
+model DataSnapshot {
+  id                   String                 @id @default(uuid())
+  catalogueEntryId     String
+  schoolId             String
+  category             String
+  reportingPeriodStart DateTime
+  reportingPeriodEnd   DateTime
+  academicYearId       String?
+  termId               String?
+  sourceExtractedAt    DateTime               @default(now())
+  status               DataSnapshotStatus     @default(READY)
+  verificationStatus   DataVerificationStatus @default(UNVERIFIED)
+  version              Int                    @default(1)
+  checksum             String
+  payload              Json
+  provenance           Json                   @default("{}")
+  notes                String?
+  createdById          String?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  catalogueEntry       DataCatalogueEntry     @relation(fields: [catalogueEntryId], references: [id], onDelete: Restrict)
+  school               School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear         AcademicYear?          @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  term                 Term?                  @relation(fields: [termId], references: [id], onDelete: SetNull)
+  createdBy            User?                  @relation("DataSnapshotCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  freshnessRecords     DataFreshnessRecord[]
+  qualityFindings      DataQualityFinding[]
+
+  @@index([schoolId, category, reportingPeriodStart])
+  @@index([schoolId, createdAt])
+  @@index([catalogueEntryId, status])
+  @@index([termId])
+  @@index([checksum])
+}
+
+model DataFreshnessRecord {
+  id              String              @id @default(uuid())
+  snapshotId      String
+  sourceModule    String
+  sourceUpdatedAt DateTime?
+  checkedAt       DateTime            @default(now())
+  status          DataFreshnessStatus
+  ageSeconds      Int?
+  details         Json                @default("{}")
+  snapshot        DataSnapshot        @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@index([snapshotId])
+  @@index([status, checkedAt])
+}
+
+model DataQualityFinding {
+  id         String             @id @default(uuid())
+  snapshotId String
+  severity   DataQualitySeverity
+  code       String
+  message    String
+  details    Json               @default("{}")
+  resolvedAt DateTime?
+  createdAt  DateTime           @default(now())
+  snapshot   DataSnapshot       @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@index([snapshotId, severity])
+  @@index([code, createdAt])
 }

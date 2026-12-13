@@ -35,6 +35,8 @@
         "seed:district-geography": "npx tsx prisma/seed-district-geography.ts",
         "seed:district-geography:production": "dotenv -o -e .env.production -- npx tsx prisma/seed-district-geography.ts --session-pooler",
         "verify:district-geography:production": "dotenv -o -e .env.production -- npx tsx prisma/verify-district-geography.ts --session-pooler",
+        "seed:data-exchange-catalogue": "npx tsx prisma/seed-data-exchange-catalogue.ts",
+        "seed:data-exchange-catalogue:production": "dotenv -o -e .env.production -- npx tsx prisma/seed-data-exchange-catalogue.ts --session-pooler",
         "migrate:cloudinary": "npx tsx prisma/migrate-cloudinary.ts",
         "backfill:computed-results": "npx tsx src/scripts/backfill-computed-results.ts",
         "backfill:computed-results:prod": "dotenv -e .env.production -- npx tsx src/scripts/backfill-computed-results.ts --apply",
