@@ -65,6 +65,12 @@ Base path: `/api/v1/administration`
 - Applied locally with `npx prisma migrate deploy`; local database now has 94 migrations.
 - Applied to the configured production Supabase database through the session pooler on 2026-12-13. Production reports 96 applied migrations after Phases 4 and 5, and the recorded checksum matches the repository file (`1a2ffa0eb604681f413af6b32464ac682323dfb8de2bb1cb2a900b6785305056`).
 
+## Production Deployment
+
+- Backend code and migrations were committed as `c63dc00` (`feat: add district reporting templates and workflow`) and pushed to `main`.
+- Railway completed the production rollout; `GET https://api.smarttechsaas.com/api/v1/health` returned `200` after the deployment with the database check up.
+- The health response remains `degraded` only for existing ministry/blockchain configuration and the pre-existing class ID backfill notice; no new Phase 4/5 failure was reported.
+
 ## Verification
 
 - `npx prisma validate`: passed.
