@@ -349,6 +349,7 @@ model School {
   studentLeadershipRoles         StudentLeadershipRole[]
   studentLeadershipAppointments  StudentLeadershipAppointment[]
   studentSportsParticipations    StudentSportsParticipation[]
+  administrativeAssignments       SchoolAdministrativeAssignment[]
 
   @@index([institutionTypeId])
   @@index([isActive])
@@ -550,6 +551,10 @@ model User {
   generatedCredentials           UserCredential[]               @relation("GeneratedByUser")
   classTeacherOf                 Class[]
   platformRoleAssignments        PlatformRoleAssignment[]
+  administrativeOfficerAssignments AdministrativeOfficerAssignment[]
+  administrativeAssignmentsGiven AdministrativeOfficerAssignment[] @relation("AdministrativeAssignmentAssigner")
+  administrativeDelegationsGranted AdministrativeDelegation[] @relation("DelegationGrantor")
+  administrativeDelegationsReceived AdministrativeDelegation[] @relation("DelegationGrantee")
   schoolRoleAssignments          SchoolRoleAssignment[]         @relation("SchoolRoleUser")
   classTeacherAssignments        ClassTeacherAssignment[]
   departmentAssignments          DepartmentAssignment[]
@@ -8165,4 +8170,236 @@ model FinancialDocumentTemplate {
 
   @@index([docType])
   @@index([isDefault])
+}
+
+// =============================================
+// DISTRICT PLATFORM - PHASE 1 GEOGRAPHY REGISTRY
+// These entities are additive administrative metadata. Existing School remains
+// the canonical institution identity and source of school-management records.
+// =============================================
+
+model Country {
+  id        String     @id @default(uuid())
+  code      String     @unique
+  name      String
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  provinces Province[]
+  administrativeOrganisations AdministrativeOrganisation[]
+
+  @@index([isActive])
+}
+
+model Province {
+  id        String     @id @default(uuid())
+  countryId String
+  code      String
+  name      String
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  country   Country    @relation(fields: [countryId], references: [id])
+  districts District[]
+  administrativeOrganisations AdministrativeOrganisation[]
+
+  @@unique([countryId, code])
+  @@unique([countryId, name])
+  @@index([countryId, isActive])
+}
+
+model District {
+  id          String                           @id @default(uuid())
+  provinceId  String
+  code        String
+  name        String
+  isActive    Boolean                          @default(true)
+  createdAt   DateTime                         @default(now())
+  updatedAt   DateTime                         @updatedAt
+  province    Province                         @relation(fields: [provinceId], references: [id])
+  zones       Zone[]
+  assignments SchoolAdministrativeAssignment[]
+  administrativeOrganisations AdministrativeOrganisation[]
+
+  @@unique([provinceId, code])
+  @@unique([provinceId, name])
+  @@index([provinceId, isActive])
+}
+
+model Zone {
+  id          String                           @id @default(uuid())
+  districtId  String
+  code        String
+  name        String
+  isActive    Boolean                          @default(true)
+  createdAt   DateTime                         @default(now())
+  updatedAt   DateTime                         @updatedAt
+  district    District                         @relation(fields: [districtId], references: [id])
+  assignments SchoolAdministrativeAssignment[]
+
+  @@unique([districtId, code])
+  @@unique([districtId, name])
+  @@index([districtId, isActive])
+}
+
+model SchoolAdministrativeAssignment {
+  id             String   @id @default(uuid())
+  schoolId       String
+  districtId     String
+  zoneId         String?
+  effectiveFrom  DateTime
+  effectiveTo    DateTime?
+  status         String   @default("ACTIVE")
+  verificationStatus String @default("PENDING")
+  reason         String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  school         School   @relation(fields: [schoolId], references: [id])
+  district       District @relation(fields: [districtId], references: [id])
+  zone           Zone?    @relation(fields: [zoneId], references: [id])
+
+  @@index([schoolId, effectiveFrom, effectiveTo])
+  @@index([districtId, status])
+  @@index([zoneId, status])
+  @@index([verificationStatus])
+}
+
+model AdministrativeAuditEvent {
+  id           String   @id @default(uuid())
+  actorUserId  String?
+  action       String
+  entityType   String
+  entityId     String
+  scopeType    String?
+  scopeId      String?
+  metadata     Json?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@index([scopeType, scopeId, createdAt])
+  @@index([action, createdAt])
+}
+
+// =============================================
+// DISTRICT PLATFORM - PHASE 2 OFFICE AND SCOPE AUTHORIZATION
+// Configurable administrative structure; no official government structure is
+// implied until authority-provided fixtures are reviewed and published.
+// =============================================
+
+model AdministrativeOrganisation {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  kind        String   // NATIONAL, PROVINCIAL, DISTRICT
+  countryId   String?
+  provinceId  String?
+  districtId  String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  country     Country?  @relation(fields: [countryId], references: [id])
+  province    Province? @relation(fields: [provinceId], references: [id])
+  district    District? @relation(fields: [districtId], references: [id])
+  offices     AdministrativeOffice[]
+
+  @@index([kind, isActive])
+  @@index([provinceId, isActive])
+  @@index([districtId, isActive])
+}
+
+model AdministrativeOffice {
+  id             String   @id @default(uuid())
+  organisationId String
+  code           String
+  name           String
+  officeType     String   // PEO, DEBS, OTHER
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  organisation   AdministrativeOrganisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  desks          FunctionalDesk[]
+  officerAssignments AdministrativeOfficerAssignment[]
+  delegations   AdministrativeDelegation[]
+
+  @@unique([organisationId, code])
+  @@index([officeType, isActive])
+}
+
+model FunctionalDesk {
+  id             String   @id @default(uuid())
+  officeId       String
+  code           String
+  name           String
+  responsibility String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  office         AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Cascade)
+  officerAssignments AdministrativeOfficerAssignment[]
+
+  @@unique([officeId, code])
+  @@index([officeId, isActive])
+}
+
+model AdministrativeOfficerAssignment {
+  id             String   @id @default(uuid())
+  userId         String
+  officeId       String
+  deskId         String?
+  assignmentType String   @default("PRIMARY") // PRIMARY, ACTING
+  title          String?
+  effectiveFrom  DateTime
+  effectiveTo    DateTime?
+  isActive       Boolean  @default(true)
+  assignedById   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  office         AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Cascade)
+  desk           FunctionalDesk? @relation(fields: [deskId], references: [id])
+  assignedBy     User?    @relation("AdministrativeAssignmentAssigner", fields: [assignedById], references: [id])
+  permissions    AdministrativePermissionGrant[]
+  delegations    AdministrativeDelegation[]
+
+  @@index([userId, isActive, effectiveFrom, effectiveTo])
+  @@index([officeId, isActive, effectiveFrom, effectiveTo])
+  @@index([deskId, isActive])
+}
+
+model AdministrativePermissionGrant {
+  id           String   @id @default(uuid())
+  assignmentId String
+  permission   String
+  sensitivity  String   @default("INTERNAL")
+  createdAt    DateTime @default(now())
+  assignment   AdministrativeOfficerAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, permission])
+  @@index([permission, sensitivity])
+}
+
+model AdministrativeDelegation {
+  id             String   @id @default(uuid())
+  grantorUserId  String
+  granteeUserId  String
+  officeId       String
+  assignmentId   String?
+  permission     String
+  reason         String
+  effectiveFrom  DateTime
+  effectiveTo    DateTime
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  grantor        User     @relation("DelegationGrantor", fields: [grantorUserId], references: [id], onDelete: Cascade)
+  grantee        User     @relation("DelegationGrantee", fields: [granteeUserId], references: [id], onDelete: Cascade)
+  office         AdministrativeOffice @relation(fields: [officeId], references: [id], onDelete: Cascade)
+  assignment     AdministrativeOfficerAssignment? @relation(fields: [assignmentId], references: [id])
+
+  @@index([granteeUserId, isActive, effectiveFrom, effectiveTo])
+  @@index([officeId, isActive])
 }

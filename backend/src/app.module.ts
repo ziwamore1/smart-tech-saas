@@ -105,6 +105,7 @@ import { BusinessCalendarModule } from './business-calendar/business-calendar.mo
 import { PricingModule } from './pricing/pricing.module';
 import { FinancialDocumentsModule } from './financial-documents/financial-documents.module';
 import { ProgressEngineModule } from './progress-engine/progress-engine.module';
+import { DistrictPlatformModule } from './district-platform/district-platform.module';
 import { getRedisConnectionOptions } from './queues/redis.config';
 
 @Module({
@@ -213,6 +214,7 @@ import { getRedisConnectionOptions } from './queues/redis.config';
     PricingModule,
     FinancialDocumentsModule,
     ProgressEngineModule,
+    DistrictPlatformModule,
   ],
   providers: [ProductionLogger],
 })

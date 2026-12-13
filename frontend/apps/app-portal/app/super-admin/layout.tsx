@@ -33,6 +33,12 @@ const superAdminNav = [
     color: '#3b82f6'
   },
   {
+    name: 'Geography Registry',
+    href: '/super-admin/geography',
+    icon: 'fa-map-marked-alt',
+    color: '#0f766e'
+  },
+  {
     name: 'Registrations',
     href: '/super-admin/registrations',
     icon: 'fa-inbox',

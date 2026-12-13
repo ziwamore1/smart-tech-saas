@@ -1,0 +1,35 @@
+import { IsArray, IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+
+export class CreateOrganisationDto {
+  @IsString() @MaxLength(40) code: string;
+  @IsString() @MaxLength(160) name: string;
+  @IsIn(['NATIONAL', 'PROVINCIAL', 'DISTRICT']) kind: string;
+  @IsOptional() @IsUUID() countryId?: string;
+  @IsOptional() @IsUUID() provinceId?: string;
+  @IsOptional() @IsUUID() districtId?: string;
+}
+
+export class CreateOfficeDto {
+  @IsUUID() organisationId: string;
+  @IsString() @MaxLength(40) code: string;
+  @IsString() @MaxLength(160) name: string;
+  @IsIn(['PEO', 'DEBS', 'OTHER']) officeType: string;
+}
+
+export class CreateDeskDto {
+  @IsUUID() officeId: string;
+  @IsString() @MaxLength(40) code: string;
+  @IsString() @MaxLength(160) name: string;
+  @IsOptional() @IsString() @MaxLength(500) responsibility?: string;
+}
+
+export class CreateOfficerAssignmentDto {
+  @IsUUID() userId: string;
+  @IsUUID() officeId: string;
+  @IsOptional() @IsUUID() deskId?: string;
+  @IsOptional() @IsIn(['PRIMARY', 'ACTING']) assignmentType?: string;
+  @IsOptional() @IsString() @MaxLength(160) title?: string;
+  @IsOptional() @IsDateString() effectiveFrom?: string;
+  @IsOptional() @IsDateString() effectiveTo?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) permissions?: string[];
+}

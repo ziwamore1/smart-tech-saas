@@ -249,6 +249,19 @@ export const schoolApi = {
   updateGradingSystem: (gradingSystem: string) => api.patch('/school/grading-system', { gradingSystem }),
 };
 
+export const administrationGeographyApi = {
+  countries: () => api.get('/administration/geography/countries'),
+  createCountry: (data: { code: string; name: string }) => api.post('/administration/geography/countries', data),
+  provinces: (countryId?: string) => api.get('/administration/geography/provinces', { params: countryId ? { countryId } : {} }),
+  createProvince: (data: { countryId: string; code: string; name: string }) => api.post('/administration/geography/provinces', data),
+  districts: (provinceId?: string) => api.get('/administration/geography/districts', { params: provinceId ? { provinceId } : {} }),
+  createDistrict: (data: { provinceId: string; code: string; name: string }) => api.post('/administration/geography/districts', data),
+  zones: (districtId?: string) => api.get('/administration/geography/zones', { params: districtId ? { districtId } : {} }),
+  createZone: (data: { districtId: string; code: string; name: string }) => api.post('/administration/geography/zones', data),
+  schools: (params?: { provinceId?: string; districtId?: string; page?: number; pageSize?: number }) => api.get('/administration/registry/schools', { params }),
+  assignSchool: (schoolId: string, data: { districtId: string; zoneId?: string; effectiveFrom?: string; reason?: string }) => api.post(`/administration/registry/schools/${schoolId}/assignments`, data),
+};
+
 export const classroomApi = {
   getAll: (params?: { page?: number; limit?: number; search?: string }) =>
     api.get('/classrooms', { params }),
