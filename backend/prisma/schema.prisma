@@ -351,6 +351,9 @@ model School {
   studentLeadershipAppointments  StudentLeadershipAppointment[]
   studentSportsParticipations    StudentSportsParticipation[]
   administrativeAssignments       SchoolAdministrativeAssignment[]
+  reportRequestTargets            ReportRequestTarget[]
+  reportSubmissions               ReportSubmission[]
+  reportApprovalSnapshots         ReportApprovalSnapshot[]
 
   @@index([institutionTypeId])
   @@index([isActive])
@@ -564,6 +567,12 @@ model User {
   clubAssignments                ClubAssignment[]
   committeeAssignments           CommitteeAssignment[]
   dataSnapshotsCreated           DataSnapshot[]                 @relation("DataSnapshotCreatedBy")
+  institutionalReportVersionsPublished InstitutionalReportVersion[] @relation("InstitutionalReportVersionPublisher")
+  workflowVersionsPublished      WorkflowVersion[]              @relation("WorkflowVersionPublisher")
+  institutionalReportRequestsIssued InstitutionalReportRequest[] @relation("InstitutionalReportRequestIssuedBy")
+  reportSubmissionVersionsSubmitted ReportSubmissionVersion[]  @relation("ReportSubmissionVersionSubmittedBy")
+  reportReviewActions            ReportReviewAction[]           @relation("ReportReviewActionReviewer")
+  reportApprovalSnapshots        ReportApprovalSnapshot[]       @relation("ReportApprovalSnapshotReviewer")
   calendarActivitiesCreated      CalendarActivity[]             @relation("CalendarActivityCreatedBy")
   calendarActivitiesUpdated      CalendarActivity[]             @relation("CalendarActivityUpdatedBy")
   calendarAudits                 CalendarAuditEvent[]
@@ -8224,6 +8233,7 @@ model District {
   zones       Zone[]
   assignments SchoolAdministrativeAssignment[]
   administrativeOrganisations AdministrativeOrganisation[]
+  reportRequests InstitutionalReportRequest[]
 
   @@unique([provinceId, code])
   @@unique([provinceId, name])
@@ -8537,4 +8547,283 @@ model DataQualityFinding {
 
   @@index([snapshotId, severity])
   @@index([code, createdAt])
+}
+
+// =============================================
+// DISTRICT PLATFORM - PHASE 4 TEMPLATE AND WORKFLOW REGISTRY
+// Versioned institutional report definitions, schedules and workflow
+// definitions. No official template content is seeded; authority-provided
+// definitions must be loaded through the API.
+// =============================================
+
+enum DefinitionVersionStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
+}
+
+enum ReportingFrequency {
+  ANNUAL
+  TERM
+  MONTHLY
+  ADHOC
+}
+
+model InstitutionalReportDefinition {
+  id                   String   @id @default(uuid())
+  code                 String   @unique
+  name                 String
+  description          String?
+  ownerScopeType       String   @default("DISTRICT")
+  sourceCatalogueCode  String?
+  departmentCode       String?
+  sensitivity          String   @default("INTERNAL")
+  isActive             Boolean  @default(true)
+  metadata             Json?    @default("{}")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  versions             InstitutionalReportVersion[]
+
+  @@index([ownerScopeType, isActive])
+  @@index([sourceCatalogueCode])
+}
+
+model InstitutionalReportVersion {
+  id                   String                   @id @default(uuid())
+  reportDefinitionId   String
+  version              Int
+  status               DefinitionVersionStatus  @default(DRAFT)
+  schema               Json
+  fieldMappings        Json                     @default("{}")
+  validationRules      Json                     @default("[]")
+  workflowVersionId    String?
+  publishedAt          DateTime?
+  publishedById        String?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+  reportDefinition     InstitutionalReportDefinition @relation(fields: [reportDefinitionId], references: [id], onDelete: Cascade)
+  workflowVersion      WorkflowVersion?         @relation(fields: [workflowVersionId], references: [id], onDelete: SetNull)
+  publishedBy          User?                    @relation("InstitutionalReportVersionPublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+  schedules            ReportingSchedule[]
+  requests             InstitutionalReportRequest[]
+
+  @@unique([reportDefinitionId, version])
+  @@index([reportDefinitionId, status])
+  @@index([workflowVersionId])
+}
+
+model ReportingSchedule {
+  id                        String                    @id @default(uuid())
+  reportDefinitionVersionId String
+  code                      String
+  name                      String
+  frequency                 ReportingFrequency
+  targetLevel               String                    @default("SCHOOL")
+  periodRule                Json
+  dueRule                   Json
+  isActive                  Boolean                   @default(true)
+  effectiveFrom             DateTime?
+  effectiveTo               DateTime?
+  createdAt                 DateTime                  @default(now())
+  updatedAt                 DateTime                  @updatedAt
+  reportDefinitionVersion   InstitutionalReportVersion @relation(fields: [reportDefinitionVersionId], references: [id], onDelete: Cascade)
+  requests                   InstitutionalReportRequest[]
+
+  @@unique([reportDefinitionVersionId, code])
+  @@index([reportDefinitionVersionId, isActive])
+  @@index([frequency, isActive])
+}
+
+model WorkflowDefinition {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  scopeType   String   @default("DISTRICT")
+  isActive    Boolean  @default(true)
+  metadata    Json?    @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  versions    WorkflowVersion[]
+
+  @@index([scopeType, isActive])
+}
+
+model WorkflowVersion {
+  id                   String                  @id @default(uuid())
+  workflowDefinitionId String
+  version              Int
+  status               DefinitionVersionStatus @default(DRAFT)
+  stages               Json
+  transitions          Json                    @default("[]")
+  publishedAt          DateTime?
+  publishedById        String?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  workflowDefinition   WorkflowDefinition      @relation(fields: [workflowDefinitionId], references: [id], onDelete: Cascade)
+  publishedBy          User?                   @relation("WorkflowVersionPublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+  reportVersions       InstitutionalReportVersion[]
+
+  @@unique([workflowDefinitionId, version])
+  @@index([workflowDefinitionId, status])
+}
+
+// =============================================
+// DISTRICT PLATFORM - PHASE 5 REQUESTS AND SUBMISSIONS
+// District-issued report requests, school targets, confirmed submission
+// versions, district review actions and immutable acceptance snapshots.
+// No official reporting content is seeded.
+// =============================================
+
+enum ReportRequestStatus {
+  OPEN
+  CLOSED
+  CANCELLED
+}
+
+enum ReportTargetStatus {
+  PENDING
+  DRAFT
+  SUBMITTED
+  RETURNED
+  ACCEPTED
+  CANCELLED
+}
+
+enum ReportSubmissionStatus {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  ACCEPTED
+}
+
+enum ReportSubmissionVersionStatus {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  ACCEPTED
+}
+
+enum ReportReviewActionType {
+  RETURNED
+  ACCEPTED
+}
+
+model InstitutionalReportRequest {
+  id                        String                   @id @default(uuid())
+  reference                 String                   @unique
+  reportDefinitionVersionId String
+  scheduleId                String?
+  districtId                String
+  title                     String
+  periodLabel               String
+  periodStart               DateTime
+  periodEnd                 DateTime
+  dueAt                     DateTime
+  status                    ReportRequestStatus      @default(OPEN)
+  instructions              String?
+  issuedById                String?
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
+  reportDefinitionVersion   InstitutionalReportVersion @relation(fields: [reportDefinitionVersionId], references: [id])
+  schedule                  ReportingSchedule?       @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  district                  District                 @relation(fields: [districtId], references: [id])
+  issuedBy                  User?                    @relation("InstitutionalReportRequestIssuedBy", fields: [issuedById], references: [id], onDelete: SetNull)
+  targets                   ReportRequestTarget[]
+
+  @@index([districtId, status, periodStart])
+  @@index([reportDefinitionVersionId, status])
+  @@index([scheduleId])
+  @@index([dueAt, status])
+}
+
+model ReportRequestTarget {
+  id             String             @id @default(uuid())
+  requestId      String
+  schoolId       String
+  status         ReportTargetStatus @default(PENDING)
+  openedAt       DateTime?
+  submittedAt    DateTime?
+  returnedAt     DateTime?
+  acceptedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  request        InstitutionalReportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  school         School             @relation(fields: [schoolId], references: [id])
+  submissions    ReportSubmission[]
+  reviewActions  ReportReviewAction[]
+  approvalSnapshots ReportApprovalSnapshot[]
+
+  @@unique([requestId, schoolId])
+  @@index([requestId, status])
+  @@index([schoolId, status])
+}
+
+model ReportSubmission {
+  id              String                 @id @default(uuid())
+  requestTargetId String                 @unique
+  schoolId        String
+  status          ReportSubmissionStatus @default(DRAFT)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  requestTarget   ReportRequestTarget    @relation(fields: [requestTargetId], references: [id], onDelete: Cascade)
+  school          School                 @relation(fields: [schoolId], references: [id])
+  versions        ReportSubmissionVersion[]
+
+  @@index([schoolId, status])
+}
+
+model ReportSubmissionVersion {
+  id              String                       @id @default(uuid())
+  submissionId    String
+  version         Int
+  status          ReportSubmissionVersionStatus @default(DRAFT)
+  reference       String                       @unique
+  payload         Json
+  payloadChecksum String?
+  submittedAt     DateTime?
+  submittedById   String?
+  createdAt       DateTime                     @default(now())
+  updatedAt       DateTime                     @updatedAt
+  submission      ReportSubmission             @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  submittedBy     User?                        @relation("ReportSubmissionVersionSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewActions   ReportReviewAction[]
+  approvalSnapshot ReportApprovalSnapshot?
+
+  @@unique([submissionId, version])
+  @@index([submissionId, status])
+}
+
+model ReportReviewAction {
+  id                  String                   @id @default(uuid())
+  requestTargetId     String
+  submissionVersionId String
+  reviewerId          String?
+  action              ReportReviewActionType
+  notes               String?
+  createdAt           DateTime                 @default(now())
+  requestTarget       ReportRequestTarget      @relation(fields: [requestTargetId], references: [id], onDelete: Cascade)
+  submissionVersion   ReportSubmissionVersion  @relation(fields: [submissionVersionId], references: [id], onDelete: Cascade)
+  reviewer            User?                    @relation("ReportReviewActionReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([requestTargetId, createdAt])
+  @@index([reviewerId, createdAt])
+}
+
+model ReportApprovalSnapshot {
+  id                  String                  @id @default(uuid())
+  submissionVersionId String                  @unique
+  requestTargetId     String
+  schoolId            String
+  reviewerId          String?
+  snapshot            Json
+  checksum            String
+  createdAt           DateTime                @default(now())
+  submissionVersion   ReportSubmissionVersion @relation(fields: [submissionVersionId], references: [id], onDelete: Cascade)
+  requestTarget       ReportRequestTarget     @relation(fields: [requestTargetId], references: [id], onDelete: Cascade)
+  school              School                  @relation(fields: [schoolId], references: [id])
+  reviewer            User?                   @relation("ReportApprovalSnapshotReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, createdAt])
+  @@index([requestTargetId])
 }
