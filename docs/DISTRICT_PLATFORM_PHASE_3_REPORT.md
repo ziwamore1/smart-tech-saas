@@ -47,7 +47,7 @@ Base path: `/api/v1/administration/data-exchange`
 - No frontend data exchange screens or export/download workflow were added.
 - Phase 3 does not automatically assign schools to districts; snapshot generation uses the existing active assignment when one exists and records a quality finding when it does not.
 - Local verification generated and then removed snapshots; no production snapshots were created.
-- Phase 3 has not been deployed to production.
+- Production received the additive migration and data exchange catalogue only; no production school snapshots were generated.
 
 ## Database Migration
 
@@ -60,7 +60,9 @@ Base path: `/api/v1/administration/data-exchange`
   - `DataQualityFinding`
 - Applied locally with `npx prisma migrate deploy`; local database now has 92 migrations.
 - `prisma migrate diff` against the local database included unrelated schema drift, so the Phase 3 migration was written explicitly and limited to Phase 3 objects.
-- Production has not had this migration applied.
+- Applied to production through the Supabase session pooler. Prisma CLI again returned `P1001` over SSL, so the reviewed SQL and its `_prisma_migrations` record were applied transactionally with `pg` using SSL.
+- Production migration checksum matches the repository migration file; all five tables and four enums were verified.
+- Production data exchange catalogue seeded: 5 active entries, 19 active mappings, 0 snapshots and 0 orphan snapshots.
 
 ## Verification
 
@@ -70,6 +72,7 @@ Base path: `/api/v1/administration/data-exchange`
 - Backend `npm run build`: passed; 692 files compiled.
 - Targeted `tsc --noEmit` for the new service, controller, DTOs, catalogue, seed and service spec: passed.
 - Local catalogue seed: passed and idempotent on repeat: 5 entries, 19 mappings.
+- Production database verification: migration finished with matching checksum, 5 tables, 4 enums, 5 active catalogue entries, 19 active mappings, 0 snapshots and 0 orphan snapshots.
 - Local adapter smoke check against the development database:
   - `SCHOOL_PROFILE` generated with quality findings.
   - `ENROLLMENT` generated.
@@ -83,7 +86,7 @@ Base path: `/api/v1/administration/data-exchange`
 
 ## Not Implemented
 
-- Production migration and deployment.
+- Production application rollout verification and live endpoint smoke testing.
 - Data exchange administration UI.
 - Snapshot export/download and signed handoff packages.
 - Scheduled snapshot generation and freshness recomputation.
