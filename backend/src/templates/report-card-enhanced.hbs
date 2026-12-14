@@ -269,11 +269,12 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 
 <!-- Subject Results Table -->
 <div class="section avoid-break">
-<div class="section-title">Subject Results</div>
+<div class="section-title">Subject Results{{#if assessmentSummary.hasWeightedExamComponents}} — Weighted Assessment Components{{/if}}</div>
 <table>
 <tr>
 <th style="width:22px">#</th>
 <th style="text-align:left">Subject</th>
+{{#if assessmentSummary.hasWeightedExamComponents}}<th>Mid-Term</th><th>End-Term</th><th>Weighting</th>{{/if}}
 <th>Score</th>
 <th>%</th>
 <th>Grade</th>
@@ -286,6 +287,7 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 <tr>
 <td>{{math @index "+" 1}}</td>
 <td class="subject-name">{{subjectName}}</td>
+{{#if ../assessmentSummary.hasWeightedExamComponents}}<td>{{#if (present midTermPercentage)}}{{midTermPercentage}}%{{else}}—{{/if}}</td><td>{{#if (present endTermPercentage)}}{{endTermPercentage}}%{{else}}—{{/if}}</td><td>{{#if weightingLabel}}{{weightingLabel}}{{else}}See configuration{{/if}}</td>{{/if}}
 <td>{{#if (present score)}}{{score}}{{else}}—{{/if}}</td>
 <td><strong>{{#if (present finalPercentage)}}{{finalPercentage}}{{else}}—{{/if}}%</strong></td>
 <td>{{#if finalGrade}}{{finalGrade}}{{else}}—{{/if}}</td>
@@ -301,6 +303,21 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 {{/each}}
 </table>
 </div>
+
+{{#if assessmentSummary.hasPeriodComparison}}
+{{#unless assessmentSummary.hasWeightedExamComponents}}
+<div class="section avoid-break">
+<div class="section-title">Mid-Term and End-of-Term Comparison</div>
+<table>
+<tr><th style="text-align:left">Subject</th><th>Mid-Term</th><th>End-of-Term</th><th>Change</th></tr>
+{{#each assessmentSummary.comparisons}}
+<tr><td class="subject-name">{{subjectName}}</td><td>{{#if (present midTermPercentage)}}{{midTermPercentage}}%{{else}}—{{/if}}</td><td>{{#if (present endTermPercentage)}}{{endTermPercentage}}%{{else}}—{{/if}}</td><td>{{#if (present midTermPercentage)}}{{#if (present endTermPercentage)}}{{#if (gt endTermPercentage midTermPercentage)}}<span class="trend-up">▲ +{{minus endTermPercentage midTermPercentage}}%</span>{{else if (lt endTermPercentage midTermPercentage)}}<span class="trend-down">▼ {{minus endTermPercentage midTermPercentage}}%</span>{{else}}<span class="trend-same">— Same</span>{{/if}}{{else}}—{{/if}}{{else}}—{{/if}}</td></tr>
+{{/each}}
+</table>
+<div style="margin-top:5px;font-size:10px;color:#4b5563;">These assessment periods are shown for comparison. They are not combined into the final subject score unless an approved weighting configuration is active.</div>
+</div>
+{{/unless}}
+{{/if}}
 
 <!-- Charts Row: Bar Chart + Pie Chart — kept together -->
 <div class="charts-row avoid-break">

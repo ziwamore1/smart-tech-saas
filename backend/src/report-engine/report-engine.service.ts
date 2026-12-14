@@ -1139,9 +1139,19 @@ case ReportType.RESULTS_ANALYSIS:
     const term = engineData?.term || {};
     const attendance = engineData?.attendance || {};
 
+    const hasWeightedExamComponents = Boolean(engineData?.assessmentSummary?.hasWeightedExamComponents);
+    const comparisonRows = (engineData?.assessmentSummary?.comparisons || []).map((s: any) => {
+      const mid = s.midTermPercentage != null ? `${Number(s.midTermPercentage).toFixed(1)}%` : '—';
+      const end = s.endTermPercentage != null ? `${Number(s.endTermPercentage).toFixed(1)}%` : '—';
+      const change = s.midTermPercentage != null && s.endTermPercentage != null
+        ? `${Number(s.endTermPercentage - s.midTermPercentage) >= 0 ? '+' : ''}${Number(s.endTermPercentage - s.midTermPercentage).toFixed(1)}%`
+        : '—';
+      return `<tr><td style="padding:7px 8px;border:1px solid #e5e7eb;font-size:11px;font-weight:600;">${s.subjectName || ''}</td><td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${mid}</td><td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${end}</td><td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${change}</td></tr>`;
+    }).join('');
     const subjectRows = subjects.map((s: any, i: number) =>
       `<tr style="background:${i % 2 === 0 ? 'white' : '#f8fafc'};">
         <td style="padding:7px 8px;border:1px solid #e5e7eb;font-size:11px;font-weight:600;">${s.subjectName || ''}</td>
+        ${hasWeightedExamComponents ? `<td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.midTermPercentage != null ? `${s.midTermPercentage}%` : '—'}</td><td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.endTermPercentage != null ? `${s.endTermPercentage}%` : '—'}</td><td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;">${s.weightingLabel || 'See configuration'}</td>` : ''}
         <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;font-weight:bold;">${(() => { const score = s.finalPercentage ?? s.totalRawScore; return score != null ? score.toFixed(1) + '%' : ''; })()}</td>
         <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.finalGrade || ''}</td>
         <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.points != null ? s.points : ''}</td>
@@ -1209,14 +1219,17 @@ case ReportType.RESULTS_ANALYSIS:
     <thead>
       <tr style="background:#1a365d;color:white;">
         <th style="padding:8px;border:1px solid #1a365d;text-align:left;font-size:11px;">Subject</th>
+        ${hasWeightedExamComponents ? '<th style="padding:8px;border:1px solid #1a365d;text-align:center;font-size:11px;">Mid-Term</th><th style="padding:8px;border:1px solid #1a365d;text-align:center;font-size:11px;">End-Term</th><th style="padding:8px;border:1px solid #1a365d;text-align:center;font-size:11px;">Weighting</th>' : ''}
         <th style="padding:8px;border:1px solid #1a365d;text-align:center;font-size:11px;">Score</th>
         <th style="padding:8px;border:1px solid #1a365d;text-align:center;font-size:11px;">Grade</th>
         <th style="padding:8px;border:1px solid #1a365d;text-align:center;font-size:11px;">Points</th>
         <th style="padding:8px;border:1px solid #1a365d;text-align:left;font-size:11px;">Remark</th>
       </tr>
     </thead>
-    <tbody>${subjectRows || '<tr><td colspan="5" style="padding:10px;border:1px solid #e5e7eb;text-align:center;font-size:12px;">No subject results available.</td></tr>'}</tbody>
-  </table>
+     <tbody>${subjectRows || `<tr><td colspan="${hasWeightedExamComponents ? 8 : 5}" style="padding:10px;border:1px solid #e5e7eb;text-align:center;font-size:12px;">No subject results available.</td></tr>`}</tbody>
+   </table>
+
+   ${!hasWeightedExamComponents && comparisonRows ? `<div style="margin-top:18px;"><h3 style="font-size:13px;color:#1a365d;margin-bottom:6px;">Mid-Term and End-of-Term Comparison</h3><table><thead><tr style="background:#1a365d;color:white;"><th style="padding:7px;border:1px solid #1a365d;text-align:left;font-size:11px;">Subject</th><th style="padding:7px;border:1px solid #1a365d;font-size:11px;">Mid-Term</th><th style="padding:7px;border:1px solid #1a365d;font-size:11px;">End-of-Term</th><th style="padding:7px;border:1px solid #1a365d;font-size:11px;">Change</th></tr></thead><tbody>${comparisonRows}</tbody></table><p style="margin-top:5px;font-size:10px;color:#4b5563;">These periods are comparative and are not combined into the final subject score.</p></div>` : ''}
 
   ${strengths || weaknesses ? `<div style="margin-top:18px;display:flex;gap:24px;">
     ${strengths ? `<div style="flex:1;background:#f0fdf4;padding:10px;border-radius:8px;"><strong style="font-size:12px;color:#15803d;">Strengths</strong>${strengths}</div>` : ''}

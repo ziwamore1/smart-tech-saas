@@ -84,9 +84,12 @@ export default function GeographyRegistryPage() {
     }
   }
 
-  const field = (value: typeof blank, setValue: (next: typeof blank) => void) => (
+  const field = (value: typeof blank, setValue: (next: typeof blank) => void, kind: 'country' | 'province' | 'district' | 'zone') => (
     <div className="grid gap-2 sm:grid-cols-2">
-      <input className="rounded-lg border px-3 py-2" placeholder="Code" value={value.code} onChange={(event) => setValue({ ...value, code: event.target.value })} required />
+      <div>
+        <input className="w-full rounded-lg border px-3 py-2 uppercase" placeholder={kind === 'country' ? 'ISO code, e.g. ZM' : 'Official/stable code'} value={value.code} onChange={(event) => setValue({ ...value, code: event.target.value.toUpperCase().trim() })} required />
+        <p className="mt-1 text-xs text-slate-500">{kind === 'country' ? 'Use ISO 3166-1 alpha-2 or alpha-3, such as ZM or ZMB.' : `Use the authority's stable ${kind} identifier; do not repeat the country code.`}</p>
+      </div>
       <input className="rounded-lg border px-3 py-2" placeholder="Name" value={value.name} onChange={(event) => setValue({ ...value, name: event.target.value })} required />
     </div>
   );
@@ -102,16 +105,16 @@ export default function GeographyRegistryPage() {
 
       <section className="grid gap-4 lg:grid-cols-2">
         <form onSubmit={(event) => submit(event, 'country')} className="rounded-xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Add country</h2>{field(countryForm, setCountryForm)}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save country</button>
+          <h2 className="mb-3 text-lg font-semibold">Add country</h2>{field(countryForm, setCountryForm, 'country')}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save country</button>
         </form>
         <form onSubmit={(event) => submit(event, 'province')} className="rounded-xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Add province</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedCountry} onChange={(event) => setSelectedCountry(event.target.value)} required><option value="">Select country</option>{countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(provinceForm, setProvinceForm)}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save province</button>
+          <h2 className="mb-3 text-lg font-semibold">Add province</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedCountry} onChange={(event) => setSelectedCountry(event.target.value)} required><option value="">Select country</option>{countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(provinceForm, setProvinceForm, 'province')}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save province</button>
         </form>
         <form onSubmit={(event) => submit(event, 'district')} className="rounded-xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Add district</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedProvince} onChange={(event) => setSelectedProvince(event.target.value)} required><option value="">Select province</option>{provinces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(districtForm, setDistrictForm)}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save district</button>
+          <h2 className="mb-3 text-lg font-semibold">Add district</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedProvince} onChange={(event) => setSelectedProvince(event.target.value)} required><option value="">Select province</option>{provinces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(districtForm, setDistrictForm, 'district')}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save district</button>
         </form>
         <form onSubmit={(event) => submit(event, 'zone')} className="rounded-xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Add zone (optional)</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedDistrict} onChange={(event) => setSelectedDistrict(event.target.value)} required><option value="">Select district</option>{districts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(zoneForm, setZoneForm)}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save zone</button>
+          <h2 className="mb-3 text-lg font-semibold">Add zone (optional)</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedDistrict} onChange={(event) => setSelectedDistrict(event.target.value)} required><option value="">Select district</option>{districts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(zoneForm, setZoneForm, 'zone')}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save zone</button>
         </form>
       </section>
 

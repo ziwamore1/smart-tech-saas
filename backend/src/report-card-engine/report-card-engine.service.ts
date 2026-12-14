@@ -114,7 +114,7 @@ let resultSheet = examType
       ],
     });
 
-    const assessmentResults = (await this.prisma.studentAssessmentResult.findMany({
+    const allAssessmentResults = await this.prisma.studentAssessmentResult.findMany({
       where: {
         studentId,
         termId,
@@ -129,12 +129,18 @@ let resultSheet = examType
         { subject: { name: 'asc' } },
         { assessmentDef: { sortOrder: 'asc' } },
       ],
-    })).filter(result => normalizeExamType(result.assessmentDef.examType) === selectedExamType);
+    });
+    const assessmentResults = allAssessmentResults.filter(result => normalizeExamType(result.assessmentDef.examType) === selectedExamType);
 
     // Filter by student's assigned subjects
     const validSubjectIds = await this.studentSubjectService.getClassSubjectsForStudent(studentId, enrollment.classId);
     const filteredComputedResults = computedResults.filter(r => validSubjectIds.includes(r.subjectId));
     const filteredAssessmentResults = assessmentResults.filter(r => validSubjectIds.includes(r.subjectId));
+    const assessmentConfigurations = await this.prisma.termAssessmentConfiguration.findMany({
+      where: { classId: enrollment.classId, termId, subjectId: { in: validSubjectIds } },
+      include: { assessmentDef: { select: { id: true, name: true, code: true, examType: true } } },
+    });
+    const configurationByDefinition = new Map(assessmentConfigurations.map(configuration => [configuration.assessmentDefId, configuration]));
 
     // Fallback: read from Result table for subjects where ComputedResult has NULL scores
     const legacyResults = await this.prisma.result.findMany({
@@ -162,7 +168,40 @@ let resultSheet = examType
           maxScore: a.maxScore,
           percentage: a.percentage,
           grade: a.grade,
-        }));
+          }));
+      const assessmentComponents = allAssessmentResults
+        .filter(a => a.subjectId === result.subjectId)
+        .map(a => {
+          const configuration = configurationByDefinition.get(a.assessmentDefId);
+          const percentage = a.percentage ?? (a.maxScore ? ((a.rawScore ?? 0) / a.maxScore) * 100 : null);
+          const examType = normalizeExamType(a.assessmentDef.examType);
+          return {
+            name: a.assessmentDef.name,
+            code: a.assessmentDef.code,
+            examType,
+            rawScore: a.rawScore,
+            maxScore: a.maxScore,
+            percentage: percentage == null ? null : parseFloat(Number(percentage).toFixed(2)),
+            weightPercentage: configuration?.weightPercentage ?? null,
+            weightedContribution: percentage != null && configuration?.weightPercentage != null
+              ? parseFloat(((percentage * configuration.weightPercentage) / 100).toFixed(2))
+              : null,
+          };
+        });
+      const subjectConfigurations = assessmentConfigurations.filter(configuration => configuration.subjectId === result.subjectId);
+      const configuredExamTypes = new Set(subjectConfigurations.map(configuration => normalizeExamType(configuration.assessmentDef.examType)));
+      const totalConfiguredWeight = subjectConfigurations.reduce((sum, configuration) => sum + (configuration.weightPercentage ?? 0), 0);
+      const hasCrossExamWeighting = configuredExamTypes.has('MID_TERM') && configuredExamTypes.has('END_TERM') && totalConfiguredWeight === 100;
+      const weightingLabel = hasCrossExamWeighting
+        ? subjectConfigurations
+          .filter(configuration => ['MID_TERM', 'END_TERM'].includes(normalizeExamType(configuration.assessmentDef.examType)))
+          .map(configuration => `${normalizeExamType(configuration.assessmentDef.examType) === 'MID_TERM' ? 'Mid' : 'End'} ${configuration.weightPercentage ?? 0}%`)
+          .join(' + ')
+        : null;
+      const periodScore = (examType: string) => {
+        const scores = assessmentComponents.filter(component => component.examType === examType && component.percentage != null).map(component => component.percentage as number);
+        return scores.length ? parseFloat((scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(2)) : null;
+      };
 
       // If ComputedResult has NULL scores, fall back to Result table
       let totalRawScore = result.totalRawScore;
@@ -248,6 +287,11 @@ let resultSheet = examType
         classRank: result.classRank,
         subjectRank: result.subjectRank,
         assessments,
+        assessmentComponents,
+        midTermPercentage: periodScore('MID_TERM'),
+        endTermPercentage: periodScore('END_TERM'),
+        hasCrossExamWeighting,
+        weightingLabel,
       });
     }
 
@@ -292,6 +336,11 @@ let resultSheet = examType
         classRank: null,
         subjectRank: null,
         assessments: [],
+        assessmentComponents: [],
+        midTermPercentage: null,
+        endTermPercentage: null,
+        hasCrossExamWeighting: false,
+        weightingLabel: null,
       });
     }
 
@@ -732,6 +781,17 @@ let resultSheet = examType
       curriculum: {
         version: schoolCurriculum?.curriculumVersion?.name ?? null,
         bestSubjectRule: bestSubjectRule ? { name: bestSubjectRule.name, count: bestSubjectRule.count } : null,
+      },
+      assessmentSummary: {
+        hasWeightedExamComponents: breakdownWithRanks.some(subject => subject.hasCrossExamWeighting),
+        hasPeriodComparison: breakdownWithRanks.some(subject => subject.midTermPercentage != null || subject.endTermPercentage != null),
+        comparisons: breakdownWithRanks
+          .filter(subject => subject.midTermPercentage != null || subject.endTermPercentage != null)
+          .map(subject => ({
+            subjectName: subject.subjectName,
+            midTermPercentage: subject.midTermPercentage,
+            endTermPercentage: subject.endTermPercentage,
+          })),
       },
       generatedAt: new Date(),
     };

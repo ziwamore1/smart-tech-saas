@@ -1,8 +1,9 @@
-import { IsDateString, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
+import { IsDateString, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
 
 export class CreateCountryDto {
   @IsString()
   @Length(2, 3)
+  @Matches(/^[A-Za-z]{2,3}$/)
   code: string;
 
   @IsString()
@@ -16,6 +17,7 @@ export class CreateProvinceDto {
 
   @IsString()
   @MaxLength(40)
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)
   code: string;
 
   @IsString()
@@ -29,6 +31,7 @@ export class CreateDistrictDto {
 
   @IsString()
   @MaxLength(40)
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)
   code: string;
 
   @IsString()
@@ -42,6 +45,7 @@ export class CreateZoneDto {
 
   @IsString()
   @MaxLength(40)
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)
   code: string;
 
   @IsString()

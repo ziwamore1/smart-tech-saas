@@ -566,7 +566,7 @@ export class ReportCardService {
 
     // Apply composite subject transform: replace component subjects with composites
     const composites = await this.compositeSubjectService.getCompositeResultsForStudent(
-      studentId, termId, classId, schoolId,
+      studentId, termId, enrollment.classId, schoolId,
     );
     if (composites.length > 0) {
       const componentIds = new Set<string>();
@@ -1365,6 +1365,7 @@ const report = await this.getReportCard(schoolId, studentId, termId);
         classTeacherName: signatoryUrls.classTeacherName ?? engineData.class?.classTeacherName ?? null,
       },
       subjectBreakdown: engineData.subjectBreakdown || [],
+      assessmentSummary: engineData.assessmentSummary,
       bestSubjects: engineData.bestSubjects || [],
       totalPoints: engineData.totalPoints ?? 0,
       bestSix: engineData.bestSix || null,
@@ -1487,6 +1488,7 @@ const compiledTemplate = handlebars.compile(templateHtml);
         classTeacherName: signatoryUrls.classTeacherName ?? engineData.class?.classTeacherName ?? null,
       },
 subjectBreakdown: engineData.subjectBreakdown || [],
+      assessmentSummary: engineData.assessmentSummary,
       bestSubjects: engineData.bestSubjects || [],
       totalPoints: engineData.totalPoints ?? 0,
       bestSix: engineData.bestSix || null,
@@ -1691,6 +1693,7 @@ subjectBreakdown: engineData.subjectBreakdown || [],
           classTeacherName: signatoryUrls.classTeacherName ?? engineData.class?.classTeacherName ?? null,
         },
         subjectBreakdown: engineData.subjectBreakdown || [],
+        assessmentSummary: engineData.assessmentSummary,
         bestSubjects: engineData.bestSubjects || [],
         totalPoints: engineData.totalPoints ?? 0,
         bestSubjectsAverage: engineData.bestSubjectsAverage != null ? Math.round(engineData.bestSubjectsAverage * 100) / 100 : null,
