@@ -75,12 +75,6 @@ api.interceptors.request.use(
       const token = localStorage.getItem('auth_token');
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
-        console.log(`[API Request] ${config.method?.toUpperCase()} ${config.baseURL}${config.url}`, {
-          headers: config.headers,
-          data: config.data
-        });
-      } else {
-        console.log(`[API Request] ${config.method?.toUpperCase()} ${config.baseURL}${config.url} - NO TOKEN`);
       }
     }
     return config;

@@ -81,11 +81,29 @@ export class StudentSubjectService {
 
   async bulkAssign(classId: string, assignments: Array<{ studentId: string; subjectIds: string[] }>, schoolId: string, academicYearId?: string) {
     await this.prisma.$transaction(async tx => {
-      const studentIds = assignments.map(a => a.studentId);
+      const normalizedAssignments = assignments.map(a => ({
+        studentId: a.studentId,
+        subjectIds: [...new Set(a.subjectIds)],
+      }));
+      const studentIds = normalizedAssignments.map(a => a.studentId);
       await tx.studentSubject.updateMany({
         where: { studentId: { in: studentIds }, classId, isActive: true },
         data: { isActive: false },
       });
+      const existing = await tx.studentSubject.findMany({
+        where: { studentId: { in: studentIds }, classId },
+        select: { id: true, studentId: true, subjectId: true, academicYearId: true },
+      });
+      const yearId = academicYearId ?? null;
+      const desiredKeys = new Set(normalizedAssignments.flatMap(a => a.subjectIds.map(subjectId => `${a.studentId}:${subjectId}:${yearId ?? ''}`)));
+      const existingDesired = existing.filter(row => desiredKeys.has(`${row.studentId}:${row.subjectId}:${row.academicYearId ?? ''}`));
+      if (existingDesired.length > 0) {
+        await tx.studentSubject.updateMany({
+          where: { id: { in: existingDesired.map(row => row.id) } },
+          data: { isActive: true, schoolId, academicYearId: yearId },
+        });
+      }
+      const existingKeys = new Set(existingDesired.map(row => `${row.studentId}:${row.subjectId}:${row.academicYearId ?? ''}`));
       const data: Array<{
         studentId: string;
         subjectId: string;
@@ -94,14 +112,15 @@ export class StudentSubjectService {
         academicYearId: string | null;
         isActive: boolean;
       }> = [];
-      for (const a of assignments) {
+      for (const a of normalizedAssignments) {
         for (const subjectId of a.subjectIds) {
+          if (existingKeys.has(`${a.studentId}:${subjectId}:${yearId ?? ''}`)) continue;
           data.push({
             studentId: a.studentId,
             subjectId,
             classId,
             schoolId,
-            academicYearId: academicYearId ?? null,
+            academicYearId: yearId,
             isActive: true,
           });
         }
