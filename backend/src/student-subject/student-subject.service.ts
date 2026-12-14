@@ -80,11 +80,11 @@ export class StudentSubjectService {
   }
 
   async bulkAssign(classId: string, assignments: Array<{ studentId: string; subjectIds: string[] }>, schoolId: string, academicYearId?: string) {
+    const normalizedAssignments = assignments.map(a => ({
+      studentId: a.studentId,
+      subjectIds: [...new Set(a.subjectIds)],
+    }));
     await this.prisma.$transaction(async tx => {
-      const normalizedAssignments = assignments.map(a => ({
-        studentId: a.studentId,
-        subjectIds: [...new Set(a.subjectIds)],
-      }));
       const studentIds = normalizedAssignments.map(a => a.studentId);
       await tx.studentSubject.updateMany({
         where: { studentId: { in: studentIds }, classId, isActive: true },
@@ -129,7 +129,10 @@ export class StudentSubjectService {
         await tx.studentSubject.createMany({ data, skipDuplicates: true });
       }
     });
-    return this.getClassSubjectAssignments(classId);
+    return {
+      studentCount: normalizedAssignments.length,
+      assignedSubjectCount: normalizedAssignments.reduce((count, assignment) => count + assignment.subjectIds.length, 0),
+    };
   }
 
   async getClassSubjectAssignments(classId: string) {
