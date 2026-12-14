@@ -6,6 +6,7 @@ import { Toaster } from "sonner"
 import { AuthProvider } from "@/lib/auth-context"
 import { FeatureLockProvider } from "@/lib/feature-lock-context"
 import { PermissionProvider } from "@/lib/permission-context"
+import { DistrictThemeProvider } from "@/components/district-platform/DistrictThemeProvider"
 
 export default function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(
@@ -27,12 +28,14 @@ export default function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       <AuthProvider>
-        <FeatureLockProvider>
-          <PermissionProvider>
-            <Toaster position="top-right" richColors closeButton />
-            {children}
-          </PermissionProvider>
-        </FeatureLockProvider>
+        <DistrictThemeProvider>
+          <FeatureLockProvider>
+            <PermissionProvider>
+              <Toaster position="top-right" richColors closeButton />
+              {children}
+            </PermissionProvider>
+          </FeatureLockProvider>
+        </DistrictThemeProvider>
       </AuthProvider>
     </QueryClientProvider>
   )

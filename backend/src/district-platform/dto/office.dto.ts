@@ -1,4 +1,4 @@
-import { IsArray, IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsArray, IsDateString, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 
 export class CreateOrganisationDto {
   @IsString() @MaxLength(40) code: string;
@@ -7,6 +7,15 @@ export class CreateOrganisationDto {
   @IsOptional() @IsUUID() countryId?: string;
   @IsOptional() @IsUUID() provinceId?: string;
   @IsOptional() @IsUUID() districtId?: string;
+}
+
+export class UpdateOrganisationBrandingDto {
+  @IsOptional() @IsIn(['civic-hybrid', 'transparent-civic', 'miombo-nature', 'kafue-wetlands', 'custom']) themeId?: string;
+  @IsOptional() @IsString() @Matches(/^#[0-9a-fA-F]{6}$/) primary?: string;
+  @IsOptional() @IsString() @Matches(/^#[0-9a-fA-F]{6}$/) accent?: string;
+  @IsOptional() @IsString() @Matches(/^#[0-9a-fA-F]{6}$/) background?: string;
+  @IsOptional() @IsString() @Matches(/^#[0-9a-fA-F]{6}$/) surface?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) dashboardWidgets?: string[];
 }
 
 export class CreateOfficeDto {

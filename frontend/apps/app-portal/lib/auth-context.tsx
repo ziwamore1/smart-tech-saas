@@ -30,6 +30,7 @@ interface AuthContextType {
   isDirector: boolean;
   isTeacher: boolean;
   isClassTeacher: boolean;
+  isAdministrationUser: boolean;
   allRoles: string[];
   login: (identifier: string, password: string, isSuperAdmin?: boolean, schoolId?: string) => Promise<User>;
   logout: () => void;
@@ -228,6 +229,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isDirector = allRoles.includes('Director') || allRoles.includes('SuperAdmin');
   const isTeacher = allRoles.includes('Teacher') || allRoles.includes('Class Teacher') || allRoles.includes('ClassTeacher');
   const isClassTeacher = allRoles.includes('Class Teacher') || allRoles.includes('ClassTeacher') || !!user?.classTeacherOf;
+  const isAdministrationUser = !!user?.platformRoles?.length && !isSuperAdmin;
 
   return (
     <AuthContext.Provider
@@ -239,7 +241,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isPureSuperAdmin,
         isDirector,
         isTeacher,
-        isClassTeacher,
+         isClassTeacher,
+         isAdministrationUser,
         allRoles,
         login,
         logout,

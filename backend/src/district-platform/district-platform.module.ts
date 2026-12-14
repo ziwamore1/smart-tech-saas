@@ -8,6 +8,7 @@ import { TemplateRegistryController } from './template-registry.controller';
 import { TemplateRegistryService } from './template-registry.service';
 import { ReportWorkflowController } from './report-workflow.controller';
 import { ReportWorkflowService } from './report-workflow.service';
+import { AdministrativeBrandingController } from './administrative-branding.controller';
 
 @Module({
   controllers: [
@@ -16,6 +17,7 @@ import { ReportWorkflowService } from './report-workflow.service';
     DataExchangeController,
     TemplateRegistryController,
     ReportWorkflowController,
+    AdministrativeBrandingController,
   ],
   providers: [
     DistrictPlatformService,

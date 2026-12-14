@@ -47,6 +47,7 @@ export function isStudentOrLearner(user: any): boolean {
 
 export function getDefaultHomePath(user: any): string {
   if (!user) return '/login';
+  if (Array.isArray(user.platformRoles) && user.platformRoles.length > 0) return '/administration';
   if (isStaff(user)) return '/dashboard';
   if (isParent(user)) return '/parent';
   if (isStudentOrLearner(user)) return '/student';

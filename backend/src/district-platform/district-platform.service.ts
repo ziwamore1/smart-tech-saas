@@ -7,7 +7,7 @@ import {
   CreateProvinceDto,
   CreateZoneDto,
 } from './dto/geography.dto';
-import { CreateDeskDto, CreateOfficeDto, CreateOfficerAssignmentDto, CreateOrganisationDto } from './dto/office.dto';
+import { CreateDeskDto, CreateOfficeDto, CreateOfficerAssignmentDto, CreateOrganisationDto, UpdateOrganisationBrandingDto } from './dto/office.dto';
 
 type Actor = { id?: string; ip?: string; userAgent?: string };
 
@@ -32,6 +32,23 @@ export class DistrictPlatformService {
       include: { country: true, province: true, district: true, offices: { where: { isActive: true }, orderBy: { name: 'asc' } } },
       orderBy: { name: 'asc' },
     });
+  }
+
+  async updateOrganisationBranding(organisationId: string, dto: UpdateOrganisationBrandingDto, actor: Actor, requireAssignment = true) {
+    const organisation = await this.prisma.administrativeOrganisation.findUnique({ where: { id: organisationId } });
+    if (!organisation || !organisation.isActive) throw new NotFoundException('Administrative organisation not found');
+    if (requireAssignment) {
+      const assignment = await this.prisma.administrativeOfficerAssignment.findFirst({
+        where: { userId: actor.id, isActive: true, office: { organisationId, isActive: true } },
+        select: { id: true },
+      });
+      if (!assignment) throw new ForbiddenException('You are not assigned to this organisation');
+    }
+    const currentBranding = (organisation as typeof organisation & { branding?: unknown }).branding;
+    const branding = { ...(currentBranding && typeof currentBranding === 'object' ? currentBranding as Record<string, unknown> : {}), ...dto };
+    const updated = await this.prisma.administrativeOrganisation.update({ where: { id: organisationId }, data: { branding } as any });
+    await this.audit('ADMIN_ORGANISATION_BRANDING_UPDATED', 'AdministrativeOrganisation', organisationId, actor, { themeId: dto.themeId });
+    return updated;
   }
 
   async createOffice(dto: CreateOfficeDto, actor: Actor) {

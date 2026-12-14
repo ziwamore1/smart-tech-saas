@@ -25,6 +25,7 @@ function LoginForm() {
   const registered = searchParams.get('registered');
   const successMessage = searchParams.get('message');
   const schoolId = searchParams.get('school');
+  const redirectTo = searchParams.get('redirect');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,7 +38,8 @@ function LoginForm() {
       if (loginAsSuperAdmin) {
         router.push('/super-admin');
       } else {
-        router.push(getDefaultHomePath(loggedInUser));
+        const safeRedirect = redirectTo?.startsWith('/') && !redirectTo.startsWith('//') ? redirectTo : null;
+        router.push(safeRedirect || getDefaultHomePath(loggedInUser));
       }
     } catch (err: any) {
       console.error('Login error:', err);
