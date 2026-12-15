@@ -49,13 +49,6 @@ export default function ViewResultsPage() {
   });
   const terms = useMemo(() => Array.isArray(termsData) ? termsData : [], [termsData]);
 
-  useEffect(() => {
-    const term = terms.find((t: any) => t.id === selectedTerm);
-    if (term && /term\s*3/i.test(String(term.name || ''))) {
-      setSelectedExamType(prev => prev || 'MID_TERM');
-    }
-  }, [selectedTerm, terms]);
-
   const { data: sheetData, isLoading: sheetLoading } = useQuery({
     queryKey: ['view-results-sheet', selectedClass, selectedTerm, selectedExamType],
     queryFn: async () => {

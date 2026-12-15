@@ -488,6 +488,21 @@ export class ResultService {
         },
       });
 
+      await this.syncExamResultsToAssessmentResults(schoolId, termId, [{
+        studentId,
+        subjectId,
+        termId,
+        classId: enrollment.classId,
+        score,
+        grade: gradeData.grade,
+        remarks: gradeData.remark,
+      }], userId, normalizedExamType).catch(error =>
+        this.logger.warn(`Assessment result sync failed: ${error.message}`),
+      );
+      await this.refreshSheetAfterSave(
+        schoolId, enrollment.classId, termId, term.academicYearId, userId, normalizedExamType,
+      );
+
       void this.emitLiveResult({
         schoolId,
         termId,
@@ -570,17 +585,11 @@ export class ResultService {
         this.logger.warn(`Assessment result sync failed: ${error.message}`),
       );
 
-      // Ensure ResultSheet exists, then update counts and auto-submit
-      const sheetInfo = await this.ensureSheet(schoolId, enrollment.classId, termId, term.academicYearId, userId, normalizedExamType);
-      if (!sheetInfo.justCreated) {
-        await this.prisma.resultSheet.updateMany({
-          where: { classId: enrollment.classId, termId, schoolId },
-          data: { enteredCount: { increment: 1 } },
-        }).catch(() => {});
-      }
-
-      // Auto-submit DRAFT sheet so results become visible immediately
-      await this.autoSubmitSheet(schoolId, enrollment.classId, termId, userId, normalizedExamType);
+      // Recompute the exam-specific count so re-saving a score is idempotent
+      // and cannot alter the other exam sheet.
+      await this.refreshSheetAfterSave(
+        schoolId, enrollment.classId, termId, term.academicYearId, userId, normalizedExamType,
+      );
 
       // Recompute any composite subjects that include this subject
       await this.compositeSubjectService.recomputeAllComposites(subjectId, enrollment.classId, termId, schoolId).catch(e =>
@@ -799,6 +808,38 @@ export class ResultService {
       }
     } catch (error: any) {
       this.logger.warn(`Auto-submit failed for class ${classId}, term ${termId}: ${error.message}`);
+    }
+  }
+
+  private async refreshSheetAfterSave(
+    schoolId: string,
+    classId: string,
+    termId: string,
+    academicYearId: string,
+    userId: string,
+    examType: string,
+  ): Promise<void> {
+    try {
+      const sheetInfo = await this.ensureSheet(schoolId, classId, termId, academicYearId, userId, examType);
+      if (!sheetInfo.sheetId) return;
+      const entered = await this.prisma.computedResult.groupBy({
+        by: ['studentId'],
+        where: {
+          schoolId,
+          classId,
+          termId,
+          examType: normalizeExamType(examType),
+          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
+          student: { status: 'ACTIVE' },
+        },
+      });
+      await this.prisma.resultSheet.update({
+        where: { id: sheetInfo.sheetId },
+        data: { enteredCount: entered.length },
+      });
+      await this.autoSubmitSheet(schoolId, classId, termId, userId, examType);
+    } catch (error: any) {
+      this.logger.warn(`Result sheet refresh failed: ${error.message}`);
     }
   }
 
@@ -1361,6 +1402,10 @@ export class ResultService {
         computedAt: new Date(),
       },
     });
+
+    await this.refreshSheetAfterSave(
+      schoolId, enrollment.classId, result.termId, result.term.academicYearId, userId, normalizedExamType,
+    );
 
     await this.syncExamResultsToAssessmentResults(schoolId, result.termId, [{
       studentId: result.studentId,

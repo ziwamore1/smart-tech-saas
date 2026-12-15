@@ -125,11 +125,8 @@ export class ResultsManagementService {
     });
     if (!sheet) return { totalStudents: 0, enteredCount: 0 };
 
-    let ayId = sheet.academicYearId;
-    if (!ayId) {
-      const term = await this.prisma.term.findUnique({ where: { id: sheet.termId }, select: { academicYearId: true } });
-      ayId = term?.academicYearId;
-    }
+    const term = await this.prisma.term.findUnique({ where: { id: sheet.termId }, select: { academicYearId: true } });
+    const ayId = term?.academicYearId || sheet.academicYearId;
     if (!ayId) return { totalStudents: 0, enteredCount: 0 };
 
     const [totalStudents, enteredResults] = await Promise.all([
@@ -201,7 +198,10 @@ export class ResultsManagementService {
     const targetTermId = filters.termId;
     const examType = normalizeExamType(filters.examType);
 
-    if (!filters.classId) {
+    // An unfiltered request means "all exam types". Do not manufacture an
+    // empty END_TERM sheet in that case, or it can hide an existing Mid-Term
+    // sheet when the client takes the first returned sheet.
+    if (!filters.classId && filters.examType) {
       const currentYear = await this.prisma.academicYear.findFirst({
         where: { schoolId, isCurrent: true },
       });
@@ -264,7 +264,7 @@ export class ResultsManagementService {
       where,
       include: {
         class: { select: { id: true, name: true, classTeacher: { select: { firstName: true, lastName: true } } } },
-        term: { select: { id: true, name: true, academicYear: { select: { name: true } } } },
+        term: { select: { id: true, name: true, academicYear: { select: { id: true, name: true } } } },
         school: { select: { id: true, name: true, address: true, phone: true, email: true } },
       },
       orderBy: [{ term: { startDate: 'desc' } }, { class: { name: 'asc' } }],
@@ -273,7 +273,7 @@ export class ResultsManagementService {
     // Recalculate live counts for each sheet to fix stale 0s
     for (const sheet of sheets) {
       const termRecord = sheet.term as any;
-      const ayId = sheet.academicYearId || termRecord?.academicYear?.id;
+      const ayId = termRecord?.academicYear?.id || sheet.academicYearId;
       if (!ayId) continue;
 
       const liveTotal = await this.prisma.enrollment.count({
@@ -296,7 +296,7 @@ export class ResultsManagementService {
     }
 
     // Auto-create sheet if none exists for the requested class+term
-    if (sheets.length === 0 && filters.classId && targetTermId) {
+    if (sheets.length === 0 && filters.classId && targetTermId && filters.examType) {
       const term = await this.prisma.term.findUnique({
         where: { id: targetTermId },
         include: { academicYear: { select: { id: true } } },
@@ -371,13 +371,28 @@ export class ResultsManagementService {
       throw new NotFoundException('Result sheet not found');
     }
 
+    // Older sheets may not have retained academicYearId. Resolve it from the
+    // term before querying enrollments so the sheet does not appear empty.
+    const term = await this.prisma.term.findUnique({
+      where: { id: sheet.termId },
+      select: { academicYearId: true },
+    });
+    // The term is authoritative. Some imported sheets carry an outdated
+    // academicYearId even though their term belongs to the current year.
+    const academicYearId = term?.academicYearId || sheet.academicYearId;
+    const enrollmentWhere: any = {
+      classId: sheet.classId,
+      status: 'ACTIVE',
+      student: { status: 'ACTIVE' },
+    };
+    if (academicYearId) {
+      enrollmentWhere.academicYearId = academicYearId;
+    } else {
+      enrollmentWhere.academicYear = { terms: { some: { id: sheet.termId } } };
+    }
+
     const enrollments = await this.prisma.enrollment.findMany({
-      where: {
-        classId: sheet.classId,
-        academicYearId: sheet.academicYearId,
-        status: 'ACTIVE',
-        student: { status: 'ACTIVE' },
-      },
+      where: enrollmentWhere,
       select: {
         student: {
           select: {
@@ -398,36 +413,44 @@ export class ResultsManagementService {
 
     let students = enrollments.map((e) => e.student);
 
-    // Fallback: if no enrollments found, get students from Result table
+    // Fallback for legacy/migrated data: use the students referenced by the
+    // sheet's computed rows before consulting the legacy Result table. This is
+    // essential for Mid-Term, which is stored only in ComputedResult.
     if (students.length === 0) {
-      const resultsWithStudents = await this.prisma.result.findMany({
+      const computedStudentIds = await this.prisma.computedResult.findMany({
         where: {
+          classId: sheet.classId,
           termId: sheet.termId,
           schoolId: sheet.schoolId,
+          examType: sheet.examType,
           student: { status: 'ACTIVE' },
         },
-        select: {
-          student: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              admissionNumber: true,
-              gender: true,
-            },
-          },
-        },
+        select: { studentId: true },
         distinct: ['studentId'],
-        orderBy: [
-          { student: { lastName: 'asc' } },
-          { student: { firstName: 'asc' } },
-          { student: { id: 'asc' } },
-        ],
+      });
+      const ids = computedStudentIds.map((row) => row.studentId);
+      if (ids.length > 0) {
+        students = await this.prisma.student.findMany({
+          where: { id: { in: ids }, status: 'ACTIVE' },
+          select: { id: true, firstName: true, lastName: true, admissionNumber: true, gender: true },
+          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+        });
+      }
+    }
+
+    // Final legacy fallback: End-Term scores historically lived in Result and
+    // may predate their ComputedResult mirror.
+    if (students.length === 0 && sheet.examType === 'END_TERM') {
+      const resultsWithStudents = await this.prisma.result.findMany({
+        where: { termId: sheet.termId, schoolId: sheet.schoolId, student: { status: 'ACTIVE' } },
+        select: { student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true, gender: true } } },
+        distinct: ['studentId'],
+        orderBy: [{ student: { lastName: 'asc' } }, { student: { firstName: 'asc' } }, { student: { id: 'asc' } }],
       });
       students = resultsWithStudents.map((r) => r.student).filter(Boolean);
     }
 
-    let computedResults = await this.prisma.computedResult.findMany({
+    let computedResults: any[] = await this.prisma.computedResult.findMany({
       where: {
         studentId: { in: students.map((s) => s.id) },
         termId: sheet.termId,
@@ -454,6 +477,35 @@ export class ResultsManagementService {
         },
         orderBy: [{ studentId: 'asc' }, { subject: { name: 'asc' } }],
       });
+    }
+
+    // Keep old End-Term data visible if its computed mirror was never created.
+    // Do not use this fallback for Mid-Term because legacy Result has no exam
+    // type and could incorrectly leak End-Term scores into that sheet.
+    if (sheet.examType === 'END_TERM' && students.length > 0) {
+      const legacyResults = await this.prisma.result.findMany({
+        where: { studentId: { in: students.map((s) => s.id) }, termId: sheet.termId, schoolId: sheet.schoolId },
+        include: { subject: { select: { id: true, name: true, code: true } } },
+      });
+      const existingKeys = new Set(computedResults.map((r) => `${r.studentId}:${r.subjectId}`));
+      computedResults.push(...legacyResults
+        .filter((r) => !existingKeys.has(`${r.studentId}:${r.subjectId}`))
+        .map((r) => ({
+          id: r.id,
+          studentId: r.studentId,
+          subjectId: r.subjectId,
+          termId: r.termId,
+          examType: 'END_TERM',
+          totalRawScore: r.score,
+          finalPercentage: r.score,
+          finalGrade: r.grade,
+          finalRemark: r.remark,
+          totalWeightedScore: r.score,
+          points: null,
+          isAbsent: false,
+          metadata: {},
+          subject: r.subject,
+        })));
     }
 
     // Clean up phantom ComputedResult records that have null finalPercentage
