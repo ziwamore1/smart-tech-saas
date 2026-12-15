@@ -61,13 +61,15 @@ export class DistrictPlatformController {
   createZone(@Body() dto: CreateZoneDto, @Req() req: any) { return this.service.createZone(dto, this.actor(req)); }
 
   @Get('registry/schools')
+  @Roles('SuperAdmin', 'PROVINCIAL_OFFICER', 'DISTRICT_OFFICER')
   listSchools(
     @Query('districtId') districtId?: string,
     @Query('provinceId') provinceId?: string,
     @Query('page', new ParseIntPipe({ optional: true })) page = 1,
     @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 25,
+    @Req() req: any,
   ) {
-    return this.service.listSchoolRegistry({ districtId, provinceId, page: Math.max(1, page), pageSize: Math.min(100, Math.max(1, pageSize)) });
+    return this.service.listSchoolRegistry({ districtId, provinceId, page: Math.max(1, page), pageSize: Math.min(100, Math.max(1, pageSize)) }, req.user?.id, Boolean(req.user?.isSuperAdmin));
   }
 
   @Get('registry/schools/:schoolId')

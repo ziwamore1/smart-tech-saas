@@ -19,7 +19,7 @@ export default function AdministrationOverviewPage() {
   useEffect(() => { setShowGuide(localStorage.getItem(userKey) !== 'complete'); }, [userKey]);
 
   const scopeQuery = useQuery({ queryKey: ['district-scope'], queryFn: () => districtPlatformApi.scope().then((response) => unwrapDistrictData<any>(response)) });
-  const schoolsQuery = useQuery({ queryKey: ['district-schools-summary'], queryFn: () => districtPlatformApi.schools({ page: 1, pageSize: 1 }).then((response) => unwrapDistrictData<any>(response)) });
+  const schoolsQuery = useQuery({ queryKey: ['district-schools-summary'], queryFn: () => districtPlatformApi.schools({ page: 1, pageSize: 100 }).then((response) => unwrapDistrictData<any>(response)) });
   const requestsQuery = useQuery({ queryKey: ['district-report-requests'], queryFn: () => districtPlatformApi.reportRequests().then((response) => unwrapDistrictData<any>(response)) });
   const definitionsQuery = useQuery({ queryKey: ['district-report-definitions'], queryFn: () => districtPlatformApi.reportDefinitions().then((response) => unwrapDistrictData<any>(response)) });
 
@@ -31,6 +31,8 @@ export default function AdministrationOverviewPage() {
   const definitions = Array.isArray(definitionsQuery.data) ? definitionsQuery.data : [];
   const openRequests = requests.filter((request: any) => request.status === 'OPEN').length;
   const configuredFormats = definitions.length;
+  const schoolRegistry = schoolsQuery.data as any;
+  const schoolCount = Math.max(Number(schoolRegistry?.pagination?.total) || 0, Array.isArray(schoolRegistry?.data) ? schoolRegistry.data.length : 0);
 
   const completeGuide = () => { localStorage.setItem(userKey, 'complete'); setShowGuide(false); };
 
@@ -44,7 +46,7 @@ export default function AdministrationOverviewPage() {
 
     <div className="admin-stat-grid">
       <StatCard label="Assigned districts" value={districts || '—'} detail={`${provinces || 0} province scope`} icon={MapPinned} tone="teal" />
-      <StatCard label="Schools in registry" value={schoolsQuery.data?.pagination?.total ?? '—'} detail="Active source-of-truth records" icon={ShieldCheck} tone="blue" />
+       <StatCard label="Schools in registry" value={schoolsQuery.isLoading ? '...' : schoolCount} detail="Active source-of-truth records" icon={ShieldCheck} tone="blue" />
       <StatCard label="Open requests" value={openRequests || '—'} detail="Awaiting school action" icon={ClipboardList} tone="amber" />
       <StatCard label="Configured formats" value={configuredFormats || '—'} detail={`${MINISTRY_ALIGNED_REPORT_FORMATS.length} starter families available`} icon={FileCheck2} tone="green" />
     </div>

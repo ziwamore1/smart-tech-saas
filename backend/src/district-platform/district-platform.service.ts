@@ -359,9 +359,18 @@ export class DistrictPlatformService {
     return school;
   }
 
-  async listSchoolRegistry(filters: { districtId?: string; provinceId?: string; page: number; pageSize: number }) {
+  async listSchoolRegistry(filters: { districtId?: string; provinceId?: string; page: number; pageSize: number }, userId?: string, isSuperAdmin = false) {
     const where: any = { isActive: true };
-    if (filters.districtId || filters.provinceId) {
+    if (!isSuperAdmin && userId) {
+      const scope = await this.resolveAdministrativeScope(userId);
+      const provinceIds = [...new Set(scope.assignments.map((item: any) => item.office?.organisation?.provinceId).filter(Boolean).concat(scope.delegations.map((item: any) => item.office?.organisation?.provinceId).filter(Boolean)))];
+      const districtIds = [...new Set(scope.assignments.map((item: any) => item.office?.organisation?.districtId).filter(Boolean).concat(scope.delegations.map((item: any) => item.office?.organisation?.districtId).filter(Boolean)))];
+      const jurisdiction = [
+        ...(districtIds.length ? [{ districtId: { in: districtIds } }] : []),
+        ...(provinceIds.length ? [{ district: { provinceId: { in: provinceIds } } }] : []),
+      ];
+      where.administrativeAssignments = { some: { status: 'ACTIVE', effectiveTo: null, OR: jurisdiction.length ? jurisdiction : [{ districtId: '__NO_ASSIGNED_JURISDICTION__' }] } };
+    } else if (filters.districtId || filters.provinceId) {
       where.administrativeAssignments = {
         some: {
           status: 'ACTIVE',
