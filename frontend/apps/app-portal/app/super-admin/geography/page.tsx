@@ -24,6 +24,7 @@ export default function GeographyRegistryPage() {
   const [districtForm, setDistrictForm] = useState(blank);
   const [zoneForm, setZoneForm] = useState(blank);
   const [status, setStatus] = useState('');
+  const [busyAction, setBusyAction] = useState('');
 
   async function load() {
     const [countryResponse, schoolResponse] = await Promise.all([
@@ -58,6 +59,7 @@ export default function GeographyRegistryPage() {
 
   async function submit(event: FormEvent, kind: 'country' | 'province' | 'district' | 'zone') {
     event.preventDefault();
+    setBusyAction(kind);
     setStatus('Saving...');
     try {
       if (kind === 'country') await administrationGeographyApi.createCountry(countryForm);
@@ -68,12 +70,15 @@ export default function GeographyRegistryPage() {
       setStatus('Saved.');
     } catch (error: any) {
       setStatus(error?.response?.data?.message || error?.message || 'Save failed');
+    } finally {
+      setBusyAction('');
     }
   }
 
   async function assignSchool(event: FormEvent) {
     event.preventDefault();
     if (!schoolId || !selectedDistrict) return setStatus('Select a school and district first.');
+    setBusyAction('assignment');
     setStatus('Assigning...');
     try {
       await administrationGeographyApi.assignSchool(schoolId, { districtId: selectedDistrict, zoneId: zoneId || undefined });
@@ -81,8 +86,12 @@ export default function GeographyRegistryPage() {
       setStatus('School assignment recorded.');
     } catch (error: any) {
       setStatus(error?.response?.data?.message || error?.message || 'Assignment failed');
+    } finally {
+      setBusyAction('');
     }
   }
+
+  const actionLabel = (kind: string, label: string) => busyAction === kind ? <><span className="ui-action-spinner" aria-hidden="true" /> Saving...</> : label;
 
   const field = (value: typeof blank, setValue: (next: typeof blank) => void, kind: 'country' | 'province' | 'district' | 'zone') => (
     <div className="grid gap-2 sm:grid-cols-2">
@@ -101,20 +110,20 @@ export default function GeographyRegistryPage() {
         <h1 className="text-3xl font-bold text-slate-900">Geography and School Registry</h1>
         <p className="mt-2 max-w-3xl text-slate-600">Configure verified geography and historical school assignments. Existing school profile geography is shown for reconciliation and is not silently overwritten.</p>
       </header>
-      {status && <div className="rounded-lg bg-slate-100 px-4 py-3 text-sm text-slate-700">{status}</div>}
+      {status && <div className={`ui-feedback ${status.includes('failed') || status.includes('Unable') ? 'error' : status === 'Saved.' || status.includes('recorded') ? 'success' : 'pending'}`} role="status">{busyAction && <span className="ui-action-spinner" aria-hidden="true" />}{!busyAction && (status === 'Saved.' || status.includes('recorded')) && <span aria-hidden="true">✓</span>}{status}</div>}
 
       <section className="grid gap-4 lg:grid-cols-2">
         <form onSubmit={(event) => submit(event, 'country')} className="rounded-xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Add country</h2>{field(countryForm, setCountryForm, 'country')}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save country</button>
-        </form>
+          <h2 className="mb-3 text-lg font-semibold">Add country</h2>{field(countryForm, setCountryForm, 'country')}<button disabled={Boolean(busyAction)} className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">{actionLabel('country', 'Save country')}</button>
+          </form>
         <form onSubmit={(event) => submit(event, 'province')} className="rounded-xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Add province</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedCountry} onChange={(event) => setSelectedCountry(event.target.value)} required><option value="">Select country</option>{countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(provinceForm, setProvinceForm, 'province')}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save province</button>
+          <h2 className="mb-3 text-lg font-semibold">Add province</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedCountry} onChange={(event) => setSelectedCountry(event.target.value)} required><option value="">Select country</option>{countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(provinceForm, setProvinceForm, 'province')}<button disabled={Boolean(busyAction)} className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">{actionLabel('province', 'Save province')}</button>
         </form>
         <form onSubmit={(event) => submit(event, 'district')} className="rounded-xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Add district</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedProvince} onChange={(event) => setSelectedProvince(event.target.value)} required><option value="">Select province</option>{provinces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(districtForm, setDistrictForm, 'district')}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save district</button>
+          <h2 className="mb-3 text-lg font-semibold">Add district</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedProvince} onChange={(event) => setSelectedProvince(event.target.value)} required><option value="">Select province</option>{provinces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(districtForm, setDistrictForm, 'district')}<button disabled={Boolean(busyAction)} className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">{actionLabel('district', 'Save district')}</button>
         </form>
         <form onSubmit={(event) => submit(event, 'zone')} className="rounded-xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Add zone (optional)</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedDistrict} onChange={(event) => setSelectedDistrict(event.target.value)} required><option value="">Select district</option>{districts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(zoneForm, setZoneForm, 'zone')}<button className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">Save zone</button>
+          <h2 className="mb-3 text-lg font-semibold">Add zone (optional)</h2><select className="mb-3 w-full rounded-lg border px-3 py-2" value={selectedDistrict} onChange={(event) => setSelectedDistrict(event.target.value)} required><option value="">Select district</option>{districts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{field(zoneForm, setZoneForm, 'zone')}<button disabled={Boolean(busyAction)} className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-white">{actionLabel('zone', 'Save zone')}</button>
         </form>
       </section>
 
@@ -124,7 +133,7 @@ export default function GeographyRegistryPage() {
           <select className="rounded-lg border px-3 py-2 md:col-span-2" value={schoolId} onChange={(event) => setSchoolId(event.target.value)} required><option value="">Select school</option>{schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}</select>
           <select className="rounded-lg border px-3 py-2" value={selectedDistrict} onChange={(event) => setSelectedDistrict(event.target.value)} required><option value="">Select district</option>{districts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
           <select className="rounded-lg border px-3 py-2" value={zoneId} onChange={(event) => setZoneId(event.target.value)}><option value="">No zone</option>{zones.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-          <button className="rounded-lg bg-teal-700 px-4 py-2 text-white md:col-span-4">Record assignment</button>
+          <button disabled={Boolean(busyAction)} className="rounded-lg bg-teal-700 px-4 py-2 text-white md:col-span-4">{actionLabel('assignment', 'Record assignment')}</button>
         </form>
       </section>
 

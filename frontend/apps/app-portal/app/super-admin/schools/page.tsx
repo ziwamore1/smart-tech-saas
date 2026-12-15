@@ -12,6 +12,8 @@ export default function SchoolsPage() {
   const [schools, setSchools] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>('');
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState('');
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -40,38 +42,55 @@ export default function SchoolsPage() {
 
   const handleFilterChange = (status: string) => {
     setFilter(status);
+    setActionMessage(`Loading ${status || 'all'} schools...`);
     loadSchools(status || undefined);
   };
 
   const handleActivate = async (id: string) => {
+    setActionLoading(id);
     try {
       await superAdminApi.activateSchool(id);
+      setActionMessage('School activated successfully.');
       loadSchools(filter || undefined);
     } catch (error) {
       console.error('Failed to activate school:', error);
+      setActionMessage('Failed to activate school.');
+    } finally {
+      setActionLoading(null);
     }
   };
 
   const handleDeactivate = async (id: string) => {
+    setActionLoading(id);
     try {
       await superAdminApi.deactivateSchool(id);
+      setActionMessage('School deactivated successfully.');
       loadSchools(filter || undefined);
     } catch (error) {
       console.error('Failed to deactivate school:', error);
+      setActionMessage('Failed to deactivate school.');
+    } finally {
+      setActionLoading(null);
     }
   };
 
   const handleRequireRegistrationReview = async (id: string) => {
     if (!window.confirm('Move this school to pending review and require the applicant to complete the registration process?')) return;
+    setActionLoading(id);
     try {
       const response = await superAdminApi.requireRegistrationReview(id);
       const requestId = response.data?.id || response.data?.data?.id;
       if (requestId) router.push(`/super-admin/registrations/${requestId}`);
-      else loadSchools(filter || undefined);
+      else { setActionMessage('Registration review requested successfully.'); loadSchools(filter || undefined); }
     } catch (error: any) {
       window.alert(error?.response?.data?.message || 'Failed to start registration review.');
+      setActionMessage('Failed to start registration review.');
+    } finally {
+      setActionLoading(null);
     }
   };
+
+  const actionContent = (id: string, label: string) => actionLoading === id ? <><span className="ui-action-spinner" aria-hidden="true" /> Working...</> : label;
 
   if (isLoading || loading) {
     return (
@@ -182,9 +201,11 @@ export default function SchoolsPage() {
       </div>
 
       {/* Filter Buttons */}
+      {actionMessage && <div className={`ui-feedback ${actionMessage.startsWith('Failed') ? 'error' : actionMessage.includes('successfully') ? 'success' : 'pending'}`} role="status">{actionMessage.includes('successfully') ? <span aria-hidden="true">✓</span> : actionLoading && <span className="ui-action-spinner" aria-hidden="true" />}{actionMessage}</div>}
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
         <button
           onClick={() => handleFilterChange('')}
+          disabled={loading}
           className="filter-btn"
           style={{
             padding: '10px 18px',
@@ -203,10 +224,11 @@ export default function SchoolsPage() {
           }}
         >
           <i className="fa fa-building" style={{ fontSize: '12px' }}></i>
-          All Schools
+          {actionLoading === 'filter:' ? <><span className="ui-action-spinner" /> Loading...</> : 'All Schools'}
         </button>
         <button
           onClick={() => handleFilterChange('active')}
+          disabled={loading}
           className="filter-btn"
           style={{
             padding: '10px 18px',
@@ -229,6 +251,7 @@ export default function SchoolsPage() {
         </button>
         <button
           onClick={() => handleFilterChange('trial')}
+          disabled={loading}
           className="filter-btn"
           style={{
             padding: '10px 18px',
@@ -251,6 +274,7 @@ export default function SchoolsPage() {
         </button>
         <button
           onClick={() => handleFilterChange('expired')}
+          disabled={loading}
           className="filter-btn"
           style={{
             padding: '10px 18px',
@@ -383,6 +407,7 @@ export default function SchoolsPage() {
                       {school.subscriptionStatus === 'trial' && !school.trialEndsAt ? (
                         <button
                           onClick={() => handleRequireRegistrationReview(school.id)}
+                          disabled={Boolean(actionLoading)}
                           className="action-btn"
                           style={{
                             padding: '8px 12px',
@@ -398,11 +423,12 @@ export default function SchoolsPage() {
                           }}
                         >
                           <i className="fa fa-inbox"></i>
-                          Require Review
+                          {actionContent(school.id, 'Require Review')}
                         </button>
                       ) : school.subscriptionStatus === 'active' ? (
                         <button
                           onClick={() => handleDeactivate(school.id)}
+                          disabled={Boolean(actionLoading)}
                           className="action-btn"
                           style={{
                             padding: '8px 12px',
@@ -418,11 +444,12 @@ export default function SchoolsPage() {
                           }}
                         >
                           <i className="fa fa-ban"></i>
-                          Deactivate
+                          {actionContent(school.id, 'Deactivate')}
                         </button>
                       ) : (
                         <button
                           onClick={() => handleActivate(school.id)}
+                          disabled={Boolean(actionLoading)}
                           className="action-btn"
                           style={{
                             padding: '8px 12px',
@@ -438,7 +465,7 @@ export default function SchoolsPage() {
                           }}
                         >
                           <i className="fa fa-check"></i>
-                          Activate
+                          {actionContent(school.id, 'Activate')}
                         </button>
                       )}
                     </div>

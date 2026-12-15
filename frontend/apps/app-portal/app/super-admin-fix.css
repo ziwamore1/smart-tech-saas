@@ -93,3 +93,20 @@ tr:hover { background: var(--bg-gray-50); }
 .w-full { width: 100%; }
 .cursor-pointer { cursor: pointer; }
 .disabled-opacity-50 { opacity: 0.5; cursor: not-allowed; }
+
+button, a.action-btn, a.filter-btn {
+  transition: transform 140ms ease, box-shadow 140ms ease, filter 140ms ease, opacity 140ms ease;
+}
+
+button:not(:disabled):hover, a.action-btn:hover, a.filter-btn:hover { filter: brightness(1.04); }
+button:not(:disabled):active, a.action-btn:active, a.filter-btn:active { transform: translateY(1px) scale(0.98); filter: brightness(0.94); box-shadow: inset 0 2px 5px rgba(15, 23, 42, 0.2) !important; }
+button:focus-visible, a.action-btn:focus-visible, a.filter-btn:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.3); outline-offset: 2px; }
+button:disabled { opacity: 0.62; cursor: wait; }
+.ui-action-spinner { width: 13px; height: 13px; display: inline-block; border: 2px solid currentColor; border-right-color: transparent; border-radius: 999px; animation: ui-action-spin 700ms linear infinite; }
+.ui-action-success { animation: ui-action-success 420ms ease both; }
+.ui-feedback { display: flex; align-items: center; gap: 8px; border-radius: 10px; padding: 10px 14px; font-size: 13px; animation: ui-action-success 260ms ease both; }
+.ui-feedback.pending { color: #475569; background: #f1f5f9; }
+.ui-feedback.success { color: #047857; background: #d1fae5; }
+.ui-feedback.error { color: #b91c1c; background: #fee2e2; }
+@keyframes ui-action-spin { to { transform: rotate(360deg); } }
+@keyframes ui-action-success { 0% { transform: scale(0.96); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
