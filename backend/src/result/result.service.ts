@@ -1018,15 +1018,20 @@ export class ResultService {
       }
     }
 
-    // Fallback: school-level grading systems (batch once)
-    const schoolDefault = await this.prisma.gradingSystem.findFirst({
-      where: { schoolId, isDefault: true },
-      include: { gradeScales: true },
-    });
-    const anySchoolSystem = !schoolDefault
-      ? await this.prisma.gradingSystem.findFirst({ where: { schoolId }, include: { gradeScales: true } })
-      : null;
-    const fallbackSystem = schoolDefault || anySchoolSystem;
+    // Only query school-level grading systems when at least one class needs
+    // the fallback. This avoids two fixed database reads for every small save
+    // when the selected class already has its own grading system.
+    let fallbackSystem: any = null;
+    if (uniqueClassIds.some(classId => !gradingCache.get(classId))) {
+      const schoolDefault = await this.prisma.gradingSystem.findFirst({
+        where: { schoolId, isDefault: true },
+        include: { gradeScales: true },
+      });
+      const anySchoolSystem = !schoolDefault
+        ? await this.prisma.gradingSystem.findFirst({ where: { schoolId }, include: { gradeScales: true } })
+        : null;
+      fallbackSystem = schoolDefault || anySchoolSystem;
+    }
 
     // Grade computation helper (pure in-memory, no DB calls)
     const computeGradeInMemory = (score: number, classId?: string): { grade: string; remark: string; points: number | null; gpa: number | null } => {

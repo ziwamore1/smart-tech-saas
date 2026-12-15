@@ -150,7 +150,6 @@ export default function ResultEntryPage() {
   const [savingComponents, setSavingComponents] = useState(false);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [showWorkflow, setShowWorkflow] = useState(true);
-  const [sheetId, setSheetId] = useState<string | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const createExamTypeMutation = useMutation({
@@ -361,7 +360,6 @@ export default function ResultEntryPage() {
     // Deep-linked from Results Management (?sheetId=...): adopt the sheet's
     // exam type so the header, chip and saves all reference the right exam.
     if (sheetData.examType && !selectedExamType) setSelectedExamType(sheetData.examType);
-    setSheetId(sheetData.id || requestedSheetId || null);
   }, [sheetData, requestedSheetId, selectedClass, selectedTerm, selectedExamType]);
 
   const { data: studentsData, isLoading: studentsLoading } = useQuery({
@@ -438,20 +436,12 @@ export default function ResultEntryPage() {
           if (total > 50) toast.info(`Saving... ${sent}/${total} scores`, { id: 'bulk-progress', duration: 2000 });
         },
       }),
-    onSuccess: async (data: any, variables: any) => {
+    onSuccess: (data: any, variables: any) => {
       queryClient.invalidateQueries({ queryKey: ['sheet-students'] });
       queryClient.invalidateQueries({ queryKey: ['result-sheets'] });
       queryClient.invalidateQueries({ queryKey: ['view-results-sheet'] });
       queryClient.invalidateQueries({ queryKey: ['view-results-students'] });
       queryClient.invalidateQueries({ queryKey: ['result-sheet-entry'] });
-
-      // Auto-submit the sheet from the frontend as well (backup for backend auto-submit)
-      if (sheetId) {
-        try {
-          await api.post(`/results-management/sheets/${sheetId}/submit`);
-          queryClient.invalidateQueries({ queryKey: ['result-sheets'] });
-        } catch { /* Backend auto-submitted, ignore duplicate submit errors */ }
-      }
 
       setDirtyCells(new Set());
       setAbsentCells(new Set());
@@ -653,14 +643,6 @@ export default function ResultEntryPage() {
       queryClient.invalidateQueries({ queryKey: ['view-results-students'] });
       queryClient.invalidateQueries({ queryKey: ['results'] });
 
-      // Auto-submit the sheet from the frontend as well
-      if (sheetId) {
-        try {
-          await api.post(`/results-management/sheets/${sheetId}/submit`);
-          queryClient.invalidateQueries({ queryKey: ['result-sheets'] });
-        } catch { /* Backend auto-submitted, ignore */ }
-      }
-
       setLastSavedCount(defIds.length);
       setDirtyComponentCells(new Set());
       setLastSavedAt(new Date().toLocaleTimeString());
@@ -675,7 +657,7 @@ export default function ResultEntryPage() {
     } finally {
       setSavingComponents(false);
     }
-  }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, componentScores, componentAbsentCodes, dirtyComponentCells, enteredComponentKeys, students, subjectConfigs, savingComponents, sheetId, queryClient]);
+  }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, componentScores, componentAbsentCodes, dirtyComponentCells, enteredComponentKeys, students, subjectConfigs, savingComponents, queryClient]);
 
   const handleBulkSaveAll = useCallback(() => {
     if (dirtyCells.size === 0) {
