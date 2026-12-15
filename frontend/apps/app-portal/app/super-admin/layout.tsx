@@ -39,6 +39,12 @@ const superAdminNav = [
     color: '#0f766e'
   },
   {
+    name: 'Administrative Officers',
+    href: '/administration/people',
+    icon: 'fa-users-cog',
+    color: '#7c3aed'
+  },
+  {
     name: 'Registrations',
     href: '/super-admin/registrations',
     icon: 'fa-inbox',

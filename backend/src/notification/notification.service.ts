@@ -75,9 +75,11 @@ export class NotificationService {
     private beemService: BeemService,
   ) {}
 
-  async sendCredentials(data: CredentialNotificationData): Promise<void> {
+  async sendCredentials(data: CredentialNotificationData): Promise<{ emailAttempted: boolean; phoneAttempted: boolean }> {
     this.logger.log(`Sending credentials to ${data.recipientName} (${data.email || data.phone})`);
 
+    const emailAttempted = Boolean(data.email);
+    const phoneAttempted = Boolean(data.phone);
     if (data.email) {
       try {
         await this.emailService.sendEnhancedCredentialsEmail(data.email, {
@@ -102,6 +104,7 @@ export class NotificationService {
       await this.sendSMS(data.phone, message, data.schoolId);
       await this.sendWhatsApp(data.phone, message).catch(() => {});
     }
+    return { emailAttempted, phoneAttempted };
   }
 
   async sendAttendanceAlert(data: AttendanceNotificationData): Promise<void> {

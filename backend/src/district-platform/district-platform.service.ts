@@ -1,5 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
+import { NotificationService } from '../notification/notification.service';
 import {
   AssignSchoolDto,
   CreateCountryDto,
@@ -7,13 +10,17 @@ import {
   CreateProvinceDto,
   CreateZoneDto,
 } from './dto/geography.dto';
-import { CreateDeskDto, CreateOfficeDto, CreateOfficerAssignmentDto, CreateOrganisationDto, UpdateOrganisationBrandingDto } from './dto/office.dto';
+import { CreateDeskDto, CreateOfficeDto, CreateOfficerAccountDto, CreateOfficerAssignmentDto, CreateOrganisationDto, UpdateOrganisationBrandingDto } from './dto/office.dto';
 
 type Actor = { id?: string; ip?: string; userAgent?: string };
 
 @Injectable()
 export class DistrictPlatformService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly notificationService: NotificationService) {}
+
+  private temporaryPassword() {
+    return `ST-${randomBytes(4).toString('hex').toUpperCase()}-${randomBytes(2).toString('hex').toUpperCase()}`;
+  }
 
   async createOrganisation(dto: CreateOrganisationDto, actor: Actor) {
     const organisation = await this.prisma.administrativeOrganisation.create({
@@ -98,6 +105,76 @@ export class DistrictPlatformService {
     });
     await this.audit('OFFICER_ASSIGNMENT_CREATED', 'AdministrativeOfficerAssignment', assignment.id, actor, { officeId: dto.officeId, userId: dto.userId });
     return assignment;
+  }
+
+  async listOfficerAssignments() {
+    return this.prisma.administrativeOfficerAssignment.findMany({
+      where: { isActive: true },
+      include: {
+        user: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, username: true, isActive: true } },
+        office: { include: { organisation: { include: { province: true, district: true } } } },
+        desk: true,
+        permissions: true,
+      },
+      orderBy: [{ office: { name: 'asc' } }, { user: { lastName: 'asc' } }],
+    });
+  }
+
+  async createOfficerAccount(dto: CreateOfficerAccountDto, actor: Actor) {
+    const email = dto.email.trim().toLowerCase();
+    const username = (dto.username || email).trim().toLowerCase();
+    const existing = await this.prisma.user.findFirst({ where: { OR: [{ email }, { username }] } });
+    if (existing) throw new BadRequestException('Email or username is already in use');
+    const office = await this.prisma.administrativeOffice.findUnique({
+      where: { id: dto.officeId },
+      include: { organisation: true },
+    });
+    if (!office?.isActive || !office.organisation.isActive) throw new NotFoundException('Administrative office not found');
+    if (dto.deskId) {
+      const desk = await this.prisma.functionalDesk.findUnique({ where: { id: dto.deskId } });
+      if (!desk?.isActive || desk.officeId !== office.id) throw new BadRequestException('Desk does not belong to the selected office');
+    }
+
+    const temporaryPassword = this.temporaryPassword();
+    const user = await this.prisma.user.create({
+      data: {
+        firstName: dto.firstName.trim(),
+        lastName: dto.lastName.trim(),
+        email,
+        phone: dto.phone?.trim(),
+        username,
+        password: await bcrypt.hash(temporaryPassword, 10),
+        mustChangePassword: true,
+        platformRoleAssignments: { create: { role: office.organisation.kind === 'PROVINCIAL' ? 'PROVINCIAL_OFFICER' : 'DISTRICT_OFFICER' } },
+      },
+    });
+    const assignment = await this.assignOfficer({
+      userId: user.id,
+      officeId: dto.officeId,
+      deskId: dto.deskId,
+      assignmentType: dto.assignmentType,
+      title: dto.title,
+      permissions: dto.permissions,
+    }, actor);
+
+    const delivery = await this.notificationService.sendCredentials({
+      schoolId: '',
+      recipientName: `${user.firstName} ${user.lastName}`,
+      email,
+      phone: dto.phone,
+      username,
+      password: temporaryPassword,
+      role: office.organisation.kind === 'PROVINCIAL' ? 'Provincial Officer' : 'District Officer',
+      schoolName: office.organisation.name,
+      schoolUrl: `${process.env.FRONTEND_URL || 'https://app.smarttechsaas.com'}/login?redirect=/administration`,
+    });
+    return {
+      message: 'Officer account created and credentials sent',
+      user: { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, username: user.username },
+      assignment,
+      credentialsSent: delivery.emailAttempted || delivery.phoneAttempted,
+      delivery,
+    };
   }
 
   async resolveAdministrativeScope(userId: string, at = new Date()) {

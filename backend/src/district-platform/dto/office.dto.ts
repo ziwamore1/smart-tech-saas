@@ -1,4 +1,4 @@
-import { IsArray, IsDateString, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsArray, IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 
 export class CreateOrganisationDto {
   @IsString() @MaxLength(40) code: string;
@@ -40,5 +40,18 @@ export class CreateOfficerAssignmentDto {
   @IsOptional() @IsString() @MaxLength(160) title?: string;
   @IsOptional() @IsDateString() effectiveFrom?: string;
   @IsOptional() @IsDateString() effectiveTo?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) permissions?: string[];
+}
+
+export class CreateOfficerAccountDto {
+  @IsString() @MaxLength(80) firstName: string;
+  @IsString() @MaxLength(80) lastName: string;
+  @IsEmail() email: string;
+  @IsOptional() @IsString() @MaxLength(30) phone?: string;
+  @IsOptional() @IsString() @MaxLength(80) username?: string;
+  @IsUUID() officeId: string;
+  @IsOptional() @IsUUID() deskId?: string;
+  @IsOptional() @IsIn(['PRIMARY', 'ACTING']) assignmentType?: string;
+  @IsOptional() @IsString() @MaxLength(160) title?: string;
   @IsOptional() @IsArray() @IsString({ each: true }) permissions?: string[];
 }

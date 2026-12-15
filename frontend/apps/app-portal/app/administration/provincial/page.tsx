@@ -1,0 +1,5 @@
+import Link from 'next/link';
+
+export default function ProvincialPlatformPage() {
+  return <div><div className="admin-page-heading"><div><span className="admin-kicker">Provincial Education Office</span><h2>Provincial Platform</h2><p>Your provincial workspace is scoped to the Provincial Education Office assignment on your account. Use the shared administration tools below; access remains limited by your assigned desk and permissions.</p></div></div><div className="admin-overview-grid"><Link className="admin-card admin-panel-card" href="/administration/reports"><h3>Provincial reports</h3><p>Review requests and submissions available to your assigned provincial scope.</p></Link><Link className="admin-card admin-panel-card" href="/administration/schools"><h3>School registry</h3><p>View registry records within the scope granted to your account.</p></Link><Link className="admin-card admin-panel-card" href="/administration/settings"><h3>Office appearance</h3><p>Use the approved global colour and background theme controls.</p></Link></div></div>;
+}

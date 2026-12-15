@@ -9,8 +9,10 @@ import { TemplateRegistryService } from './template-registry.service';
 import { ReportWorkflowController } from './report-workflow.controller';
 import { ReportWorkflowService } from './report-workflow.service';
 import { AdministrativeBrandingController } from './administrative-branding.controller';
+import { NotificationModule } from '../notification/notification.module';
 
 @Module({
+  imports: [NotificationModule],
   controllers: [
     DistrictPlatformController,
     AdministrativeScopeController,

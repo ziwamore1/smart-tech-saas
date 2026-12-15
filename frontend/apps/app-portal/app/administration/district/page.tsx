@@ -1,0 +1,5 @@
+import Link from 'next/link';
+
+export default function DistrictPlatformPage() {
+  return <div><div className="admin-page-heading"><div><span className="admin-kicker">District Education Board Secretary</span><h2>District Platform</h2><p>Your district workspace is scoped to the District Education Board Secretary office assignment on your account. Available actions are controlled by your desk permissions and district scope.</p></div></div><div className="admin-overview-grid"><Link className="admin-card admin-panel-card" href="/administration/reports"><h3>District reports</h3><p>Review requests and submissions available to your assigned district scope.</p></Link><Link className="admin-card admin-panel-card" href="/administration/schools"><h3>School registry</h3><p>View schools and optional zone assignments within your district.</p></Link><Link className="admin-card admin-panel-card" href="/administration/settings"><h3>Office appearance</h3><p>Use the approved global colour and background theme controls.</p></Link></div></div>;
+}

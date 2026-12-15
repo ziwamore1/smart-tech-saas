@@ -4,7 +4,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { DistrictPlatformService } from './district-platform.service';
 import { AssignSchoolDto, CreateCountryDto, CreateDistrictDto, CreateProvinceDto, CreateZoneDto } from './dto/geography.dto';
-import { CreateDeskDto, CreateOfficeDto, CreateOfficerAssignmentDto, CreateOrganisationDto } from './dto/office.dto';
+import { CreateDeskDto, CreateOfficeDto, CreateOfficerAccountDto, CreateOfficerAssignmentDto, CreateOrganisationDto } from './dto/office.dto';
 
 @Controller('administration')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -29,6 +29,12 @@ export class DistrictPlatformController {
 
   @Post('officer-assignments')
   assignOfficer(@Body() dto: CreateOfficerAssignmentDto, @Req() req: any) { return this.service.assignOfficer(dto, this.actor(req)); }
+
+  @Get('officer-assignments')
+  listOfficerAssignments() { return this.service.listOfficerAssignments(); }
+
+  @Post('officer-accounts')
+  createOfficerAccount(@Body() dto: CreateOfficerAccountDto, @Req() req: any) { return this.service.createOfficerAccount(dto, this.actor(req)); }
 
   @Get('geography/countries')
   listCountries() { return this.service.listCountries(); }
