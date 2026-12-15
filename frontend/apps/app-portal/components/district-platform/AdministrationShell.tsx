@@ -33,9 +33,10 @@ export function AdministrationShell({ children }: { children: ReactNode }) {
   const active = (href: string) => href === '/administration' ? pathname === href : pathname.startsWith(href);
   const displayName = user?.fullName || `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || 'Education officer';
   const role = user?.platformRoles?.[0] || user?.roles?.[0] || 'Administrative user';
+  const platformLabel = pathname.startsWith('/administration/provincial') || String(user?.platformRoles?.[0] || '').toLowerCase().includes('provincial') ? 'Provincial Platform' : 'District Platform';
 
   const nav = (
-    <nav className="admin-nav" aria-label="District platform navigation">
+    <nav className="admin-nav" aria-label={`${platformLabel} navigation`}>
       <div className="admin-nav-label">Workspace</div>
       {navigation.map(({ label, href, icon: Icon }) => (
         <Link key={href} href={href} onClick={() => setMobileOpen(false)} className={`admin-nav-link ${active(href) ? 'active' : ''}`} aria-current={active(href) ? 'page' : undefined}>
@@ -51,7 +52,7 @@ export function AdministrationShell({ children }: { children: ReactNode }) {
       <aside className={`admin-sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
         <div className="admin-brand">
           <div className="admin-brand-mark"><BarChart3 size={21} /></div>
-          {!collapsed && <div><strong>District Platform</strong><span>Education administration</span></div>}
+          {!collapsed && <div><strong>{platformLabel}</strong><span>Education administration</span></div>}
           <button className="admin-mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X size={19} /></button>
         </div>
         {nav}
