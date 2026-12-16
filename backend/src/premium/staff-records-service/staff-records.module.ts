@@ -5,9 +5,10 @@ import { StaffTemplateService } from './staff-template.service';
 import { StaffExcelService } from './staff-excel.service';
 import { StaffSyncEngineModule } from '../../shared/staff-sync-engine/staff-sync-engine.module';
 import { FeatureLockModule } from '../../feature-lock/feature-lock.module';
+import { CloudinaryModule } from '../../cloudinary/cloudinary.module';
 
 @Module({
-  imports: [StaffSyncEngineModule, FeatureLockModule],
+  imports: [StaffSyncEngineModule, FeatureLockModule, CloudinaryModule],
   controllers: [StaffRecordsController],
   providers: [StaffRecordsService, StaffTemplateService, StaffExcelService],
   exports: [StaffRecordsService, StaffTemplateService, StaffExcelService],

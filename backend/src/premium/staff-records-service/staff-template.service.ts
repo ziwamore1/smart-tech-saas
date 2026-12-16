@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CloudinaryService } from '../../cloudinary/cloudinary.service';
 import { CANONICAL_HR_FIELDS, detectCanonicalField, resolveCanonicalFieldKey, MOE_NON_TEACHING_HEADERS, INSTITUTIONAL_LOOKUP_SEEDS, ZAMBIA_GEOGRAPHY_SEEDS } from './institutional-returns.registry';
 import { normalizeStaffReturnSchool } from './school-header.utils';
 import * as ExcelJS from 'exceljs';
@@ -10,7 +11,7 @@ import * as path from 'path';
 export class StaffTemplateService {
   private readonly logger = new Logger(StaffTemplateService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private cloudinary: CloudinaryService) {}
 
   private normalizeTemplateConfig(config: any) {
     const value = config && typeof config === 'object' ? config : {};
@@ -343,9 +344,21 @@ export class StaffTemplateService {
     const previousVersions = await this.prisma.staffReturnTemplate.findMany({ where: { schoolId, templateCode }, select: { version: true } });
     const nextVersion = previousVersions.reduce((highest, item) => Math.max(highest, Number(String(item.version || '').match(/\d+$/)?.[0] || 0)), 0) + 1;
     const storedName = `${Date.now()}-${path.basename(file.originalname).replace(/[^a-z0-9._-]/gi, '_')}`;
-    const assetDirectory = path.join(process.cwd(), 'hr_profile_docs');
-    fs.mkdirSync(assetDirectory, { recursive: true });
-    fs.writeFileSync(path.join(assetDirectory, storedName), file.buffer);
+    let workbookAssetUrl = '';
+    if (this.cloudinary.isConfigured) {
+      const uploaded = await this.cloudinary.uploadBuffer(file.buffer, {
+        folder: 'staff-return-templates',
+        publicId: storedName,
+        fileName: storedName,
+        resourceType: 'raw',
+      });
+      workbookAssetUrl = uploaded.secureUrl || uploaded.url;
+      if (!workbookAssetUrl) throw new BadRequestException('Template storage did not return a file URL');
+    } else {
+      const assetDirectory = process.env.HR_PROFILE_DOCS_DIR || path.join(process.cwd(), 'hr_profile_docs');
+      fs.mkdirSync(assetDirectory, { recursive: true });
+      fs.writeFileSync(path.join(assetDirectory, storedName), file.buffer);
+    }
 
     const sheets: any[] = [];
     const columns: any[] = [];
@@ -384,7 +397,7 @@ export class StaffTemplateService {
       data: {
         schoolId, name: title, description: `Imported from ${file.originalname}`, returnType: options.returnType || 'ANNUAL', category: options.category || 'DISTRICT',
         templateCode, version: String(nextVersion), status: 'DRAFT', authority: 'DISTRICT_OR_PROVINCIAL', fileType: extension.slice(1),
-        config: { workbookAsset: storedName, originalFileName: file.originalname, staffType, sheets, importedAt: new Date().toISOString(), mappingVersion: 1 } as any,
+        config: { workbookAsset: storedName, workbookAssetUrl, originalFileName: file.originalname, staffType, sheets, importedAt: new Date().toISOString(), mappingVersion: 1 } as any,
         columns: { create: columns },
       },
       include: { columns: { orderBy: { columnOrder: 'asc' } } },

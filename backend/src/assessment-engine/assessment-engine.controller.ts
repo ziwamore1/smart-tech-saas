@@ -148,8 +148,9 @@ export class AssessmentEngineController {
     @Query('subjectId') subjectId: string,
     @Query('termId') termId: string,
     @Query('assessmentDefId') assessmentDefId?: string,
+    @Query('examType') examType?: string,
   ) {
-    return this.assessmentEngine.getClassResults(classId, subjectId, termId, assessmentDefId);
+    return this.assessmentEngine.getClassResults(classId, subjectId, termId, assessmentDefId, examType);
   }
 
   @Get('batches/:batchId')

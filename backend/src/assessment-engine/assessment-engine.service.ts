@@ -1242,10 +1242,13 @@ export class AssessmentEngineService {
     });
   }
 
-  async getClassResults(classId: string, subjectId: string, termId: string, assessmentDefId?: string) {
+  async getClassResults(classId: string, subjectId: string, termId: string, assessmentDefId?: string, examType?: string) {
     const where: any = { classId, subjectId, termId };
     if (assessmentDefId) {
       where.assessmentDefId = assessmentDefId;
+    }
+    if (examType) {
+      where.assessmentDef = { examType: normalizeExamType(examType) };
     }
 
     return this.prisma.studentAssessmentResult.findMany({

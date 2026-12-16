@@ -1555,8 +1555,8 @@ export const assessmentEngineApi = {
   results: {
     student: (studentId: string, termId?: string) =>
       api.get(`/assessment-engine/results/student/${studentId}${termId ? `?termId=${termId}` : ''}`),
-    class: (classId: string, subjectId: string, termId: string, assessmentDefId?: string) =>
-      api.get(`/assessment-engine/results/class?classId=${classId}&subjectId=${subjectId}&termId=${termId}${assessmentDefId ? `&assessmentDefId=${assessmentDefId}` : ''}`),
+    class: (classId: string, subjectId: string, termId: string, assessmentDefId?: string, examType?: string) =>
+      api.get(`/assessment-engine/results/class?classId=${classId}&subjectId=${subjectId}&termId=${termId}${assessmentDefId ? `&assessmentDefId=${assessmentDefId}` : ''}${examType ? `&examType=${encodeURIComponent(examType)}` : ''}`),
   },
   batches: {
     get: (batchId: string) => api.get(`/assessment-engine/batches/${batchId}`),

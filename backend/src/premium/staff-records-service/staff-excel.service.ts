@@ -32,6 +32,17 @@ export class StaffExcelService {
 
   constructor(private prisma: PrismaService) {}
 
+  private async loadWorkbookAsset(workbook: ExcelJS.Workbook, config: any) {
+    if (config?.workbookAssetUrl) {
+      const response = await fetch(config.workbookAssetUrl);
+      if (!response.ok) throw new Error(`Could not download stored workbook (${response.status})`);
+      await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
+      return;
+    }
+    const assetDirectory = process.env.HR_PROFILE_DOCS_DIR || path.join(process.cwd(), 'hr_profile_docs');
+    await workbook.xlsx.readFile(path.join(assetDirectory, config.workbookAsset));
+  }
+
   private getTemplateSheets(config: any, fallbackName: string) {
     if (Array.isArray(config?.sheets) && config.sheets.length) {
       const usedNames = new Set<string>();
@@ -92,7 +103,7 @@ export class StaffExcelService {
     const asset = config.workbookAsset;
     if (!asset && !config.sheets?.length) return this.generateStaffReturnExcel(submissionId, schoolId, options);
     const workbook = new ExcelJS.Workbook();
-    if (asset) await workbook.xlsx.readFile(path.join(process.cwd(), 'hr_profile_docs', asset));
+    if (asset) await this.loadWorkbookAsset(workbook, config);
     const rows = (submission.data as any[]) || [];
     const profileValues = await this.getStaffProfileValues(schoolId, rows);
     const columns = submission.template.columns;

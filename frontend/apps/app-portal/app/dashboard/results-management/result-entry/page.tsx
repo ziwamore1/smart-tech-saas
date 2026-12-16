@@ -278,7 +278,7 @@ function ResultEntryContent() {
     queryKey: ['assessment-results-single', selectedClass, selectedSubject, selectedTerm, selectedExamType],
     queryFn: async () => {
       if (!selectedClass || !selectedSubject || !selectedTerm || selectedSubject === 'all') return [];
-      const r = await assessmentEngineApi.results.class(selectedClass, selectedSubject, selectedTerm);
+       const r = await assessmentEngineApi.results.class(selectedClass, selectedSubject, selectedTerm, undefined, selectedExamType);
       const d = r.data?.data || r.data;
       return Array.isArray(d) ? d : [];
     },
