@@ -399,6 +399,12 @@ export default function DashboardPage() {
           </Link>
         </div>
       )}
+      {trialStatus === 'trial' && liveTrialDays === null && (
+        <div style={{ background: '#fff7ed', border: '1px solid #fdba74', borderRadius: '12px', padding: '16px 20px', marginBottom: '24px', color: '#9a3412' }}>
+          <strong>Trial active, but no expiry date is configured.</strong>
+          <p style={{ fontSize: '13px', margin: '6px 0 0' }}>Ask the SuperAdmin to set the trial expiry under School Trials so the live countdown can begin.</p>
+        </div>
+      )}
 
       {subscription?.status === 'expired' && (
         <div style={{

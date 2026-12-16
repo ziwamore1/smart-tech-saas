@@ -378,9 +378,9 @@ export default function SchoolsPage() {
                     </span>
                   </td>
                   <td style={{ padding: '16px 20px' }}>
-                    <div style={{ fontSize: '14px', fontWeight: 600, color: '#1f2937' }}>{school.subscription?.tier || '-'}</div>
-                    <div style={{ fontSize: '12px', color: '#9ca3af' }}>
-                      {school.subscription?.expiresAt ? `Expires ${new Date(school.subscription.expiresAt).toLocaleDateString()}` : 'No expiry'}
+                     <div style={{ fontSize: '14px', fontWeight: 600, color: '#1f2937' }}>{school.subscriptionTier || '-'}</div>
+                     <div style={{ fontSize: '12px', color: '#9ca3af' }}>
+                       {(school.trialEndsAt || school.subscriptionEndDate) ? `Expires ${new Date(school.trialEndsAt || school.subscriptionEndDate).toLocaleDateString()}` : 'No expiry'}
                     </div>
                   </td>
                   <td style={{ padding: '16px 20px', textAlign: 'right' }}>
