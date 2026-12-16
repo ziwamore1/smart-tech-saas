@@ -69,7 +69,9 @@ export class DistrictPlatformController {
     @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 25,
     @Req() req: any,
   ) {
-    return this.service.listSchoolRegistry({ districtId, provinceId, page: Math.max(1, page), pageSize: Math.min(100, Math.max(1, pageSize)) }, req.user?.id, Boolean(req.user?.isSuperAdmin));
+    const roleNames = [...(req.user?.roles || []), ...(req.user?.platformRoles || [])].map((role: string) => String(role).replace(/[^a-z0-9]/gi, '').toUpperCase());
+    const isSuperAdmin = Boolean(req.user?.isSuperAdmin || roleNames.includes('SUPERADMIN'));
+    return this.service.listSchoolRegistry({ districtId, provinceId, page: Math.max(1, page), pageSize: Math.min(100, Math.max(1, pageSize)) }, req.user?.id, isSuperAdmin);
   }
 
   @Get('registry/schools/:schoolId')

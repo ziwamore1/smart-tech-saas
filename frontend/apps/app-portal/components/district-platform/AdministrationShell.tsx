@@ -33,7 +33,9 @@ export function AdministrationShell({ children }: { children: ReactNode }) {
   const active = (href: string) => href === '/administration' ? pathname === href : pathname.startsWith(href);
   const displayName = user?.fullName || `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || 'Education officer';
   const role = user?.platformRoles?.[0] || user?.roles?.[0] || 'Administrative user';
-  const platformLabel = pathname.startsWith('/administration/provincial') || String(user?.platformRoles?.[0] || '').toLowerCase().includes('provincial') ? 'Provincial Platform' : 'District Platform';
+  const roleNames = [...(user?.roles || []), ...(user?.platformRoles || [])].map((item: string) => String(item).replace(/[^a-z0-9]/gi, '').toLowerCase());
+  const isSuperAdmin = Boolean(user?.isSuperAdmin || roleNames.includes('superadmin'));
+  const platformLabel = isSuperAdmin ? 'National Platform' : pathname.startsWith('/administration/provincial') || String(user?.platformRoles?.[0] || '').toLowerCase().includes('provincial') ? 'Provincial Platform' : 'District Platform';
 
   const nav = (
     <nav className="admin-nav" aria-label={`${platformLabel} navigation`}>

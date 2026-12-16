@@ -33,6 +33,8 @@ export default function AdministrationOverviewPage() {
   const configuredFormats = definitions.length;
   const schoolRegistry = schoolsQuery.data as any;
   const schoolCount = Math.max(Number(schoolRegistry?.pagination?.total) || 0, Array.isArray(schoolRegistry?.data) ? schoolRegistry.data.length : 0);
+  const roleNames = [...(user?.roles || []), ...(user?.platformRoles || [])].map((item: string) => String(item).replace(/[^a-z0-9]/gi, '').toLowerCase());
+  const isSuperAdmin = Boolean(user?.isSuperAdmin || roleNames.includes('superadmin'));
 
   const completeGuide = () => { localStorage.setItem(userKey, 'complete'); setShowGuide(false); };
 
@@ -45,7 +47,7 @@ export default function AdministrationOverviewPage() {
     {showGuide && <section className="admin-welcome admin-card"><div className="admin-welcome-icon"><Sparkles size={21} /></div><div className="admin-welcome-copy"><span className="admin-kicker">First visit guide</span><h3>Your workspace has three safe starting points</h3><p>Review your office scope, inspect the school registry and only issue a report request after an authority-approved definition is published. Draft formats in the library are clearly marked and never presented as official Ministry forms.</p><div className="admin-guide-steps"><span><b>1</b> Confirm scope</span><span><b>2</b> Review registry</span><span><b>3</b> Work the queue</span></div></div><button className="admin-guide-dismiss" onClick={completeGuide}>I understand</button></section>}
 
     <div className="admin-stat-grid">
-      <StatCard label="Assigned districts" value={districts || '—'} detail={`${provinces || 0} province scope`} icon={MapPinned} tone="teal" />
+       <StatCard label={isSuperAdmin ? 'National visibility' : 'Assigned districts'} value={isSuperAdmin ? 'All' : districts || '—'} detail={isSuperAdmin ? 'All provinces and districts' : `${provinces || 0} province scope`} icon={MapPinned} tone="teal" />
        <StatCard label="Schools in registry" value={schoolsQuery.isLoading ? '...' : schoolCount} detail="Active source-of-truth records" icon={ShieldCheck} tone="blue" />
       <StatCard label="Open requests" value={openRequests || '—'} detail="Awaiting school action" icon={ClipboardList} tone="amber" />
       <StatCard label="Configured formats" value={configuredFormats || '—'} detail={`${MINISTRY_ALIGNED_REPORT_FORMATS.length} starter families available`} icon={FileCheck2} tone="green" />
