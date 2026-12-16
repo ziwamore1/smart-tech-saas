@@ -276,9 +276,16 @@ export class ResultsManagementService {
       const ayId = termRecord?.academicYear?.id || sheet.academicYearId;
       if (!ayId) continue;
 
-      const liveTotal = await this.prisma.enrollment.count({
+      const activeEnrollments = await this.prisma.enrollment.findMany({
         where: { classId: sheet.classId, academicYearId: ayId, status: 'ACTIVE', student: { status: 'ACTIVE' } },
+        select: { studentId: true },
       });
+      const liveTotal = activeEnrollments.length;
+      if (normalizeExamType(sheet.examType) === 'END_TERM' && liveTotal > 0) {
+        const studentIds = activeEnrollments.map((enrollment) => enrollment.studentId);
+        await this.clearIncompleteCrossExamAggregates(sheet.classId, sheet.termId, studentIds);
+        await this.clearMidTermLegacyContamination(sheet.classId, sheet.termId, studentIds);
+      }
       const liveEntered = await this.prisma.computedResult.groupBy({
         by: ['studentId'],
         where: { schoolId, classId: sheet.classId, termId: sheet.termId, examType: normalizeExamType(sheet.examType), OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } },
@@ -451,7 +458,9 @@ export class ResultsManagementService {
     }
 
     if (sheet.examType === 'END_TERM' && students.length > 0) {
-      await this.clearIncompleteCrossExamAggregates(sheet.classId, sheet.termId, students.map((student) => student.id));
+      const studentIds = students.map((student) => student.id);
+      await this.clearIncompleteCrossExamAggregates(sheet.classId, sheet.termId, studentIds);
+      await this.clearMidTermLegacyContamination(sheet.classId, sheet.termId, studentIds);
     }
 
     let computedResults: any[] = await this.prisma.computedResult.findMany({
@@ -487,13 +496,46 @@ export class ResultsManagementService {
     // Do not use this fallback for Mid-Term because legacy Result has no exam
     // type and could incorrectly leak End-Term scores into that sheet.
     if (sheet.examType === 'END_TERM' && students.length > 0) {
-      const legacyResults = await this.prisma.result.findMany({
-        where: { studentId: { in: students.map((s) => s.id) }, termId: sheet.termId, schoolId: sheet.schoolId },
-        include: { subject: { select: { id: true, name: true, code: true } } },
-      });
+      const studentIds = students.map((s) => s.id);
+      const [legacyResults, midTermRows, genuineEndTermRows] = await Promise.all([
+        this.prisma.result.findMany({
+          where: { studentId: { in: studentIds }, termId: sheet.termId, schoolId: sheet.schoolId },
+          include: { subject: { select: { id: true, name: true, code: true } } },
+        }),
+        this.prisma.computedResult.findMany({
+          where: {
+            classId: sheet.classId,
+            termId: sheet.termId,
+            studentId: { in: studentIds },
+            examType: 'MID_TERM',
+            OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
+          },
+          select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true, isAbsent: true },
+        }),
+        this.prisma.studentAssessmentResult.findMany({
+          where: {
+            classId: sheet.classId,
+            termId: sheet.termId,
+            studentId: { in: studentIds },
+            assessmentDef: { examType: 'END_TERM' },
+            OR: [{ rawScore: { not: null } }, { isAbsent: true }],
+          },
+          select: { studentId: true, subjectId: true },
+        }),
+      ]);
       const existingKeys = new Set(computedResults.map((r) => `${r.studentId}:${r.subjectId}`));
+      const genuineEndTermKeys = new Set(genuineEndTermRows.map((r) => `${r.studentId}:${r.subjectId}`));
+      const midTermValueKeys = new Set(midTermRows.map((r) =>
+        `${r.studentId}:${r.subjectId}:${r.isAbsent ? 'ABSENT' : (r.finalPercentage ?? r.totalRawScore)}`,
+      ));
       computedResults.push(...legacyResults
-        .filter((r) => !existingKeys.has(`${r.studentId}:${r.subjectId}`))
+        .filter((r) => {
+          const key = `${r.studentId}:${r.subjectId}`;
+          const legacyValue = /ABSENT/i.test(r.remark || '') ? 'ABSENT' : r.score;
+          return !existingKeys.has(key)
+            && !genuineEndTermKeys.has(key)
+            && !midTermValueKeys.has(`${key}:${legacyValue}`);
+        })
         .map((r) => ({
           id: r.id,
           studentId: r.studentId,
@@ -581,6 +623,55 @@ export class ResultsManagementService {
       return subjectConfigs.some((config) => !resultKeys.has(`${result.studentId}:${result.subjectId}:${config.assessmentDefId}`));
     }).map((result) => result.id);
     if (staleIds.length) await this.prisma.computedResult.deleteMany({ where: { id: { in: staleIds } } });
+  }
+
+  private async clearMidTermLegacyContamination(classId: string, termId: string, studentIds: string[]) {
+    const [endTermRows, midTermRows, genuineEndTermRows] = await Promise.all([
+      this.prisma.computedResult.findMany({
+        where: {
+          classId,
+          termId,
+          studentId: { in: studentIds },
+          examType: 'END_TERM',
+          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
+        },
+        select: { id: true, studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true, isAbsent: true },
+      }),
+      this.prisma.computedResult.findMany({
+        where: {
+          classId,
+          termId,
+          studentId: { in: studentIds },
+          examType: 'MID_TERM',
+          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
+        },
+        select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true, isAbsent: true },
+      }),
+      this.prisma.studentAssessmentResult.findMany({
+        where: {
+          classId,
+          termId,
+          studentId: { in: studentIds },
+          assessmentDef: { examType: 'END_TERM' },
+          OR: [{ rawScore: { not: null } }, { isAbsent: true }],
+        },
+        select: { studentId: true, subjectId: true },
+      }),
+    ]);
+    const genuineEndTermKeys = new Set(genuineEndTermRows.map((r) => `${r.studentId}:${r.subjectId}`));
+    const midTermValueKeys = new Set(midTermRows.map((r) =>
+      `${r.studentId}:${r.subjectId}:${r.isAbsent ? 'ABSENT' : (r.finalPercentage ?? r.totalRawScore)}`,
+    ));
+    const contaminatedIds = endTermRows
+      .filter((r) => {
+        const key = `${r.studentId}:${r.subjectId}`;
+        const value = r.isAbsent ? 'ABSENT' : (r.finalPercentage ?? r.totalRawScore);
+        return !genuineEndTermKeys.has(key) && midTermValueKeys.has(`${key}:${value}`);
+      })
+      .map((r) => r.id);
+    if (contaminatedIds.length) {
+      await this.prisma.computedResult.deleteMany({ where: { id: { in: contaminatedIds } } });
+    }
   }
 
   async getSheetSubjects(sheetId: string) {
@@ -719,6 +810,8 @@ export class ResultsManagementService {
           cs.subjectId,
           sheet.termId,
           sheet.schoolId,
+          normalizeExamType(sheet.examType),
+          false,
         );
         return { subjectId: cs.subjectId, ...result };
       } catch (error: any) {

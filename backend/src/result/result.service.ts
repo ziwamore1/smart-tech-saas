@@ -384,6 +384,7 @@ export class ResultService {
     examType?: string,
   ) {
     const normalizedExamType = normalizeExamType(examType);
+    const writesLegacyResult = normalizedExamType === 'END_TERM';
     const term = await this.prisma.term.findUnique({
       where: { id: termId },
       include: { academicYear: true },
@@ -432,11 +433,13 @@ export class ResultService {
 
     const gradeData = await this.calculateGrade(score, schoolId, enrollment.classId);
 
-    const existing = await this.prisma.result.findFirst({
-      where: { studentId, subjectId, termId, schoolId, student: { status: 'ACTIVE' } },
-    });
+    const existing = writesLegacyResult
+      ? await this.prisma.result.findFirst({
+          where: { studentId, subjectId, termId, schoolId, student: { status: 'ACTIVE' } },
+        })
+      : null;
 
-    if (existing) {
+    if (existing && writesLegacyResult) {
       const updated = await this.prisma.result.update({
         where: { id: existing.id },
         data: {
@@ -518,22 +521,28 @@ export class ResultService {
       return updated;
     }
 
-    const created = await this.prisma.result.create({
-      data: {
-        studentId,
-        subjectId,
-        termId,
-        teacherId,
-        schoolId,
-        score,
-        grade: gradeData.grade,
-        remark: gradeData.remark,
-      },
-      include: {
-        student: true,
-        subject: true,
-      },
-    });
+    const created: any = writesLegacyResult
+      ? await this.prisma.result.create({
+          data: {
+            studentId,
+            subjectId,
+            termId,
+            teacherId,
+            schoolId,
+            score,
+            grade: gradeData.grade,
+            remark: gradeData.remark,
+          },
+          include: { student: true, subject: true },
+        })
+      : {
+          id: `${studentId}:${subjectId}:${termId}:${normalizedExamType}`,
+          studentId,
+          subjectId,
+          termId,
+          score,
+          subject: { id: subjectId },
+        };
 
       await this.prisma.computedResult.upsert({
         where: {
