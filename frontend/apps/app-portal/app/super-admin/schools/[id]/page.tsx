@@ -406,9 +406,8 @@ export default function SchoolDetailsPage() {
                {school.subscriptionStatus === 'trial' ? 'Edit Trial Period' : 'Open Subscription Controls'}
              </button>
            </div>
-         </div>
-        </div>
-      )}
+          </div>
+       )}
 
       {/* Directors Tab */}
       {activeTab === 'directors' && (
