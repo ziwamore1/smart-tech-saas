@@ -468,6 +468,19 @@ export class StaffExcelService {
     return await workbook.xlsx.writeBuffer();
   }
 
+  private mergeCellsIfNeeded(worksheet: ExcelJS.Worksheet, top: number, left: number, bottom: number, right: number) {
+    if (top === bottom && left === right) return;
+    const master = worksheet.getCell(top, left) as any;
+    if (master.isMerged && master.master?.address === master.address) return;
+    try {
+      worksheet.mergeCells(top, left, bottom, right);
+    } catch (error: any) {
+      if (!String(error?.message || '').includes('Cannot merge already merged cells')) throw error;
+      worksheet.unMergeCells(top, left, bottom, right);
+      worksheet.mergeCells(top, left, bottom, right);
+    }
+  }
+
   private writeSchoolHeader(
     worksheet: ExcelJS.Worksheet,
     options: ExportOptions,
@@ -497,7 +510,7 @@ export class StaffExcelService {
     const accentColor = 'D8A54A';
 
     for (let rowIndex = 1; rowIndex <= this.schoolHeaderRows; rowIndex++) {
-      worksheet.mergeCells(rowIndex, 1, rowIndex, columnCount);
+      this.mergeCellsIfNeeded(worksheet, rowIndex, 1, rowIndex, columnCount);
       const row = worksheet.getRow(rowIndex);
       row.hidden = false;
       row.outlineLevel = 0;

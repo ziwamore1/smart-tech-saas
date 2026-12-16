@@ -32,7 +32,7 @@ const ADVANCED_FIELDS = [
   { key: 'district', label: 'District Payroll Station', category: 'DISTRICT' },
   { key: 'substantivePosition', label: 'Substantive Position', category: 'POSITION' },
   { key: 'substantiveScale', label: 'Substantive Scale' },
-  { key: 'payrollPoint', label: 'District Payroll Station' },
+  { key: 'payrollPoint', label: 'Paypoint Station' },
   { key: 'currentPosition', label: 'Current Position', category: 'POSITION' },
   { key: 'actingPosition', label: 'Acting Position', category: 'POSITION' },
   { key: 'administration', label: 'Additional Responsibility', category: 'ADDITIONAL_RESPONSIBILITY' },
@@ -49,6 +49,7 @@ const ADVANCED_FIELDS = [
 ];
 
 const ADVANCED_DYNAMIC_FIELDS = [
+  { key: 'lengthOfStayAtCurrentStation', label: 'Length of Stay at Current Station' },
   { key: 'highestLevelOfEducation', label: 'Highest Level of Education', category: 'EDUCATION_LEVEL' },
   { key: 'differentlyAbled', label: 'Differently Abled', category: 'DIFFERENTLY_ABLED' },
   { key: 'inServiceTraining', label: 'In-Service Training / CPD' },

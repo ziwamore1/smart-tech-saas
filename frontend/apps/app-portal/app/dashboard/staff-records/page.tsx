@@ -1067,13 +1067,13 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
             <h3 style={{ margin: 0, color: '#111827', fontSize: 17, fontWeight: 700 }}>Canonical Staff Records Available for Returns</h3>
             <p style={{ margin: '4px 0 0', color: '#374151', fontSize: 13 }}>This compact staff list is independent of the configured template columns. Template fields are applied only when you load or export a return.</p>
           </div>
-          <strong style={{ color: '#111827', fontSize: 20 }}>{profiles.length}</strong>
+           <div style={{ textAlign: 'right' }}><strong style={{ color: '#111827', fontSize: 20 }}>{profiles.length}</strong><div style={{ color: '#6b7280', fontSize: 11 }}>{profiles.filter((profile: any) => profile.staffType === 'NON_TEACHING').length} Non-Teaching · {profiles.filter((profile: any) => profile.staffType !== 'NON_TEACHING').length} Teaching</div></div>
         </div>
         <div style={{ overflowX: 'auto' }}>
           <table className="hr-returns-table staff-detected-table" style={{ fontSize: 13 }}>
             <thead><tr><th style={{ padding: '8px 10px' }}>Staff Name</th><th style={{ padding: '8px 10px' }}>Employee No.</th><th style={{ padding: '8px 10px' }}>Type</th><th style={{ padding: '8px 10px' }}>Status</th><th style={{ padding: '8px 10px' }}>Position</th></tr></thead>
             <tbody>
-              {profiles.slice(0, 10).map((profile: any) => <tr key={profile.id}><td style={{ padding: '8px 10px', fontWeight: 600 }}>{profile.teacherName || 'Unnamed staff'}</td><td style={{ padding: '8px 10px' }}>{profile.employeeNumber || '-'}</td><td style={{ padding: '8px 10px' }}>{profile.employmentType || '-'}</td><td style={{ padding: '8px 10px' }}><StatusBadge status={profile.employmentStatus} /></td><td style={{ padding: '8px 10px' }}>{profile.currentPosition || profile.substantivePosition || '-'}</td></tr>)}
+               {profiles.slice(0, 10).map((profile: any) => <tr key={profile.id}><td style={{ padding: '8px 10px', fontWeight: 600 }}>{profile.teacherName || profile.fullName || 'Unnamed staff'}</td><td style={{ padding: '8px 10px' }}>{profile.employeeNumber || '-'}</td><td style={{ padding: '8px 10px', color: profile.staffType === 'NON_TEACHING' ? '#92400e' : '#1d4ed8', fontWeight: 600 }}>{profile.staffType === 'NON_TEACHING' ? 'Non-Teaching' : 'Teaching'}</td><td style={{ padding: '8px 10px' }}><StatusBadge status={profile.employmentStatus} /></td><td style={{ padding: '8px 10px' }}>{profile.currentPosition || profile.substantivePosition || profile.department || '-'}</td></tr>)}
               {profiles.length === 0 && <tr><td colSpan={5} style={{ padding: 16, textAlign: 'center' }}>No staff records detected. Use Sync All Staff to load existing teacher and staff records.</td></tr>}
             </tbody>
           </table>
@@ -1352,6 +1352,16 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
   );
 }
 
+async function submissionErrorMessage(error: any, fallback: string) {
+  let payload = error?.response?.data;
+  if (typeof Blob !== 'undefined' && payload instanceof Blob) {
+    const text = await payload.text().catch(() => '');
+    try { payload = JSON.parse(text); } catch { payload = text; }
+  }
+  const message = payload?.message || payload || error?.message;
+  return Array.isArray(message) ? message.join(', ') : String(message || fallback);
+}
+
 function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refreshVersion: number }) {
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [selectedSub, setSelectedSub] = useState<any>(null);
@@ -1370,7 +1380,9 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
 
   const withSubLoading = async (key: string, fn: () => Promise<void>) => {
     setSubLoading(prev => ({ ...prev, [key]: true }));
-    try { await fn(); } finally { setSubLoading(prev => ({ ...prev, [key]: false })); }
+    try { await fn(); } catch (error) {
+      setSaveNotice({ type: 'error', text: await submissionErrorMessage(error, 'The Staff Return action could not be completed.') });
+    } finally { setSubLoading(prev => ({ ...prev, [key]: false })); }
   };
 
   const fetchSubmissions = useCallback(async (templateId?: string) => {
@@ -1391,6 +1403,7 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
         academicYear: new Date().getFullYear().toString(),
         term: 'Term 1',
       });
+      setSaveNotice({ type: 'success', text: 'Draft return created successfully.' });
       fetchSubmissions(selectedTemplate);
     });
   };
@@ -1402,8 +1415,7 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
         setSaveNotice({ type: 'success', text: 'Return submitted successfully.' });
         fetchSubmissions(selectedTemplate);
       } catch (error: any) {
-        const message = error?.response?.data?.message || error?.message || 'Return is incomplete and could not be submitted.';
-        setSaveNotice({ type: 'error', text: Array.isArray(message) ? message.join(', ') : message });
+        setSaveNotice({ type: 'error', text: await submissionErrorMessage(error, 'Return is incomplete and could not be submitted.') });
         const response = await premiumStaffRecordsApi.getSubmissionById(id).catch(() => null);
         const value = response?.data?.data?.id ? response.data.data : response?.data;
         if (value?.id === selectedSub?.id) { setSelectedSub(value); setSubData(value.data || []); }
@@ -1415,6 +1427,7 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
   const handleApprove = (id: string) => {
     withSubLoading(`approve_${id}`, async () => {
       await premiumStaffRecordsApi.approveSubmission(id);
+      setSaveNotice({ type: 'success', text: 'Return approved successfully.' });
       fetchSubmissions(selectedTemplate);
     });
   };
@@ -1422,6 +1435,7 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
   const handleReopen = (id: string) => {
     withSubLoading(`reopen_${id}`, async () => {
       await premiumStaffRecordsApi.reopenSubmission(id);
+      setSaveNotice({ type: 'success', text: 'Return reopened for correction.' });
       fetchSubmissions(selectedTemplate || undefined);
       if (selectedSub?.id === id) await handleView(id);
     });
@@ -1436,6 +1450,7 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
       a.download = `submission_${id}.xlsx`;
       a.click();
       window.URL.revokeObjectURL(url);
+      setSaveNotice({ type: 'success', text: 'Excel export downloaded successfully.' });
     });
   };
 
@@ -1443,6 +1458,7 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
     if (!window.confirm('Delete this draft return?')) return;
     withSubLoading(`delete_${id}`, async () => {
       await premiumStaffRecordsApi.deleteSubmission(id);
+      setSaveNotice({ type: 'success', text: 'Draft return deleted.' });
       if (selectedSub?.id === id) setSelectedSub(null);
       fetchSubmissions(selectedTemplate || undefined);
     });
@@ -1554,6 +1570,8 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
         </button>
       </div>
 
+      {saveNotice && <div role={saveNotice.type === 'success' ? 'status' : 'alert'} style={{ marginBottom: 12, padding: '9px 12px', borderRadius: 6, background: saveNotice.type === 'success' ? '#dcfce7' : '#fee2e2', color: saveNotice.type === 'success' ? '#166534' : '#991b1b', fontSize: 13 }}>{saveNotice.text}</div>}
+
       {submissions.length === 0 ? (
         <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e8ddd0', padding: 40, textAlign: 'center', color: '#6b7280' }}>
           {loading ? 'Loading...' : 'No submissions yet. Select a template and create a new submission.'}
@@ -1602,7 +1620,6 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
             <button onClick={() => setSelectedSub(null)} style={{ border: '1px solid #94a3b8', background: '#fff', color: '#111827', borderRadius: 4, padding: '3px 8px', cursor: 'pointer' }}>Close</button>
           </div>
            <p style={{ color: '#374151', marginTop: 8 }}>Status: {selectedSub.status || 'DRAFT'} · Records: {subData.length} · Complete: {subData.length - incompleteCount} · Incomplete: {incompleteCount}</p>
-           {saveNotice && <div role={saveNotice.type === 'success' ? 'status' : 'alert'} style={{ marginTop: 10, padding: '9px 12px', borderRadius: 6, background: saveNotice.type === 'success' ? '#dcfce7' : '#fee2e2', color: saveNotice.type === 'success' ? '#166534' : '#991b1b', fontSize: 13 }}>{saveNotice.text}</div>}
           {subData.length > 0 && (
             <div style={{ overflowX: 'auto', marginTop: 10 }}>
               <table className="hr-returns-table" style={{ fontSize: 13 }}>

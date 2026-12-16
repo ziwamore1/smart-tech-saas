@@ -3,7 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { normalizeStaffReturnSchool } from './school-header.utils';
 import { StaffSyncEngineService } from '../../shared/staff-sync-engine/staff-sync-engine.service';
 import { v4 as uuidv4 } from 'uuid';
-import { resolveCanonicalFieldKey } from './institutional-returns.registry';
+import { calculateLengthOfStay, deriveReturnStaffType, resolveCanonicalFieldKey, splitStaffName } from './institutional-returns.registry';
 
 const SELF_PROFILE_UNLOCKED_ROLES = new Set([
   'ACCOUNTANT',
@@ -41,7 +41,23 @@ export class StaffRecordsService {
       });
     }
 
-    return profiles;
+    const teachers = await this.prisma.teacher.findMany({
+      where: { schoolId },
+      select: { id: true, staffType: true, department: true, departmentRel: { select: { name: true } }, user: { select: { firstName: true, lastName: true, email: true, phone: true } } },
+    });
+    const teacherById = new Map(teachers.map((teacher) => [teacher.id, teacher]));
+    return profiles.map((profile) => {
+      const teacher = teacherById.get(profile.staffId) as any;
+      const staffType = deriveReturnStaffType(teacher, profile);
+      return {
+        ...profile,
+        staffType,
+        department: teacher?.department || teacher?.departmentRel?.name || (profile.dynamicFields as any)?.department || null,
+        fullName: profile.teacherName || `${teacher?.user?.firstName || ''} ${teacher?.user?.lastName || ''}`.trim() || null,
+        userEmail: teacher?.user?.email || profile.emailAddress,
+        userPhone: teacher?.user?.phone || profile.phoneNumber,
+      };
+    });
   }
 
   async autoSyncFromTeachers(schoolId: string) {
@@ -143,9 +159,10 @@ export class StaffRecordsService {
     const profileRoles = await this.getProfileRoles(userId, schoolId, roles);
     const unlocked = this.canEditWithoutDraftReturn(profileRoles, staff.staffType);
     const editable = unlocked || draftReturns.length > 0;
-    const canonicalValues = this.profileToReturnValues(profile);
+    const canonicalValues = this.profileToReturnValues(profile, staff);
     const school = await this.getSchoolInfo(schoolId);
     const schoolValues: Record<string, any> = school ? {
+      'staff.currentStation': school.name,
       'school.name': school.name,
       'school.province': school.province,
       'school.district': school.district,
@@ -205,7 +222,7 @@ export class StaffRecordsService {
 
     const currentReturns = await this.findCurrentReturnsForStaff(staffId, schoolId);
     const draftReturns = currentReturns.filter((submission: any) => submission.status === 'DRAFT');
-    const editableReturns = currentReturns.filter((submission: any) => submission.status === 'DRAFT' || submission.status === 'TEMPLATE');
+    const editableReturns = currentReturns.filter((submission: any) => submission.status === 'DRAFT');
     const profileRoles = await this.getProfileRoles(userId, schoolId, roles);
     if (!draftReturns.length && !this.canEditWithoutDraftReturn(profileRoles, staff.staffType)) {
       throw new BadRequestException('This Advanced Staff Profile is locked. A new DRAFT Staff Return must be compiled before you can make updates.');
@@ -228,6 +245,7 @@ export class StaffRecordsService {
     const returnColumns = new Map<string, any>();
     for (const submission of editableReturns) for (const column of submission.template.columns) returnColumns.set(column.columnName, column);
     let firstName: any;
+    let middleName: any;
     let surname: any;
     for (const [columnName, value] of Object.entries(returnFields)) {
       const column = returnColumns.get(columnName);
@@ -236,15 +254,16 @@ export class StaffRecordsService {
       if (sourceKey.startsWith('school.')) continue;
       if (sourceKey === 'staff.fullName') profileData.teacherName = value || null;
       else if (sourceKey === 'staff.firstName') firstName = value;
+      else if (sourceKey === 'staff.middleName') middleName = value;
       else if (sourceKey === 'staff.surname') surname = value;
       else this.applyCanonicalProfileValue(sourceKey, value, profileData, dynamicFields);
     }
-    if (firstName !== undefined || surname !== undefined) {
-      const currentName = String(profile.teacherName || '').trim().split(/\s+/);
-      profileData.teacherName = `${firstName ?? currentName.slice(0, -1).join(' ')} ${surname ?? currentName.at(-1) ?? ''}`.trim();
+    if (firstName !== undefined || middleName !== undefined || surname !== undefined) {
+      const currentName = splitStaffName(profile.teacherName);
+      profileData.teacherName = [firstName ?? currentName.firstName, middleName ?? currentName.middleName, surname ?? currentName.surname].filter(Boolean).join(' ');
     }
     if (Object.keys(returnFields).length || safeData.dynamicFields !== undefined) profileData.dynamicFields = dynamicFields;
-    const canonical = this.toJsonSafe(this.profileToReturnValues({ ...profile, ...safeData, ...profileData, dynamicFields }));
+    const canonical = this.toJsonSafe(this.profileToReturnValues({ ...profile, ...safeData, ...profileData, dynamicFields }, staff));
     for (const [columnName, value] of Object.entries(returnFields)) canonical[columnName] = value ?? '';
     const updated = await this.prisma.$transaction(async (tx) => {
       const updatedProfile = await tx.staffHrProfile.update({ where: { id: profile.id }, data: profileData });
@@ -270,26 +289,10 @@ export class StaffRecordsService {
           .filter((column: any) => column.isRequired && (row.values?.[column.columnName] === null || row.values?.[column.columnName] === undefined || row.values?.[column.columnName] === ''))
           .map((column: any) => ({ key: column.columnName, label: column.columnLabel }));
         row.status = row.missing.length ? 'INCOMPLETE' : 'COMPLETE';
-        if (submission.status === 'TEMPLATE') {
-          const created = await tx.staffReturnSubmission.create({
-            data: {
-              templateId: submission.templateId,
-              schoolId,
-              period: submission.period,
-              academicYear: submission.period,
-              status: 'DRAFT',
-              data: rows as any,
-              snapshot: { rows } as any,
-              templateVersion: submission.template.version,
-            },
-          });
-          submission.id = created.id;
-        } else {
-          await tx.staffReturnSubmission.update({
-            where: { id: submission.id },
-            data: { data: rows as any, snapshot: { ...((submission.snapshot as any) || {}), rows } as any, status: 'DRAFT' },
-          });
-        }
+        await tx.staffReturnSubmission.update({
+          where: { id: submission.id },
+          data: { data: rows as any, snapshot: { ...((submission.snapshot as any) || {}), rows } as any, status: 'DRAFT' },
+        });
       }
 
       const subjectValues = ['subjectBeingTaughtA', 'subjectBeingTaughtB', 'subjectQualifiedToTeachA', 'subjectQualifiedToTeachB']
@@ -324,8 +327,8 @@ export class StaffRecordsService {
   }
 
   private async resolveAdvancedProfileStaff(userId: string, schoolId: string) {
-    const teacher = await this.prisma.teacher.findFirst({ where: { userId, schoolId }, select: { id: true, staffType: true } });
-    if (teacher) return { id: teacher.id, staffType: teacher.staffType };
+    const teacher = await this.prisma.teacher.findFirst({ where: { userId, schoolId }, select: { id: true, staffType: true, department: true, departmentRel: { select: { name: true } } } });
+    if (teacher) return { id: teacher.id, staffType: teacher.staffType, department: teacher.department || teacher.departmentRel?.name };
 
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
     if (user?.email) {
@@ -362,56 +365,36 @@ export class StaffRecordsService {
   }
 
   private async findCurrentReturnsForStaff(staffId: string, schoolId: string) {
-    const [submissions, templates] = await Promise.all([
-      this.prisma.staffReturnSubmission.findMany({
-        where: { schoolId, status: { notIn: ['ARCHIVED'] } },
-        include: { template: { select: { id: true, name: true, config: true, columns: true, version: true } } },
-        orderBy: { updatedAt: 'desc' },
-      }),
-      this.prisma.staffReturnTemplate.findMany({
-        where: { schoolId, isActive: true },
-        include: { columns: { orderBy: { columnOrder: 'asc' } } },
-        orderBy: { updatedAt: 'desc' },
-      }),
-    ]);
+    const submissions = await this.prisma.staffReturnSubmission.findMany({
+      where: { schoolId, status: 'DRAFT' },
+      include: { template: { select: { id: true, name: true, config: true, columns: true, version: true } } },
+      orderBy: { updatedAt: 'desc' },
+    });
     const current = new Map<string, any>();
-    const representedTemplates = new Set<string>();
     for (const submission of submissions) {
       const hasStaffRow = ((submission.data as any[]) || []).some((row) => row.staffId === staffId);
-      if (!hasStaffRow && submission.status !== 'DRAFT') continue;
+      if (!hasStaffRow) continue;
       const key = `${submission.templateId}:${submission.period || ''}`;
-      if (!current.has(key)) {
-        current.set(key, submission);
-        representedTemplates.add(submission.templateId);
-      }
-    }
-    const period = String(new Date().getFullYear());
-    for (const template of templates) {
-      if (representedTemplates.has(template.id)) continue;
-      current.set(`${template.id}:${period}`, {
-        id: null,
-        templateId: template.id,
-        period,
-        status: 'TEMPLATE',
-        data: [],
-        snapshot: {},
-        template,
-      });
+      if (!current.has(key)) current.set(key, submission);
     }
     return Array.from(current.values());
   }
 
-  private profileToReturnValues(profile: any): Record<string, any> {
-    const name = String(profile.teacherName || '').trim().split(/\s+/);
+  private profileToReturnValues(profile: any, staff?: any): Record<string, any> {
+    const name = splitStaffName(profile.teacherName);
     const dynamicFields = (profile.dynamicFields || {}) as Record<string, any>;
     const values: Record<string, any> = {
-      'staff.surname': name.length > 1 ? name[name.length - 1] : '',
-      'staff.firstName': name.length > 1 ? name.slice(0, -1).join(' ') : name[0] || '',
+      'staff.surname': name.surname,
+      'staff.firstName': name.firstName,
+      'staff.middleName': name.middleName,
       'staff.fullName': profile.teacherName,
       'staff.nrcNumber': profile.nrcNumber, 'staff.manTsNumber': profile.tsNumber, 'staff.employeeNumber': profile.employeeNumber,
       'staff.dateOfBirth': profile.dateOfBirth, 'staff.gender': profile.gender, 'staff.firstAppointmentDate': profile.dateOfFirstAppointment,
       'staff.currentPostAppointmentDate': profile.dateOfPresentAppointment, 'staff.maritalStatus': profile.maritalStatus,
       'staff.nationality': profile.nationality, 'staff.emailAddress': profile.emailAddress, 'staff.district': profile.district, 'staff.substantivePosition': profile.substantivePosition, 'staff.substantiveScale': profile.substantiveScale, 'staff.payrollPoint': profile.payrollPoint,
+      'staff.department': staff?.department || dynamicFields.department || '',
+      'staff.lengthOfStayAtCurrentStation': dynamicFields.lengthOfStayAtCurrentStation || calculateLengthOfStay(profile.dateOfPresentAppointment),
+      'staff.staffType': deriveReturnStaffType(staff, profile),
       'staff.currentPosition': profile.currentPosition || profile.actingPosition, 'staff.highestLevelOfEducation': profile.academicQualification,
       'staff.highestTeacherQualification': profile.professionalQualification, 'staff.additionalResponsibilities': profile.administration,
       'staff.employmentStatus': profile.employmentStatus, 'staff.mainGradeTaught': profile.gradeLevel, 'staff.phoneNumber': profile.phoneNumber,

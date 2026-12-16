@@ -1,8 +1,9 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CloudinaryService } from '../../cloudinary/cloudinary.service';
-import { CANONICAL_HR_FIELDS, detectCanonicalField, resolveCanonicalFieldKey, MOE_NON_TEACHING_HEADERS, INSTITUTIONAL_LOOKUP_SEEDS, ZAMBIA_GEOGRAPHY_SEEDS } from './institutional-returns.registry';
+import { CANONICAL_HR_FIELDS, calculateLengthOfStay, deriveReturnStaffType, detectCanonicalField, normalizeReturnStaffType, resolveCanonicalFieldKey, resolveExactCanonicalFieldKey, splitStaffName, MOE_NON_TEACHING_HEADERS, INSTITUTIONAL_LOOKUP_SEEDS, ZAMBIA_GEOGRAPHY_SEEDS } from './institutional-returns.registry';
 import { normalizeStaffReturnSchool } from './school-header.utils';
+import { StaffFieldAiService } from './staff-field-ai.service';
 import * as ExcelJS from 'exceljs';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -11,7 +12,7 @@ import * as path from 'path';
 export class StaffTemplateService {
   private readonly logger = new Logger(StaffTemplateService.name);
 
-  constructor(private prisma: PrismaService, private cloudinary: CloudinaryService) {}
+  constructor(private prisma: PrismaService, private cloudinary: CloudinaryService, private fieldAi: StaffFieldAiService) {}
 
   private normalizeTemplateConfig(config: any) {
     const value = config && typeof config === 'object' ? config : {};
@@ -165,26 +166,22 @@ export class StaffTemplateService {
     const schoolRecord = await this.prisma.school.findUnique({ where: { id: data.schoolId } });
     const school = schoolRecord ? normalizeStaffReturnSchool(schoolRecord) : schoolRecord;
     if (!school) throw new NotFoundException('School profile not found');
-    const staffType = config.staffType || 'TEACHING';
-    const hasAdditionalReturn = Array.isArray(config.sheets) && config.sheets.some((sheet: any, index: number) => index > 0 || String(sheet?.key || '') !== 'main');
+    const configuredStaffType = String(config.staffType || 'TEACHING').toUpperCase();
+    const staffType = configuredStaffType === 'BOTH' ? 'BOTH' : normalizeReturnStaffType(configuredStaffType) || 'TEACHING';
     await this.ensureStaffProfilesFromTeachers(data.schoolId);
-    const profiles = await this.prisma.staffHrProfile.findMany({
+    const [allProfiles, teacherDirectory] = await Promise.all([
+      this.prisma.staffHrProfile.findMany({
       where: {
         schoolId: data.schoolId,
-        ...(staffType === 'NON_TEACHING'
-          ? { employmentType: 'NON_TEACHING' }
-          : staffType === 'BOTH' || hasAdditionalReturn || config.includeNonTeachingStaff === true
-            ? {}
-            : { employmentType: { not: 'NON_TEACHING' } }),
         employmentStatus: { notIn: ['INACTIVE', 'TERMINATED', 'TRANSFERRED', 'RETIRED', 'RESIGNED'] },
       },
       include: { qualifications: true, positions: true }, orderBy: { teacherName: 'asc' },
-    });
-    const teacherIds = profiles.map((profile: any) => profile.staffId).filter(Boolean);
-    const teacherDirectory = teacherIds.length
-      ? await this.prisma.teacher.findMany({ where: { id: { in: teacherIds } }, include: { user: true } })
-      : [];
+      }),
+      this.prisma.teacher.findMany({ where: { schoolId: data.schoolId }, include: { user: true, departmentRel: true } }),
+    ]);
     const teacherById = new Map(teacherDirectory.map((teacher: any) => [teacher.id, teacher]));
+    const profiles = allProfiles.filter((profile: any) => staffType === 'BOTH' || deriveReturnStaffType(teacherById.get(profile.staffId), profile) === staffType);
+    const teacherIds = profiles.map((profile: any) => profile.staffId).filter(Boolean);
     const subjectAssignments = teacherIds.length
       ? await this.prisma.teachingAssignment.findMany({
           where: {
@@ -223,21 +220,23 @@ export class StaffTemplateService {
     const rows = profiles.map((profile: any, index) => {
       const teacher = teacherById.get(profile.staffId) as any;
       const teacherName = profile.teacherName || `${teacher?.user?.firstName || ''} ${teacher?.user?.lastName || ''}`.trim();
-      const name = String(teacherName || '').trim().split(/\s+/);
+      const name = splitStaffName(teacherName);
       const assignedSubjects = assignedSubjectsByTeacher.get(profile.staffId) || [];
       const assignedGrades = assignedGradesByTeacher.get(profile.staffId) || [];
       const hasAssignedSubjects = assignedSubjects.length > 0;
       const canonical: Record<string, any> = {
-        'staff.surname': name.length > 1 ? name.pop() : '', 'staff.firstName': name.join(' '),
+        'staff.surname': name.surname, 'staff.firstName': name.firstName, 'staff.middleName': name.middleName,
         'staff.nrcNumber': profile.nrcNumber, 'staff.manTsNumber': profile.tsNumber, 'staff.employeeNumber': profile.employeeNumber,
         'staff.dateOfBirth': profile.dateOfBirth, 'staff.gender': profile.gender, 'staff.firstAppointmentDate': profile.dateOfFirstAppointment,
         'staff.currentPostAppointmentDate': profile.dateOfPresentAppointment, 'staff.maritalStatus': profile.maritalStatus,
         'staff.differentlyAbled': profile.dynamicFields?.differentlyAbled, 'staff.nationality': profile.nationality,
-        'staff.district': profile.district, 'staff.substantivePosition': profile.substantivePosition, 'staff.substantiveScale': profile.substantiveScale, 'staff.payrollPoint': profile.payrollPoint, 'staff.currentPosition': profile.currentPosition || profile.actingPosition,
+        'staff.district': profile.district, 'staff.department': teacher?.department || teacher?.departmentRel?.name || profile.dynamicFields?.department,
+        'staff.currentStation': school.name, 'staff.lengthOfStayAtCurrentStation': profile.dynamicFields?.lengthOfStayAtCurrentStation || calculateLengthOfStay(profile.dateOfPresentAppointment),
+        'staff.substantivePosition': profile.substantivePosition, 'staff.substantiveScale': profile.substantiveScale, 'staff.payrollPoint': profile.payrollPoint, 'staff.currentPosition': profile.currentPosition || profile.actingPosition,
         'staff.highestLevelOfEducation': profile.academicQualification, 'staff.highestTeacherQualification': profile.professionalQualification || profile.qualifications?.[0]?.qualificationName,
         'staff.additionalResponsibilities': profile.administration, 'staff.inServiceTraining': profile.dynamicFields?.inServiceTraining,
         'staff.employmentStatus': profile.employmentStatus, 'staff.mainGradeTaught': assignedGrades.length ? assignedGrades.join(', ') : profile.gradeLevel,
-        'staff.staffPresence': profile.dynamicFields?.staffPresence, 'staff.employer': profile.dynamicFields?.employer,
+        'staff.staffPresence': profile.dynamicFields?.staffPresence || profile.dynamicFields?.availability, 'staff.staffType': deriveReturnStaffType(teacher, profile), 'staff.employer': profile.dynamicFields?.employer,
         'staff.subjectBeingTaughtA': hasAssignedSubjects ? assignedSubjects[0] : profile.dynamicFields?.subjectBeingTaughtA,
         'staff.subjectBeingTaughtB': hasAssignedSubjects ? assignedSubjects[1] || '' : profile.dynamicFields?.subjectBeingTaughtB,
         'staff.subjectQualifiedToTeachA': hasAssignedSubjects ? assignedSubjects[0] : profile.dynamicFields?.subjectQualifiedToTeachA,
@@ -389,6 +388,21 @@ export class StaffTemplateService {
       });
     });
     if (!sheets.length || !columns.length) throw new BadRequestException('No usable header rows were found in the workbook');
+
+    const aiMappings = await this.fieldAi.interpretHeaders(columns.map((column) => column.columnLabel));
+    for (const column of columns) {
+      const exact = resolveExactCanonicalFieldKey(column.columnLabel);
+      const detected = detectCanonicalField(column.columnLabel);
+      const ai = aiMappings[column.columnLabel];
+      if (!exact && ai && (!detected || detected.confidence < 0.99)) {
+        column.validationRules = {
+          ...column.validationRules,
+          source: ai.key,
+          mappingConfidence: ai.confidence,
+          mappingOrigin: 'ai',
+        };
+      }
+    }
 
     const inferredStaffType = teachingSignals && nonTeachingSignals ? 'BOTH' : nonTeachingSignals ? 'NON_TEACHING' : 'TEACHING';
     const staffType = ['TEACHING', 'NON_TEACHING', 'BOTH'].includes(String(options.staffType || '').toUpperCase()) ? String(options.staffType).toUpperCase() : inferredStaffType;
@@ -1021,11 +1035,13 @@ export class StaffTemplateService {
     const dynamicFields = { ...((profile.dynamicFields as any) || {}) };
     const schoolData: Record<string, any> = {};
     let firstName: any;
+    let middleName: any;
     let surname: any;
     for (const [key, value] of Object.entries(fields)) {
       const sourceKey = resolveCanonicalFieldKey(columns.get(key) || { columnName: key });
       if (sourceKey === 'staff.surname') { surname = value; continue; }
       if (sourceKey === 'staff.firstName') { firstName = value; continue; }
+      if (sourceKey === 'staff.middleName') { middleName = value; continue; }
       if (sourceKey === 'staff.fullName') {
         profileData.teacherName = value || null;
       } else if (directFields[sourceKey]) {
@@ -1038,9 +1054,9 @@ export class StaffTemplateService {
         dynamicFields[sourceKey.replace(/^staff\./, '')] = value ?? null;
       }
     }
-    if (firstName !== undefined || surname !== undefined) {
-      const currentName = String(profile.teacherName || '').trim().split(/\s+/);
-      profileData.teacherName = `${firstName ?? currentName.slice(0, -1).join(' ')} ${surname ?? currentName[currentName.length - 1] ?? ''}`.trim();
+    if (firstName !== undefined || middleName !== undefined || surname !== undefined) {
+      const currentName = splitStaffName(profile.teacherName);
+      profileData.teacherName = [firstName ?? currentName.firstName, middleName ?? currentName.middleName, surname ?? currentName.surname].filter(Boolean).join(' ');
     }
     profileData.dynamicFields = dynamicFields;
     await this.prisma.staffHrProfile.update({ where: { staffId }, data: profileData });
@@ -1085,11 +1101,12 @@ export class StaffTemplateService {
       await this.prisma.staffHrProfile.update({ where: { staffId }, data: { teacherName: String(value || '').trim() } });
       return;
     }
-    if (key === 'staff.surname' || key === 'staff.firstName') {
-      const current = String(profile.teacherName || '').trim().split(/\s+/);
-      const firstName = key === 'staff.firstName' ? String(value || '') : current.slice(0, -1).join(' ');
-      const surname = key === 'staff.surname' ? String(value || '') : current.at(-1) || '';
-      await this.prisma.staffHrProfile.update({ where: { staffId }, data: { teacherName: `${firstName} ${surname}`.trim() } });
+    if (key === 'staff.surname' || key === 'staff.firstName' || key === 'staff.middleName') {
+      const current = splitStaffName(profile.teacherName);
+      const firstName = key === 'staff.firstName' ? String(value || '') : current.firstName;
+      const middleName = key === 'staff.middleName' ? String(value || '') : current.middleName;
+      const surname = key === 'staff.surname' ? String(value || '') : current.surname;
+      await this.prisma.staffHrProfile.update({ where: { staffId }, data: { teacherName: [firstName, middleName, surname].filter(Boolean).join(' ') } });
       return;
     }
     const dynamicFields = { ...((profile.dynamicFields as any) || {}), [key.replace(/^staff\./, '')]: value ?? null };

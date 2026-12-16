@@ -7,9 +7,11 @@ export interface CanonicalField {
 }
 
 const staffFields: CanonicalField[] = [
+  { key: 'return.serialNumber', label: 'Serial Number', scope: 'staff', type: 'number', aliases: ['sn', 's n', 'serial', 'serial no', 'serial number'] },
   { key: 'staff.fullName', label: 'Full Name', scope: 'staff', type: 'text', aliases: ['staff name', 'teacher name'] },
-  { key: 'staff.surname', label: 'Surname', scope: 'staff', type: 'text', aliases: ['last name'] },
-  { key: 'staff.firstName', label: 'First Name', scope: 'staff', type: 'text', aliases: ['given name'] },
+  { key: 'staff.surname', label: 'Surname', scope: 'staff', type: 'text', aliases: ['last name', 'employee surname', 'employee last name', 'employees surname', 'employees last name'] },
+  { key: 'staff.firstName', label: 'First Name', scope: 'staff', type: 'text', aliases: ['given name', 'employee first name', 'employees first name'] },
+  { key: 'staff.middleName', label: 'Middle Name', scope: 'staff', type: 'text', aliases: ['other name', 'other names', 'employee middle name', 'employees middle name'] },
   { key: 'staff.nrcNumber', label: 'NRC Number', scope: 'staff', type: 'text', aliases: ['nrc', 'nrc no.'] },
   { key: 'staff.manTsNumber', label: 'MAN/TS Number', scope: 'staff', type: 'text', aliases: ['man/ts no', 'ts number', 'man ts number'] },
   { key: 'staff.employeeNumber', label: 'Employee Number', scope: 'staff', type: 'text', aliases: ['employee no.', 'employee no'] },
@@ -17,13 +19,16 @@ const staffFields: CanonicalField[] = [
   { key: 'staff.gender', label: 'Sex', scope: 'staff', type: 'lookup', aliases: ['gender'] },
   { key: 'staff.firstAppointmentDate', label: 'Date of First Appointment to the Teaching Service', scope: 'staff', type: 'date', aliases: ['first appointment', 'date of first appointment'] },
   { key: 'staff.currentPostAppointmentDate', label: 'Date of Appointment to the Current Post', scope: 'staff', type: 'date', aliases: ['current post appointment', 'date of present appointment'] },
+  { key: 'staff.currentStation', label: 'Current Station', scope: 'staff', type: 'text', aliases: ['current station'] },
+  { key: 'staff.lengthOfStayAtCurrentStation', label: 'Length of Stay at Current Station', scope: 'staff', type: 'text', aliases: ['length of stay', 'length of stay at current station', 'stay at current station'] },
+  { key: 'staff.department', label: 'Department', scope: 'staff', type: 'text', aliases: ['dept', 'department'] },
   { key: 'staff.maritalStatus', label: 'Marital Status', scope: 'staff', type: 'lookup', aliases: ['marital status'] },
   { key: 'staff.differentlyAbled', label: 'Differently Abled', scope: 'staff', type: 'lookup', aliases: ['disability'] },
   { key: 'staff.nationality', label: 'Nationality', scope: 'staff', type: 'lookup', aliases: [] },
   { key: 'staff.substantivePosition', label: 'Substantive Position', scope: 'staff', type: 'lookup', aliases: ['substantive post'] },
   { key: 'staff.substantiveScale', label: 'Substantive Scale', scope: 'staff', type: 'text', aliases: ['substantive scale', 'scale'] },
   { key: 'staff.district', label: 'District Payroll Station', scope: 'staff', type: 'lookup', aliases: ['district payroll station', 'payroll district', 'staff district'] },
-  { key: 'staff.payrollPoint', label: 'Payroll Point (Station)', scope: 'staff', type: 'text', aliases: ['district payroll point', 'payroll point', 'payroll point station', 'payroll station', 'payrollpoint'] },
+  { key: 'staff.payrollPoint', label: 'Payroll Point (Station)', scope: 'staff', type: 'text', aliases: ['district payroll point', 'payroll point', 'payroll point station', 'payroll station', 'payrollpoint', 'paypoint station', 'pay point station'] },
   { key: 'staff.currentPosition', label: 'Current Position', scope: 'staff', type: 'lookup', aliases: ['position'] },
   { key: 'staff.highestLevelOfEducation', label: 'Highest Level of Education', scope: 'staff', type: 'lookup', aliases: ['highest academic'] },
   { key: 'staff.highestTeacherQualification', label: 'Highest Teacher Qualification', scope: 'staff', type: 'lookup', aliases: ['professional qualification'] },
@@ -31,7 +36,7 @@ const staffFields: CanonicalField[] = [
   { key: 'staff.inServiceTraining', label: 'Type of In-Service Training Attended (Include CPDs)', scope: 'staff', type: 'lookup', aliases: ['type of in-service training', 'type of in-service training attended'] },
   { key: 'staff.employmentStatus', label: 'Employment Status', scope: 'staff', type: 'lookup', aliases: ['status'] },
   { key: 'staff.mainGradeTaught', label: 'Main Grade Taught', scope: 'staff', type: 'lookup', aliases: ['grade level'] },
-  { key: 'staff.staffPresence', label: 'Staff Presence', scope: 'staff', type: 'lookup', aliases: ['staff presence (abscondement)'] },
+  { key: 'staff.staffPresence', label: 'Staff Presence', scope: 'staff', type: 'lookup', aliases: ['staff presence (abscondement)', 'employee availability', "employee's availability", 'availability'] },
   { key: 'staff.employer', label: 'Employer', scope: 'staff', type: 'lookup', aliases: [] },
   { key: 'staff.subjectBeingTaughtA', label: 'Subject Being Taught (A)', scope: 'staff', type: 'lookup', aliases: [] },
   { key: 'staff.subjectBeingTaughtB', label: 'Subject Being Taught (B)', scope: 'staff', type: 'lookup', aliases: [] },
@@ -63,9 +68,57 @@ const normalize = (label: string) => label.toLowerCase().replace(/&/g, ' and ').
 
 const tokens = (label: string) => new Set(normalize(label).split(/\s+/).filter(Boolean));
 
+const EXACT_ALIASES: Record<string, string> = {
+  'sn': 'return.serialNumber',
+  's n': 'return.serialNumber',
+  'serial': 'return.serialNumber',
+  'serial no': 'return.serialNumber',
+  'serial number': 'return.serialNumber',
+  'serialnumber': 'return.serialNumber',
+  'surname': 'staff.surname',
+  'last name': 'staff.surname',
+  'employee surname': 'staff.surname',
+  'employee last name': 'staff.surname',
+  'employee s surname': 'staff.surname',
+  'employee s last name': 'staff.surname',
+  'first name': 'staff.firstName',
+  'employee first name': 'staff.firstName',
+  'employee s first name': 'staff.firstName',
+  'middle name': 'staff.middleName',
+  'employee middle name': 'staff.middleName',
+  'employee s middle name': 'staff.middleName',
+  'other names': 'staff.middleName',
+  'employee number': 'staff.employeeNumber',
+  'employee no': 'staff.employeeNumber',
+  'employee s number': 'staff.employeeNumber',
+  'current station': 'staff.currentStation',
+  'length of stay at current station': 'staff.lengthOfStayAtCurrentStation',
+  'dept': 'staff.department',
+  'department': 'staff.department',
+  'availability': 'staff.staffPresence',
+  'employee availability': 'staff.staffPresence',
+  "employee's availability": 'staff.staffPresence',
+  'employee s availability': 'staff.staffPresence',
+  'paypoint station': 'staff.payrollPoint',
+  'pay point station': 'staff.payrollPoint',
+  'school name': 'school.name',
+  'name of school': 'school.name',
+  'district': 'school.district',
+};
+
+export function resolveExactCanonicalFieldKey(label: string): string | null {
+  const candidate = normalize(String(label || ''));
+  return EXACT_ALIASES[candidate] || null;
+}
+
 export function detectCanonicalField(label: string): { field: CanonicalField; confidence: number } | null {
   const candidate = normalize(label);
   if (!candidate) return null;
+  const exactKey = resolveExactCanonicalFieldKey(candidate);
+  if (exactKey) {
+    const exactField = CANONICAL_HR_FIELDS.find((field) => field.key === exactKey);
+    if (exactField) return { field: exactField, confidence: 1 };
+  }
   let best: { field: CanonicalField; confidence: number } | null = null;
   for (const field of CANONICAL_HR_FIELDS) {
     const aliases = [field.label, field.key.split('.').pop() || '', ...field.aliases].map(normalize).filter(Boolean);
@@ -88,14 +141,49 @@ export function detectCanonicalField(label: string): { field: CanonicalField; co
 }
 
 export function resolveCanonicalFieldKey(column: { columnName?: string; columnLabel?: string; validationRules?: any }): string {
+  const label = String(column.columnLabel || column.columnName || '');
   const configuredSource = column.validationRules?.source;
-  const detectedMatch = detectCanonicalField(String(column.columnLabel || column.columnName || ''));
-  const normalizedLabel = normalize(String(column.columnLabel || ''));
-  if (['sn', 'serial', 'serial number', 'serialnumber'].includes(normalizedLabel)) return 'return.serialNumber';
+  const manualSource = column.validationRules?.manualSource === true;
+  const exact = resolveExactCanonicalFieldKey(label);
+  if (exact && !manualSource) return exact;
+  const detectedMatch = detectCanonicalField(label);
   const detected = detectedMatch?.field.key;
-  if (typeof configuredSource === 'string' && configuredSource && !configuredSource.startsWith('unmapped.') && !/^field_\d+$/i.test(configuredSource)) return configuredSource;
+  if (typeof configuredSource === 'string' && configuredSource && !configuredSource.startsWith('unmapped.') && !/^field_\d+$/i.test(configuredSource) && configuredSource !== 'staff.station') return configuredSource;
   if (detectedMatch?.confidence >= 0.99) return detected;
   return detected || (typeof configuredSource === 'string' && configuredSource) || String(column.columnName || '');
+}
+
+export function normalizeReturnStaffType(value: any): 'TEACHING' | 'NON_TEACHING' | null {
+  const normalized = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (['NONTEACHING', 'NONTEACHINGSTAFF', 'SUPPORT', 'SUPPORTSTAFF', 'AUXILIARY', 'ADMIN', 'ADMINISTRATIVE'].includes(normalized)) return 'NON_TEACHING';
+  if (['TEACHING', 'TEACHER', 'TEACHINGSTAFF'].includes(normalized)) return 'TEACHING';
+  return null;
+}
+
+export function deriveReturnStaffType(teacher: any, profile?: any): 'TEACHING' | 'NON_TEACHING' {
+  return normalizeReturnStaffType(teacher?.staffType) || normalizeReturnStaffType(profile?.dynamicFields?.staffType) || normalizeReturnStaffType(profile?.employmentType) || 'TEACHING';
+}
+
+export function splitStaffName(value: any) {
+  const parts = String(value || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return { firstName: parts[0] || '', middleName: '', surname: '' };
+  return { firstName: parts[0], middleName: parts.slice(1, -1).join(' '), surname: parts[parts.length - 1] };
+}
+
+export function calculateLengthOfStay(value: any): string {
+  if (!value) return '';
+  const start = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(start.getTime())) return '';
+  const end = new Date();
+  let months = (end.getFullYear() - start.getFullYear()) * 12 + end.getMonth() - start.getMonth();
+  if (end.getDate() < start.getDate()) months -= 1;
+  if (months < 0) return '';
+  const years = Math.floor(months / 12);
+  const remainingMonths = months % 12;
+  const parts: string[] = [];
+  if (years) parts.push(`${years} year${years === 1 ? '' : 's'}`);
+  if (remainingMonths) parts.push(`${remainingMonths} month${remainingMonths === 1 ? '' : 's'}`);
+  return parts.join(' ') || 'Less than 1 month';
 }
 
 export const MOE_TEACHING_FIELDS = [
