@@ -405,23 +405,112 @@ export class StaffTemplateService {
   }
 
   private detectWorkbookHeader(worksheet: ExcelJS.Worksheet) {
-    let best = { row: 1, headers: [] as string[], score: 0 };
+    let best = { row: 1, headers: [] as string[], score: -1 };
     const limit = Math.min(worksheet.rowCount, 30);
     for (let rowNumber = 1; rowNumber <= limit; rowNumber++) {
       const row = worksheet.getRow(rowNumber);
       const headers: string[] = [];
+      const labelCounts = new Map<string, number>();
       let nonEmpty = 0;
       let mapped = 0;
       for (let column = 1; column <= Math.max(row.cellCount, worksheet.columnCount); column++) {
         const value = row.getCell(column).value;
         const label = value === null || value === undefined ? '' : String(typeof value === 'object' && 'text' in (value as any) ? (value as any).text : value).trim();
         headers[column - 1] = label;
-        if (label) { nonEmpty++; if (detectCanonicalField(label)) mapped++; }
+        if (!label) continue;
+        nonEmpty++;
+        const normalizedLabel = label.replace(/\s+/g, ' ').trim().toLowerCase();
+        labelCounts.set(normalizedLabel, (labelCounts.get(normalizedLabel) || 0) + 1);
+        if (detectCanonicalField(label)) mapped++;
       }
-      const score = nonEmpty + mapped * 2;
-      if (nonEmpty >= 2 && score > best.score) best = { row: rowNumber, headers, score };
+      const uniqueLabels = labelCounts.size;
+      if (nonEmpty < 2 || uniqueLabels < 2 || this.isWorkbookTitleRow(headers, labelCounts)) continue;
+      const score = uniqueLabels * 3 + mapped * 2 - (nonEmpty - uniqueLabels) * 2;
+      if (score > best.score) best = { row: rowNumber, headers, score };
     }
-    return best;
+    return best.score < 0 ? { row: 1, headers: [], score: 0 } : best;
+  }
+
+  private isWorkbookTitleLabel(label: string) {
+    const normalized = String(label || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return /sp\s*pmec|\btemplate\b.*\bsubmission\b.*\bstaff\b.*\breturns?\b|\bstaff returns?\b.*\bfinal\b/i.test(normalized);
+  }
+
+  private isWorkbookTitleRow(labels: string[], labelCounts: Map<string, number>) {
+    const nonEmpty = labels.filter(Boolean).length;
+    if (nonEmpty < 2 || labelCounts.size < 2) return true;
+    const repeatedLabels = Math.max(0, ...labelCounts.values());
+    const titleLabels = labels.filter((label) => this.isWorkbookTitleLabel(label)).length;
+    if (titleLabels > 0 && nonEmpty - titleLabels < 2) return true;
+    return repeatedLabels > 1 && labelCounts.size / nonEmpty < 0.6;
+  }
+
+  private isCorruptImportedTemplate(template: any) {
+    const config = template?.config as any;
+    if (!config?.workbookAssetUrl && !config?.workbookAsset) return false;
+    const labels = (template?.columns || [])
+      .map((column: any) => String(column?.columnLabel || '').replace(/\s+/g, ' ').trim().toLowerCase())
+      .filter(Boolean);
+    if (labels.length < 3) return false;
+    const distinctLabels = new Set(labels).size;
+    const titleLabels = labels.filter((label) => this.isWorkbookTitleLabel(label)).length;
+    return distinctLabels <= 2 || titleLabels / labels.length > 0.6;
+  }
+
+  private async repairImportedTemplateHeaders(template: any) {
+    const config = this.normalizeTemplateConfig(template?.config) as any;
+    const workbook = new ExcelJS.Workbook();
+    if (config?.workbookAssetUrl) {
+      const response = await fetch(config.workbookAssetUrl);
+      if (!response.ok) return;
+      await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
+    } else if (config?.workbookAsset) {
+      const assetDirectory = process.env.HR_PROFILE_DOCS_DIR || path.join(process.cwd(), 'hr_profile_docs');
+      await workbook.xlsx.readFile(path.join(assetDirectory, config.workbookAsset));
+    } else {
+      return;
+    }
+
+    const updates: any[] = [];
+    let configChanged = false;
+    for (const [index, sheet] of (config.sheets || []).entries()) {
+      const worksheet = workbook.getWorksheet(String(sheet?.name || sheet?.label || '')) || workbook.worksheets[index];
+      if (!worksheet) continue;
+      const header = this.detectWorkbookHeader(worksheet);
+      if (!header.headers.length) continue;
+      if (Number(sheet.headerRow) !== header.row) {
+        sheet.headerRow = header.row;
+        sheet.dataStartRow = header.row + 1;
+        configChanged = true;
+      }
+      const sheetColumns = (template?.columns || []).filter((column: any) =>
+        String((column.validationRules as any)?.sheetKey || 'main') === String(sheet.key || 'main'),
+      );
+      for (const column of sheetColumns) {
+        const label = String(header.headers[Number(column.columnOrder || 0)] || '').trim();
+        if (!label || String(column.columnLabel || '').trim() === label) continue;
+        const match = detectCanonicalField(label);
+        updates.push(this.prisma.staffReturnColumn.update({
+          where: { id: column.id },
+          data: {
+            columnLabel: label,
+            validationRules: {
+              ...((column.validationRules as any) || {}),
+              source: match?.field.key || `unmapped.${sheet.key || 'main'}.${Number(column.columnOrder || 0) + 1}`,
+              sourceHeader: label,
+              mappingConfidence: match?.confidence || 0,
+            },
+          },
+        }));
+      }
+    }
+    if (configChanged) {
+      updates.push(this.prisma.staffReturnTemplate.update({
+        where: { id: template.id },
+        data: { config: config as any },
+      }));
+    }
+    if (updates.length) await this.prisma.$transaction(updates);
   }
 
   async findAllTemplates(schoolId: string) {
@@ -446,6 +535,20 @@ export class StaffTemplateService {
 
     if (!template || template.schoolId !== schoolId) {
       throw new NotFoundException('Template not found');
+    }
+
+    if (this.isCorruptImportedTemplate(template)) {
+      await this.repairImportedTemplateHeaders(template).catch((error) =>
+        this.logger.warn(`Could not repair imported template headers: ${error.message}`),
+      );
+      const repaired = await this.prisma.staffReturnTemplate.findUnique({
+        where: { id },
+        include: {
+          columns: { orderBy: { columnOrder: 'asc' } },
+          submissions: { orderBy: { createdAt: 'desc' }, take: 10 },
+        },
+      });
+      if (repaired) return { ...repaired, config: this.normalizeTemplateConfig(repaired.config) };
     }
 
     return { ...template, config: this.normalizeTemplateConfig(template.config) };
