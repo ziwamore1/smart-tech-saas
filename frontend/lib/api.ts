@@ -481,7 +481,7 @@ export const superAdminApi = {
   deactivateSchool: (id: string) => 
     api.post(`/super-admin/schools/${id}/deactivate`),
   
-  updateSubscription: (id: string, data: { subscriptionStatus?: string; trialEndsAt?: Date }) => 
+  updateSubscription: (id: string, data: { subscriptionStatus?: string; trialEndsAt?: Date | null; isActive?: boolean }) =>
     api.put(`/super-admin/schools/${id}/subscription`, data),
   
   createDirector: (schoolId: string, data: {

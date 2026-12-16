@@ -52,6 +52,9 @@ export default function SchoolDetailsPage() {
   const [directorSubmitting, setDirectorSubmitting] = useState(false);
   const [sendingLogin, setSendingLogin] = useState<string | null>(null);
   const [loginSent, setLoginSent] = useState<string | null>(null);
+  const [trialEndDraft, setTrialEndDraft] = useState('');
+  const [trialUpdating, setTrialUpdating] = useState(false);
+  const [trialMessage, setTrialMessage] = useState('');
 
   const handleSendLogin = async (directorId: string) => {
     setSendingLogin(directorId);
@@ -84,13 +87,45 @@ export default function SchoolDetailsPage() {
     try {
       setLoading(true);
       const response = await superAdminApi.getSchool(schoolId);
-      setSchool(response.data?.data || response.data);
+      const loadedSchool = response.data?.data || response.data;
+      setSchool(loadedSchool);
+      setTrialEndDraft(loadedSchool?.trialEndsAt ? new Date(loadedSchool.trialEndsAt).toISOString().slice(0, 10) : '');
       await loadDirectors();
     } catch (error) {
       console.error('Failed to load school:', error);
     } finally {
       setLoading(false);
     }
+  };
+
+  const setTrialFromDays = (days: number) => {
+    const expiry = new Date(Date.now() + days * 86400000);
+    setTrialEndDraft(expiry.toISOString().slice(0, 10));
+  };
+
+  const saveTrialPeriod = async () => {
+    if (!trialEndDraft) { setTrialMessage('Choose a trial expiry date.'); return; }
+    setTrialUpdating(true);
+    setTrialMessage('');
+    try {
+      await superAdminApi.updateSubscription(schoolId, { subscriptionStatus: 'trial', trialEndsAt: new Date(`${trialEndDraft}T23:59:59`), isActive: true });
+      setTrialMessage('Trial period saved.');
+      await loadSchool();
+    } catch (error: any) {
+      setTrialMessage(error?.response?.data?.message || 'Could not update the trial period.');
+    } finally { setTrialUpdating(false); }
+  };
+
+  const activateSchoolFully = async () => {
+    setTrialUpdating(true);
+    setTrialMessage('');
+    try {
+      await superAdminApi.updateSubscription(schoolId, { subscriptionStatus: 'active', trialEndsAt: null, isActive: true });
+      setTrialMessage('School account activated fully.');
+      await loadSchool();
+    } catch (error: any) {
+      setTrialMessage(error?.response?.data?.message || 'Could not activate the school account.');
+    } finally { setTrialUpdating(false); }
   };
 
   const loadDirectors = async () => {
@@ -173,10 +208,15 @@ export default function SchoolDetailsPage() {
           </div>
           <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 0 36px' }}>School Details</p>
         </div>
-        <span style={{ padding: '6px 14px', fontSize: '13px', fontWeight: 600, borderRadius: '20px', background: school.subscriptionStatus === 'active' ? '#d1fae5' : '#fef3c7', color: school.subscriptionStatus === 'active' ? '#059669' : '#d97706', textTransform: 'capitalize' }}>
-          {school.subscriptionStatus || 'active'}
-        </span>
-      </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span style={{ padding: '6px 14px', fontSize: '13px', fontWeight: 600, borderRadius: '20px', background: school.subscriptionStatus === 'active' ? '#d1fae5' : '#fef3c7', color: school.subscriptionStatus === 'active' ? '#059669' : '#d97706', textTransform: 'capitalize' }}>
+            {school.subscriptionStatus || 'active'}
+          </span>
+          <button type="button" onClick={() => setActiveTab('subscription')} style={{ padding: '9px 14px', background: school.subscriptionStatus === 'trial' ? gradBlue : '#fff', color: school.subscriptionStatus === 'trial' ? '#fff' : '#1d4ed8', border: school.subscriptionStatus === 'trial' ? 'none' : '1px solid #bfdbfe', borderRadius: '9px', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}>
+            <i className="fa fa-clock" style={{ marginRight: 6 }}></i>{school.subscriptionStatus === 'trial' ? 'Manage Trial' : 'Manage Subscription'}
+          </button>
+           </div>
+         </div>
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '4px', borderBottom: '1px solid #e8ddd0' }}>
@@ -196,7 +236,7 @@ export default function SchoolDetailsPage() {
               textTransform: 'capitalize',
             }}
           >
-            {tab === 'directors' ? `Directors (${directors.length})` : tab}
+            {tab === 'directors' ? `Directors (${directors.length})` : tab === 'subscription' ? 'Subscription & Trial' : 'Details'}
           </button>
         ))}
       </div>
@@ -361,7 +401,7 @@ export default function SchoolDetailsPage() {
                     <label style={{ fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '6px', display: 'block' }}>Confirm Password *</label>
                     <input required type="password" value={directorForm.confirmPassword} onChange={(e) => setDirectorForm({ ...directorForm, confirmPassword: e.target.value })} style={inputStyle} />
                   </div>
-                  <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
+             <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
                     <button type="button" onClick={() => setShowDirectorForm(false)} style={{ flex: 1, padding: '12px', background: '#fefcf9', border: '1px solid #d1d5db', borderRadius: '10px', color: '#374151', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
                     <button type="submit" disabled={directorSubmitting} style={{ flex: 1, padding: '12px', background: gradGreen, color: 'white', borderRadius: '10px', border: 'none', fontSize: '14px', fontWeight: 600, cursor: directorSubmitting ? 'not-allowed' : 'pointer', opacity: directorSubmitting ? 0.6 : 1 }}>
                       {directorSubmitting ? 'Adding...' : 'Add Director'}
@@ -399,9 +439,22 @@ export default function SchoolDetailsPage() {
               </button>
               <button style={{ padding: '10px 18px', background: gradBlue, borderRadius: '10px', border: 'none', color: 'white', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
                 <i className="fa fa-credit-card" style={{ marginRight: '6px' }}></i> Change Plan
-              </button>
-            </div>
-          </div>
+               </button>
+             </div>
+             <div style={{ marginTop: '18px', padding: '18px', borderRadius: '12px', background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+               <h3 style={{ margin: '0 0 6px', color: '#1e3a8a', fontSize: '16px' }}>Trial Period Controls</h3>
+               <p style={{ margin: '0 0 12px', color: '#1e40af', fontSize: '13px', lineHeight: 1.5 }}>Set or extend this school&apos;s trial independently. The assigned package is retained.</p>
+               <input type="date" value={trialEndDraft} min={new Date().toISOString().slice(0, 10)} onChange={e => setTrialEndDraft(e.target.value)} style={inputStyle} />
+               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
+                 {[30, 60, 90, 180, 365].map(days => <button key={days} type="button" onClick={() => setTrialFromDays(days)} style={{ padding: '6px 9px', border: '1px solid #93c5fd', borderRadius: '7px', background: '#fff', color: '#1d4ed8', cursor: 'pointer', fontSize: '12px' }}>{days} days</button>)}
+               </div>
+               <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
+                 <button type="button" onClick={saveTrialPeriod} disabled={trialUpdating} style={{ padding: '9px 12px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: '8px', cursor: trialUpdating ? 'not-allowed' : 'pointer', fontWeight: 600 }}>{trialUpdating ? 'Saving...' : 'Save / Extend Trial'}</button>
+                 <button type="button" onClick={activateSchoolFully} disabled={trialUpdating} style={{ padding: '9px 12px', background: '#059669', color: '#fff', border: 'none', borderRadius: '8px', cursor: trialUpdating ? 'not-allowed' : 'pointer', fontWeight: 600 }}>Activate Fully</button>
+               </div>
+               {trialMessage && <p style={{ margin: '10px 0 0', color: trialMessage.toLowerCase().includes('could not') || trialMessage.toLowerCase().includes('choose') ? '#b91c1c' : '#166534', fontSize: '12px' }}>{trialMessage}</p>}
+             </div>
+           </div>
         </div>
       )}
       {/* Institution Type Editor Modal */}
