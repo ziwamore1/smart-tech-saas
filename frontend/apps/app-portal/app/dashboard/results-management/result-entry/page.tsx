@@ -308,7 +308,6 @@ function ResultEntryContent() {
     setDirtyCells(new Set());
     setAbsentCells(new Set());
     setAbsentCodes({});
-    setSheetId(null);
   }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, entryMode]);
 
   useEffect(() => {
