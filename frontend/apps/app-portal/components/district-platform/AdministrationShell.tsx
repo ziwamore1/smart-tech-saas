@@ -73,7 +73,8 @@ export function AdministrationShell({ children }: { children: ReactNode }) {
             <div><span className="admin-eyebrow">National education administration</span><h1>{pathname === '/administration' ? 'Command centre' : navigation.find((item) => active(item.href))?.label || 'Workspace'}</h1></div>
           </div>
           <div className="admin-topbar-actions">
-            <Link href="/administration/settings" className="admin-theme-chip"><span style={{ background: theme.accent }} />{theme.name}</Link>
+             {isSuperAdmin && <Link href="/super-admin" className="admin-superadmin-return"><ShieldCheck size={15} /> SuperAdmin Platform</Link>}
+             <Link href="/administration/settings" className="admin-theme-chip"><span style={{ background: theme.accent }} />{theme.name}</Link>
             <div className="admin-user-menu"><div className="admin-avatar">{initials(user?.firstName, user?.lastName)}</div><div className="admin-user-copy"><strong>{displayName}</strong><span>{role}</span></div></div>
             <button className="admin-icon-button" onClick={() => { logout(); router.push('/login'); }} aria-label="Sign out" title="Sign out"><LogOut size={18} /></button>
           </div>

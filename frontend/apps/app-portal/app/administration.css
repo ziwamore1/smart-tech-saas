@@ -54,6 +54,7 @@ button:disabled { cursor: wait; }
 .admin-eyebrow { color: var(--district-muted); font-size: 10px; font-weight: 760; letter-spacing: .12em; text-transform: uppercase; }
 .admin-mobile-menu { display: none; border: 0; color: var(--district-primary); background: transparent; }
 .admin-theme-chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 11px; color: var(--district-muted); background: color-mix(in srgb, var(--district-surface) 75%, transparent); border: 1px solid var(--district-border); border-radius: 999px; font-size: 11px; font-weight: 650; text-decoration: none; }
+.admin-superadmin-return { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; color: var(--district-primary); background: color-mix(in srgb, var(--district-accent) 9%, transparent); border: 1px solid color-mix(in srgb, var(--district-accent) 26%, transparent); border-radius: 999px; font-size: 11px; font-weight: 750; text-decoration: none; white-space: nowrap; }
 .admin-theme-chip span { width: 9px; height: 9px; display: block; border-radius: 50%; box-shadow: 0 0 0 3px var(--district-glow); }
 .admin-user-menu { display: flex; align-items: center; gap: 9px; }
 .admin-avatar { width: 34px; height: 34px; display: grid; place-items: center; color: white; background: linear-gradient(135deg, var(--district-primary), var(--district-accent)); border-radius: 10px; font-size: 11px; font-weight: 800; }
@@ -127,6 +128,8 @@ html[data-district-theme='transparent-civic'] .admin-card { box-shadow: 0 18px 4
   .admin-topbar { align-items: flex-start; }
   .admin-topbar-actions { gap: 8px; }
   .admin-theme-chip { display: none; }
+  .admin-superadmin-return { padding: 8px; font-size: 0; }
+  .admin-superadmin-return svg { width: 17px; height: 17px; }
   .admin-page-heading { display: block; }
   .admin-content { padding-inline: 15px; }
   .admin-stat-grid { grid-template-columns: 1fr; }.admin-welcome { grid-template-columns: auto 1fr; }.admin-guide-dismiss { grid-column: 2; justify-self: start; }.admin-page-heading .admin-export-actions { margin-top: 16px; }.admin-authority-banner { flex-wrap: wrap; }.admin-authority-banner .admin-status-pill { margin-left: 47px; }.admin-report-library-grid { grid-template-columns: 1fr; }.admin-library-toolbar { align-items: stretch; flex-direction: column; }.admin-search { width: 100%; }.admin-report-detail-body { grid-template-columns: 1fr; gap: 24px; }.admin-request-row { grid-template-columns: 1fr 45px; }.admin-request-status { grid-column: 1 / -1; }.admin-request-count { text-align: left; }.admin-theme-grid, .admin-help-grid { grid-template-columns: 1fr; }.admin-customizer { display: block; }.admin-color-controls { margin-top: 17px; }.admin-theme-settings-heading, .admin-theme-preview-head { display: block; }.admin-theme-settings-heading > .admin-status-pill, .admin-theme-preview-head > span { margin-top: 12px; }.admin-help-badge { margin-top: 14px; }
