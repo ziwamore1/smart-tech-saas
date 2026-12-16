@@ -450,6 +450,10 @@ export class ResultsManagementService {
       students = resultsWithStudents.map((r) => r.student).filter(Boolean);
     }
 
+    if (sheet.examType === 'END_TERM' && students.length > 0) {
+      await this.clearIncompleteCrossExamAggregates(sheet.classId, sheet.termId, students.map((student) => student.id));
+    }
+
     let computedResults: any[] = await this.prisma.computedResult.findMany({
       where: {
         studentId: { in: students.map((s) => s.id) },
@@ -538,6 +542,45 @@ export class ResultsManagementService {
 
       }),
     };
+  }
+
+  private async clearIncompleteCrossExamAggregates(classId: string, termId: string, studentIds: string[]) {
+    const configs = await this.prisma.termAssessmentConfiguration.findMany({
+      where: { classId, termId },
+      include: { assessmentDef: { select: { examType: true } } },
+    });
+    const crossExamSubjects = new Map<string, typeof configs>();
+    for (const config of configs) {
+      const current = crossExamSubjects.get(config.subjectId) || [];
+      current.push(config);
+      crossExamSubjects.set(config.subjectId, current);
+    }
+
+    const incompleteSubjectIds = [...crossExamSubjects.entries()]
+      .filter(([, subjectConfigs]) => {
+        const examTypes = new Set(subjectConfigs.map((config) => normalizeExamType(config.assessmentDef.examType)));
+        const totalWeight = subjectConfigs.reduce((sum, config) => sum + (config.weightPercentage || 0), 0);
+        return examTypes.size > 1 && examTypes.has('END_TERM') && totalWeight === 100;
+      })
+      .map(([subjectId]) => subjectId);
+    if (!incompleteSubjectIds.length) return;
+
+    const [computed, componentResults] = await Promise.all([
+      this.prisma.computedResult.findMany({
+        where: { classId, termId, studentId: { in: studentIds }, subjectId: { in: incompleteSubjectIds }, examType: 'END_TERM', finalPercentage: { not: null } },
+        select: { id: true, studentId: true, subjectId: true },
+      }),
+      this.prisma.studentAssessmentResult.findMany({
+        where: { classId, termId, studentId: { in: studentIds }, subjectId: { in: incompleteSubjectIds }, OR: [{ rawScore: { not: null } }, { isAbsent: true }] },
+        select: { studentId: true, subjectId: true, assessmentDefId: true, rawScore: true, isAbsent: true },
+      }),
+    ]);
+    const resultKeys = new Set(componentResults.map((result) => `${result.studentId}:${result.subjectId}:${result.assessmentDefId}`));
+    const staleIds = computed.filter((result) => {
+      const subjectConfigs = crossExamSubjects.get(result.subjectId) || [];
+      return subjectConfigs.some((config) => !resultKeys.has(`${result.studentId}:${result.subjectId}:${config.assessmentDefId}`));
+    }).map((result) => result.id);
+    if (staleIds.length) await this.prisma.computedResult.deleteMany({ where: { id: { in: staleIds } } });
   }
 
   async getSheetSubjects(sheetId: string) {

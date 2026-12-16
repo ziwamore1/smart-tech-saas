@@ -553,6 +553,53 @@ export class AssessmentEngineService {
           return result && result.isAbsent && result.rawScore == null;
         });
 
+      // A cross-exam END_TERM result is the final aggregate, not a partial
+      // Mid-Term score normalized by the weight entered so far. Keep it empty
+      // until every configured exam component has been entered.
+      if (crossExamAggregate && !allFilled) {
+        await this.prisma.computedResult.upsert({
+          where: {
+            studentId_subjectId_termId_examType: {
+              studentId: enrollment.studentId,
+              subjectId,
+              termId,
+              examType: 'END_TERM',
+            },
+          },
+          update: {
+            classId,
+            schoolId,
+            totalRawScore: null,
+            totalWeightedScore: null,
+            finalPercentage: null,
+            finalGrade: null,
+            finalRemark: null,
+            points: null,
+            isAbsent: false,
+            status: 'PENDING',
+            computedAt: null,
+          },
+          create: {
+            studentId: enrollment.studentId,
+            subjectId,
+            termId,
+            examType: 'END_TERM',
+            classId,
+            schoolId,
+            totalRawScore: null,
+            totalWeightedScore: null,
+            finalPercentage: null,
+            finalGrade: null,
+            finalRemark: null,
+            points: null,
+            isAbsent: false,
+            status: 'PENDING',
+            computedAt: null,
+          },
+        });
+        return;
+      }
+
       if (totalWeight > 0) {
         await this.prisma.computedResult.upsert({
           where: {
