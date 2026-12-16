@@ -226,7 +226,7 @@ export class StaffTemplateService {
       const hasAssignedSubjects = assignedSubjects.length > 0;
       const canonical: Record<string, any> = {
         'staff.surname': name.surname, 'staff.firstName': name.firstName, 'staff.middleName': name.middleName,
-        'staff.nrcNumber': profile.nrcNumber, 'staff.manTsNumber': profile.tsNumber, 'staff.employeeNumber': profile.employeeNumber,
+        'staff.nrcNumber': profile.nrcNumber, 'staff.manTsNumber': profile.tsNumber, 'staff.employeeNumber': teacher?.employeeNo || profile.employeeNumber,
         'staff.dateOfBirth': profile.dateOfBirth, 'staff.gender': profile.gender, 'staff.firstAppointmentDate': profile.dateOfFirstAppointment,
         'staff.currentPostAppointmentDate': profile.dateOfPresentAppointment, 'staff.maritalStatus': profile.maritalStatus,
         'staff.differentlyAbled': profile.dynamicFields?.differentlyAbled, 'staff.nationality': profile.nationality,
@@ -826,10 +826,18 @@ export class StaffTemplateService {
     const template = await this.prisma.staffReturnTemplate.findUnique({ where: { id: existing.templateId }, select: { schoolId: true } });
     if (!template || template.schoolId !== schoolId) throw new NotFoundException('Column not found');
 
+    const exactSource = data.columnLabel ? resolveExactCanonicalFieldKey(data.columnLabel) : null;
+    const validationRules = data.validationRules !== undefined
+      ? data.validationRules
+      : exactSource
+        ? { ...((existing.validationRules as any) || {}), source: exactSource, manualSource: false }
+        : undefined;
+    const resolvedColumnName = exactSource || data.columnName;
+
     return this.prisma.staffReturnColumn.update({
       where: { id },
       data: {
-        columnName: data.columnName,
+        columnName: resolvedColumnName,
         columnLabel: data.columnLabel,
         columnOrder: data.columnOrder,
         dataType: data.dataType,
@@ -842,7 +850,7 @@ export class StaffTemplateService {
         backgroundColor: data.backgroundColor,
         defaultValue: data.defaultValue,
         options: data.options !== undefined ? (data.options as any) : undefined,
-        validationRules: data.validationRules !== undefined ? (data.validationRules as any) : undefined,
+        validationRules: validationRules as any,
       },
     });
   }

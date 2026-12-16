@@ -226,13 +226,10 @@ export default function StaffRecordsPage() {
          .staff-detected-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
          .staff-canonical-table-wrap { width: 100%; max-width: 100%; overflow: hidden; }
          .returns-template-tab { width: 100%; min-width: 0; }
-         .template-configurator { display: flex; gap: 16px; width: 100%; min-width: 0; align-items: flex-start; }
+         .template-configurator { display: flex; gap: 16px; }
          .template-configurator-sidebar { width: 280px; flex: 0 0 280px; }
-         .template-configurator-main { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
-         .template-column-editor { width: 100%; table-layout: fixed; }
-         .template-column-editor th, .template-column-editor td { overflow: hidden; overflow-wrap: anywhere; }
-         .template-preview-scroll { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
-         .template-preview-scroll table { width: max-content; min-width: 100%; }
+         .template-configurator-main { flex: 1; }
+         .template-preview-scroll { overflow-x: auto; }
          @media (max-width: 900px) {
            .template-configurator { flex-direction: column; }
            .template-configurator-sidebar { width: 100%; flex-basis: auto; }
@@ -1178,7 +1175,7 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
                   <div style={{ textAlign: 'center', color: '#6b7280', padding: 20, fontSize: 13 }}>No columns. Add a column to start building your return template.</div>
                 ) : (
                   <div>
-                     <table className="hr-returns-table template-column-editor" style={{ fontSize: 13 }}>
+                    <table className="hr-returns-table" style={{ fontSize: 13 }}>
                       <thead>
                         <tr style={{ background: '#f9f5f0', textAlign: 'left' }}>
                           <th style={{ padding: '8px 10px', fontWeight: 600, width: 40 }}>#</th>

@@ -43,7 +43,7 @@ export class StaffRecordsService {
 
     const teachers = await this.prisma.teacher.findMany({
       where: { schoolId },
-      select: { id: true, staffType: true, department: true, departmentRel: { select: { name: true } }, user: { select: { firstName: true, lastName: true, email: true, phone: true } } },
+      select: { id: true, employeeNo: true, staffType: true, department: true, departmentRel: { select: { name: true } }, user: { select: { firstName: true, lastName: true, email: true, phone: true } } },
     });
     const teacherById = new Map(teachers.map((teacher) => [teacher.id, teacher]));
     return profiles.map((profile) => {
@@ -51,6 +51,7 @@ export class StaffRecordsService {
       const staffType = deriveReturnStaffType(teacher, profile);
       return {
         ...profile,
+        employeeNumber: teacher?.employeeNo || profile.employeeNumber,
         staffType,
         department: teacher?.department || teacher?.departmentRel?.name || (profile.dynamicFields as any)?.department || null,
         fullName: profile.teacherName || `${teacher?.user?.firstName || ''} ${teacher?.user?.lastName || ''}`.trim() || null,

@@ -145,9 +145,8 @@ export function detectCanonicalField(label: string): { field: CanonicalField; co
 export function resolveCanonicalFieldKey(column: { columnName?: string; columnLabel?: string; validationRules?: any }): string {
   const label = String(column.columnLabel || column.columnName || '');
   const configuredSource = column.validationRules?.source;
-  const manualSource = column.validationRules?.manualSource === true;
   const exact = resolveExactCanonicalFieldKey(label);
-  if (exact && !manualSource) return exact;
+  if (exact) return exact;
   const detectedMatch = detectCanonicalField(label);
   const detected = detectedMatch?.field.key;
   if (typeof configuredSource === 'string' && configuredSource && !configuredSource.startsWith('unmapped.') && !/^field_\d+$/i.test(configuredSource) && configuredSource !== 'staff.station') return configuredSource;
