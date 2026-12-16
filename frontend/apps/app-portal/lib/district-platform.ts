@@ -145,8 +145,10 @@ export const MINISTRY_ALIGNED_REPORT_FORMATS = [
 export type ReportOutputFormat = 'PDF' | 'XLSX' | 'CSV' | 'JSON';
 
 export function unwrapDistrictData<T>(response: { data?: unknown }): T {
-  const value: any = response?.data;
-  return (value?.data ?? value) as T;
+  // The Axios response interceptor already removes the transport envelope.
+  // Keep payload objects that legitimately contain a `data` property, such as
+  // paginated registry responses.
+  return response?.data as T;
 }
 
 export function csvFromRows(rows: Array<Record<string, unknown>>): string {
