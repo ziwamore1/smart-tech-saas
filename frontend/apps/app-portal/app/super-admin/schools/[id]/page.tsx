@@ -266,10 +266,16 @@ export default function SchoolDetailsPage() {
           </div>
           <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 0 36px' }}>School Details</p>
         </div>
-        <span style={{ padding: '6px 14px', fontSize: '13px', fontWeight: 600, borderRadius: '20px', background: school.subscriptionStatus === 'active' ? '#d1fae5' : '#fef3c7', color: school.subscriptionStatus === 'active' ? '#059669' : '#d97706', textTransform: 'capitalize' }}>
-          {school.subscriptionStatus || 'active'}
-        </span>
-      </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span style={{ padding: '6px 14px', fontSize: '13px', fontWeight: 600, borderRadius: '20px', background: school.subscriptionStatus === 'active' ? '#d1fae5' : '#fef3c7', color: school.subscriptionStatus === 'active' ? '#059669' : '#d97706', textTransform: 'capitalize' }}>
+            {school.subscriptionStatus || 'active'}
+          </span>
+          <button type="button" onClick={() => setActiveTab('subscription')} style={{ padding: '9px 14px', background: school.subscriptionStatus === 'trial' ? gradBlue : '#fff', color: school.subscriptionStatus === 'trial' ? '#fff' : '#1d4ed8', border: school.subscriptionStatus === 'trial' ? 'none' : '1px solid #bfdbfe', borderRadius: '9px', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}>
+            <i className="fa fa-clock" style={{ marginRight: 6 }}></i>{school.subscriptionStatus === 'trial' ? 'Manage Trial' : 'Manage Subscription'}
+          </button>
+           </div>
+
+         </div>
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '4px', borderBottom: '1px solid #e8ddd0' }}>
@@ -289,7 +295,7 @@ export default function SchoolDetailsPage() {
               textTransform: 'capitalize',
             }}
           >
-            {tab === 'directors' ? `Directors (${directors.length})` : tab}
+            {tab === 'directors' ? `Directors (${directors.length})` : tab === 'subscription' ? 'Subscription & Trial' : 'Details'}
           </button>
         ))}
       </div>
@@ -381,9 +387,26 @@ export default function SchoolDetailsPage() {
               <div style={{ background: '#fef3c7', borderRadius: '12px', padding: '16px' }}>
                 <p style={{ fontSize: '28px', fontWeight: 700, color: '#d97706', margin: 0 }}>{school._count?.subjects || 0}</p>
                 <p style={{ fontSize: '13px', color: '#6b7280', margin: '4px 0 0' }}>Subjects</p>
-              </div>
+             </div>
             </div>
-          </div>
+           </div>
+           <div style={{ background: school.subscriptionStatus === 'trial' ? '#eff6ff' : '#fefcf9', borderRadius: '16px', padding: '24px', border: school.subscriptionStatus === 'trial' ? '1px solid #bfdbfe' : '1px solid #f3f4f6', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+               <div>
+                 <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#1f2937', margin: '0 0 6px' }}>{school.subscriptionStatus === 'trial' ? 'Trial Management' : 'Subscription Management'}</h2>
+                 <p style={{ fontSize: '13px', color: '#4b5563', margin: 0, lineHeight: 1.5 }}>
+                   {school.subscriptionStatus === 'trial'
+                     ? school.trialEndsAt ? `Trial ends ${new Date(school.trialEndsAt).toLocaleDateString()}.` : 'This trial has no expiry date yet.'
+                     : 'Review or change this school\'s access status and trial period.'}
+                 </p>
+               </div>
+               <i className="fa fa-clock" style={{ color: '#2563eb', fontSize: 20 }}></i>
+             </div>
+             <button type="button" onClick={() => setActiveTab('subscription')} style={{ marginTop: 16, padding: '9px 13px', background: gradBlue, color: '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+               {school.subscriptionStatus === 'trial' ? 'Edit Trial Period' : 'Open Subscription Controls'}
+             </button>
+           </div>
+         </div>
         </div>
       )}
 
