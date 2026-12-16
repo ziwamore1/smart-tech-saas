@@ -2,6 +2,9 @@ import { Injectable, NotFoundException, BadRequestException, Logger } from '@nes
 import { PrismaService } from '../../prisma/prisma.service';
 import { CANONICAL_HR_FIELDS, detectCanonicalField, resolveCanonicalFieldKey, MOE_NON_TEACHING_HEADERS, INSTITUTIONAL_LOOKUP_SEEDS, ZAMBIA_GEOGRAPHY_SEEDS } from './institutional-returns.registry';
 import { normalizeStaffReturnSchool } from './school-header.utils';
+import * as ExcelJS from 'exceljs';
+import * as fs from 'fs';
+import * as path from 'path';
 
 @Injectable()
 export class StaffTemplateService {
@@ -169,7 +172,7 @@ export class StaffTemplateService {
         schoolId: data.schoolId,
         ...(staffType === 'NON_TEACHING'
           ? { employmentType: 'NON_TEACHING' }
-          : hasAdditionalReturn || config.includeNonTeachingStaff === true
+          : staffType === 'BOTH' || hasAdditionalReturn || config.includeNonTeachingStaff === true
             ? {}
             : { employmentType: { not: 'NON_TEACHING' } }),
         employmentStatus: { notIn: ['INACTIVE', 'TERMINATED', 'TRANSFERRED', 'RETIRED', 'RESIGNED'] },
@@ -255,7 +258,7 @@ export class StaffTemplateService {
         const dynamicKey = sourceKey.replace(/^staff\./, '');
         values[column.columnName] = canonical[sourceKey] ?? profile.dynamicFields?.[dynamicKey] ?? profile.dynamicFields?.[column.columnName] ?? '';
       }
-      const missing = template.columns.filter((column) => column.isRequired && (values[column.columnName] === '' || values[column.columnName] === null || values[column.columnName] === undefined)).map((column) => ({ key: column.columnName, label: column.columnLabel }));
+      const missing = template.columns.filter((column) => column.isRequired && this.isMissingValue(values[column.columnName])).map((column) => ({ key: column.columnName, label: column.columnLabel }));
       return { staffId: profile.staffId, staffName: teacherName || 'Staff member', status: missing.length ? 'INCOMPLETE' : 'COMPLETE', missing, values };
     });
     const duplicateIssues = this.findDuplicateIdentityIssues(profiles);
@@ -325,6 +328,88 @@ export class StaffTemplateService {
   }
 
   // ── Templates ──
+
+  async uploadTemplate(schoolId: string, file: Express.Multer.File, options: { title?: string; staffType?: string; returnType?: string; category?: string } = {}) {
+    if (!file?.buffer?.length) throw new BadRequestException('An Excel workbook is required');
+    const extension = path.extname(file.originalname || '').toLowerCase();
+    if (!['.xlsx', '.xlsm'].includes(extension)) throw new BadRequestException('Only .xlsx or .xlsm workbooks are supported');
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(file.buffer);
+    if (!workbook.worksheets.length) throw new BadRequestException('The workbook does not contain any worksheets');
+
+    const sourceBase = path.basename(file.originalname, extension).replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toUpperCase() || 'STAFF_RETURN';
+    const templateCode = `UPLOADED_${sourceBase}`.slice(0, 180);
+    const previousVersions = await this.prisma.staffReturnTemplate.findMany({ where: { schoolId, templateCode }, select: { version: true } });
+    const nextVersion = previousVersions.reduce((highest, item) => Math.max(highest, Number(String(item.version || '').match(/\d+$/)?.[0] || 0)), 0) + 1;
+    const storedName = `${Date.now()}-${path.basename(file.originalname).replace(/[^a-z0-9._-]/gi, '_')}`;
+    const assetDirectory = path.join(process.cwd(), 'hr_profile_docs');
+    fs.mkdirSync(assetDirectory, { recursive: true });
+    fs.writeFileSync(path.join(assetDirectory, storedName), file.buffer);
+
+    const sheets: any[] = [];
+    const columns: any[] = [];
+    let teachingSignals = 0;
+    let nonTeachingSignals = 0;
+    workbook.worksheets.forEach((worksheet, sheetIndex) => {
+      const header = this.detectWorkbookHeader(worksheet);
+      if (!header.headers.length) return;
+      const key = sheetIndex === 0 ? 'main' : `sheet_${sheetIndex}`;
+      const sheetName = String(worksheet.name || `Sheet ${sheetIndex + 1}`).trim();
+      sheets.push({ key, name: sheetName, label: sheetName, headerRow: header.row, dataStartRow: header.row + 1, workbookAsset: storedName, inheritInstitutionHeader: true });
+      header.headers.forEach((label, index) => {
+        const originalLabel = String(label || '').trim();
+        if (!originalLabel) return;
+        const match = detectCanonicalField(originalLabel);
+        const lower = originalLabel.toLowerCase();
+        if (/subject|grade taught|teacher qualification|teaching service|current post/i.test(lower)) teachingSignals++;
+        if (/non[- ]?teaching|support staff|auxiliary|bursar|secretary|driver|grounds?man/i.test(lower)) nonTeachingSignals++;
+        const source = match?.field.key || `unmapped.${key}.${index + 1}`;
+        columns.push({
+          columnName: `imported.${key}.${index + 1}`,
+          columnLabel: originalLabel,
+          columnOrder: index,
+          dataType: match?.field.type || 'text',
+          isRequired: !/^sn$|^serial( number)?$/i.test(originalLabel),
+          validationRules: { sheetKey: key, source, sourceHeader: originalLabel, mappingConfidence: match?.confidence || 0 },
+        });
+      });
+    });
+    if (!sheets.length || !columns.length) throw new BadRequestException('No usable header rows were found in the workbook');
+
+    const inferredStaffType = teachingSignals && nonTeachingSignals ? 'BOTH' : nonTeachingSignals ? 'NON_TEACHING' : 'TEACHING';
+    const staffType = ['TEACHING', 'NON_TEACHING', 'BOTH'].includes(String(options.staffType || '').toUpperCase()) ? String(options.staffType).toUpperCase() : inferredStaffType;
+    const title = String(options.title || sourceBase.replace(/_/g, ' ')).trim();
+    return this.prisma.staffReturnTemplate.create({
+      data: {
+        schoolId, name: title, description: `Imported from ${file.originalname}`, returnType: options.returnType || 'ANNUAL', category: options.category || 'DISTRICT',
+        templateCode, version: String(nextVersion), status: 'DRAFT', authority: 'DISTRICT_OR_PROVINCIAL', fileType: extension.slice(1),
+        config: { workbookAsset: storedName, originalFileName: file.originalname, staffType, sheets, importedAt: new Date().toISOString(), mappingVersion: 1 } as any,
+        columns: { create: columns },
+      },
+      include: { columns: { orderBy: { columnOrder: 'asc' } } },
+    });
+  }
+
+  private detectWorkbookHeader(worksheet: ExcelJS.Worksheet) {
+    let best = { row: 1, headers: [] as string[], score: 0 };
+    const limit = Math.min(worksheet.rowCount, 30);
+    for (let rowNumber = 1; rowNumber <= limit; rowNumber++) {
+      const row = worksheet.getRow(rowNumber);
+      const headers: string[] = [];
+      let nonEmpty = 0;
+      let mapped = 0;
+      for (let column = 1; column <= Math.max(row.cellCount, worksheet.columnCount); column++) {
+        const value = row.getCell(column).value;
+        const label = value === null || value === undefined ? '' : String(typeof value === 'object' && 'text' in (value as any) ? (value as any).text : value).trim();
+        headers[column - 1] = label;
+        if (label) { nonEmpty++; if (detectCanonicalField(label)) mapped++; }
+      }
+      const score = nonEmpty + mapped * 2;
+      if (nonEmpty >= 2 && score > best.score) best = { row: rowNumber, headers, score };
+    }
+    return best;
+  }
 
   async findAllTemplates(schoolId: string) {
     return this.prisma.staffReturnTemplate.findMany({
@@ -778,10 +863,7 @@ export class StaffTemplateService {
     const sourceKey = resolveCanonicalFieldKey(column);
     const oldValue = row.values?.[key] ?? '';
     row.values = { ...(row.values || {}), [key]: value ?? '' };
-    row.missing = (row.missing || []).filter((missing: any) => missing.key !== key);
-    if (column.isRequired && (value === null || value === undefined || value === '')) {
-      row.missing.push({ key, label: column.columnLabel });
-    }
+    row.missing = submission.template.columns.filter((candidate) => candidate.isRequired && this.isMissingValue(row.values?.[candidate.columnName])).map((candidate) => ({ key: candidate.columnName, label: candidate.columnLabel }));
     row.status = row.missing.length ? 'INCOMPLETE' : 'COMPLETE';
     await this.updateCanonicalField(staffId, submission.schoolId, sourceKey, value);
     const updated = await this.prisma.staffReturnSubmission.update({
@@ -910,6 +992,7 @@ export class StaffTemplateService {
   async submitSubmission(id: string, schoolId: string, performedBy?: string) {
     const submission = await this.prisma.staffReturnSubmission.findUnique({
       where: { id },
+      include: { template: { include: { columns: { orderBy: { columnOrder: 'asc' } } } } },
     });
 
     if (!submission || submission.schoolId !== schoolId) {
@@ -917,6 +1000,20 @@ export class StaffTemplateService {
     }
     if (['APPROVED', 'ARCHIVED'].includes(submission.status)) {
       throw new BadRequestException('This return cannot be submitted again.');
+    }
+
+    const rows = this.recalculateRows(submission.template, (submission.data as any[]) || []);
+    const incomplete = rows.filter((row) => row.status !== 'COMPLETE');
+    await this.prisma.staffReturnSubmission.update({
+      where: { id },
+      data: { data: rows as any, snapshot: { ...((submission.snapshot as any) || {}), rows } as any, status: 'DRAFT' },
+    });
+    if (!rows.length) throw new BadRequestException('This return has no staff records. Load the required staff population before submitting.');
+    if (incomplete.length) {
+      throw new BadRequestException({
+        message: 'This return is incomplete. Complete all required fields before submitting.',
+        missingStaff: incomplete.map((row) => ({ staffId: row.staffId, staffName: row.staffName, missing: row.missing })),
+      });
     }
 
     await this.createAuditLog({
@@ -936,6 +1033,20 @@ export class StaffTemplateService {
         generatedBy: performedBy,
         generatedAt: new Date(),
       },
+    });
+  }
+
+  private isMissingValue(value: any) {
+    return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
+  }
+
+  private recalculateRows(template: any, sourceRows: any[]) {
+    const columns = Array.isArray(template?.columns) ? template.columns : [];
+    return sourceRows.map((sourceRow: any) => {
+      const row = { ...sourceRow, values: { ...(sourceRow?.values || {}) } };
+      row.missing = columns.filter((column: any) => column.isRequired && this.isMissingValue(row.values[column.columnName])).map((column: any) => ({ key: column.columnName, label: column.columnLabel }));
+      row.status = row.missing.length ? 'INCOMPLETE' : 'COMPLETE';
+      return row;
     });
   }
 

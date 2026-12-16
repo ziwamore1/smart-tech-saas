@@ -1,6 +1,7 @@
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query, Req, Res,
   UseGuards, Logger, Header,
+  UseInterceptors, UploadedFile, BadRequestException,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { StaffRecordsService } from './staff-records.service';
@@ -9,6 +10,7 @@ import { StaffExcelService } from './staff-excel.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
+import { FileInterceptor } from '@nestjs/platform-express';
 
 export const ADMIN_ROLES = ['Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'Deputy', 'SuperAdmin'];
 export const STAFF_SELF_ROLES = [
@@ -232,6 +234,14 @@ export class StaffRecordsController {
   @Roles(...ADMIN_ROLES)
   getCanonicalFields() {
     return this.staffTemplateService.getCanonicalFields();
+  }
+
+  @Post('templates/upload')
+  @Roles(...ADMIN_ROLES)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 15 * 1024 * 1024 } }))
+  uploadTemplate(@UploadedFile() file: Express.Multer.File, @Body() body: any, @Req() req: any) {
+    if (!file) throw new BadRequestException('No Excel workbook provided');
+    return this.staffTemplateService.uploadTemplate(req.user.schoolId, file, body);
   }
 
   @Get('lookups')

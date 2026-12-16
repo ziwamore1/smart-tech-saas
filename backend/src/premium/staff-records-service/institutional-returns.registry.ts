@@ -59,15 +59,29 @@ const schoolFields: CanonicalField[] = [
 
 export const CANONICAL_HR_FIELDS = [...schoolFields, ...staffFields];
 
-const normalize = (label: string) => label.toLowerCase().replace(/[^a-z0-9]/g, '');
+const normalize = (label: string) => label.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+const tokens = (label: string) => new Set(normalize(label).split(/\s+/).filter(Boolean));
 
 export function detectCanonicalField(label: string): { field: CanonicalField; confidence: number } | null {
   const candidate = normalize(label);
   if (!candidate) return null;
   let best: { field: CanonicalField; confidence: number } | null = null;
   for (const field of CANONICAL_HR_FIELDS) {
-    const aliases = [field.label, field.key.split('.').pop() || '', ...field.aliases].map(normalize);
-    const confidence = aliases.includes(candidate) ? 1 : aliases.some((alias) => alias && (candidate.includes(alias) || alias.includes(candidate))) ? 0.82 : 0;
+    const aliases = [field.label, field.key.split('.').pop() || '', ...field.aliases].map(normalize).filter(Boolean);
+    const candidateTokens = tokens(candidate);
+    let confidence = aliases.includes(candidate) ? 1 : 0;
+    if (!confidence) {
+      for (const alias of aliases) {
+        const aliasTokens = tokens(alias);
+        const overlap = [...aliasTokens].filter((token) => candidateTokens.has(token)).length;
+        const coverage = overlap / Math.max(aliasTokens.size, 1);
+        const hasStrongPhrase = candidate.includes(alias) || alias.includes(candidate);
+        confidence = Math.max(confidence, hasStrongPhrase ? 0.86 : coverage >= 0.8 ? 0.78 : coverage >= 0.5 ? 0.58 : 0);
+      }
+    }
+    // Prefer the more specific field when labels such as "District" match both scopes.
+    if (confidence > 0 && best?.confidence === confidence && field.key.split('.').length > best.field.key.split('.').length) confidence += 0.001;
     if (confidence > (best?.confidence || 0)) best = { field, confidence };
   }
   return best?.confidence ? best : null;
@@ -77,10 +91,10 @@ export function resolveCanonicalFieldKey(column: { columnName?: string; columnLa
   const configuredSource = column.validationRules?.source;
   const detectedMatch = detectCanonicalField(String(column.columnLabel || column.columnName || ''));
   const normalizedLabel = normalize(String(column.columnLabel || ''));
-  if (['sn', 'serial', 'serialnumber'].includes(normalizedLabel)) return 'return.serialNumber';
+  if (['sn', 'serial', 'serial number', 'serialnumber'].includes(normalizedLabel)) return 'return.serialNumber';
   const detected = detectedMatch?.field.key;
-  if (detectedMatch?.confidence === 1) return detected;
   if (typeof configuredSource === 'string' && configuredSource && !configuredSource.startsWith('unmapped.') && !/^field_\d+$/i.test(configuredSource)) return configuredSource;
+  if (detectedMatch?.confidence >= 0.99) return detected;
   return detected || (typeof configuredSource === 'string' && configuredSource) || String(column.columnName || '');
 }
 

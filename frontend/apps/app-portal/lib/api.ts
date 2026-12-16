@@ -2292,8 +2292,14 @@ export const premiumStaffRecordsApi = {
   getTemplates: () => api.get('/premium/staff-records/templates'),
   getInstitutionalReturns: () => api.get('/premium/staff-records/institutional-returns'),
   getCanonicalFields: () => api.get('/premium/staff-records/canonical-fields'),
-  getInstitutionalLookups: (category?: string) => api.get('/premium/staff-records/lookups', { params: category ? { category } : undefined }),
-  addInstitutionalLookup: (data: { category: string; label: string; parentCode?: string }) => api.post('/premium/staff-records/lookups', data),
+   getInstitutionalLookups: (category?: string) => api.get('/premium/staff-records/lookups', { params: category ? { category } : undefined }),
+   uploadTemplate: (file: File, options: { title?: string; staffType?: 'TEACHING' | 'NON_TEACHING' | 'BOTH'; returnType?: string; category?: string } = {}) => {
+     const form = new FormData();
+     form.append('file', file);
+     Object.entries(options).forEach(([key, value]) => { if (value) form.append(key, value); });
+     return api.post('/premium/staff-records/templates/upload', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
+   },
+   addInstitutionalLookup: (data: { category: string; label: string; parentCode?: string }) => api.post('/premium/staff-records/lookups', data),
   quickCompile: (data: { templateId: string; period: string }) => api.post('/premium/staff-records/institutional-returns/quick-compile', data, { timeout: 180000 }),
   getTemplateById: (id: string) => api.get(`/premium/staff-records/templates/${id}`),
   createTemplate: (data: any) => api.post('/premium/staff-records/templates', data),

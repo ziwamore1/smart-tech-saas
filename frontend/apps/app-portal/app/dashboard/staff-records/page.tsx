@@ -682,6 +682,7 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
   const [compileResult, setCompileResult] = useState<any>(null);
   const [activeSheetKey, setActiveSheetKey] = useState('main');
   const [sheetNameDraft, setSheetNameDraft] = useState('Main Return');
+  const [uploadStaffType, setUploadStaffType] = useState<'TEACHING' | 'NON_TEACHING' | 'BOTH'>('TEACHING');
 
   const withBtnLoading = useCallback(async (key: string, fn: () => Promise<void>) => {
     setBtnLoading(prev => ({ ...prev, [key]: true }));
@@ -721,6 +722,25 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
         onRefresh();
       } catch {
         showToast('error', 'Failed to create template');
+      }
+    });
+  };
+
+  const handleUploadTemplate = async (file?: File) => {
+    if (!file) return;
+    await withBtnLoading('uploadTemplate', async () => {
+      try {
+        const response = await premiumStaffRecordsApi.uploadTemplate(file, { staffType: uploadStaffType });
+        const uploaded = response.data?.data || response.data;
+        showToast('success', `Imported ${uploaded?.columns?.length || 0} fields from ${file.name}`);
+        onRefresh();
+        if (uploaded?.id) {
+          setSelectedTemplateId(uploaded.id);
+          fetchColumns(uploaded.id);
+        }
+      } catch (err: any) {
+        const message = err?.response?.data?.message || err?.message || 'Could not import the Excel template';
+        showToast('error', Array.isArray(message) ? message.join(', ') : message);
       }
     });
   };
@@ -1073,13 +1093,26 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
 
       {activeSubTab === 'templates' && (
         <div style={{ display: 'flex', gap: 16 }}>
-          <div style={{ width: 280, flexShrink: 0 }}>
-            <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e8ddd0', overflow: 'hidden' }}>
-              <div style={{ padding: 12, borderBottom: '1px solid #e8ddd0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontWeight: 600, fontSize: 14 }}>Templates</span>
-                <button onClick={handleCreateTemplate} disabled={btnLoading['createTemplate']} style={{ padding: '4px 10px', background: btnLoading['createTemplate'] ? '#d1d5db' : '#ea6645', color: '#fff', border: 'none', borderRadius: 4, cursor: btnLoading['createTemplate'] ? 'not-allowed' : 'pointer', fontSize: 12 }}><i className={`fas ${btnLoading['createTemplate'] ? 'fa-spinner fa-spin' : 'fa-plus'}`}></i></button>
-              </div>
-              {templates.length === 0 ? (
+           <div style={{ width: 280, flexShrink: 0 }}>
+             <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e8ddd0', overflow: 'hidden' }}>
+               <div style={{ padding: 12, borderBottom: '1px solid #e8ddd0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                 <span style={{ fontWeight: 600, fontSize: 14 }}>Templates</span>
+                 <button onClick={handleCreateTemplate} disabled={btnLoading['createTemplate']} style={{ padding: '4px 10px', background: btnLoading['createTemplate'] ? '#d1d5db' : '#ea6645', color: '#fff', border: 'none', borderRadius: 4, cursor: btnLoading['createTemplate'] ? 'not-allowed' : 'pointer', fontSize: 12 }}><i className={`fas ${btnLoading['createTemplate'] ? 'fa-spinner fa-spin' : 'fa-plus'}`}></i></button>
+               </div>
+               <div style={{ padding: 12, borderBottom: '1px solid #e8ddd0', background: '#fffaf5' }}>
+                 <div style={{ fontSize: 12, fontWeight: 700, color: '#374151', marginBottom: 6 }}>Import District / Province Excel</div>
+                 <select value={uploadStaffType} onChange={e => setUploadStaffType(e.target.value as any)} style={{ width: '100%', padding: '6px 8px', border: '1px solid #d1d5db', borderRadius: 5, fontSize: 12, marginBottom: 6 }}>
+                   <option value="TEACHING">Teaching staff</option>
+                   <option value="NON_TEACHING">Non-teaching staff</option>
+                   <option value="BOTH">Teaching and non-teaching</option>
+                 </select>
+                 <label style={{ display: 'block', padding: '7px 8px', border: '1px dashed #ea6645', borderRadius: 5, color: '#c2410c', background: '#fff', cursor: btnLoading['uploadTemplate'] ? 'not-allowed' : 'pointer', textAlign: 'center', fontSize: 12 }}>
+                   {btnLoading['uploadTemplate'] ? 'Reading workbook...' : 'Choose .xlsx workbook'}
+                   <input type="file" accept=".xlsx,.xlsm" disabled={btnLoading['uploadTemplate']} onChange={e => { const file = e.target.files?.[0]; void handleUploadTemplate(file); e.currentTarget.value = ''; }} style={{ display: 'none' }} />
+                 </label>
+                 <div style={{ marginTop: 6, fontSize: 11, color: '#6b7280', lineHeight: 1.4 }}>Sheets and original headers are preserved. Fields are mapped automatically and the upload becomes a new version.</div>
+               </div>
+               {templates.length === 0 ? (
                 <div style={{ padding: 20, textAlign: 'center', color: '#6b7280', fontSize: 13 }}>No templates yet.</div>
               ) : (
                 templates.map((t: any) => (
@@ -1099,7 +1132,12 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
             {editTemplate ? (
               <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e8ddd0', padding: 16 }}>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
-                  <input value={templateName} onChange={e => setTemplateName(e.target.value)} placeholder="Template name" style={{ flex: 1, padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 6, fontSize: 13 }} />
+                   <input value={templateName} onChange={e => setTemplateName(e.target.value)} placeholder="Template name" style={{ flex: 1, padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 6, fontSize: 13 }} />
+                   <select value={editTemplate.config?.staffType || 'TEACHING'} onChange={e => setEditTemplate((current: any) => ({ ...current, config: { ...(current?.config || {}), staffType: e.target.value } }))} title="Staff population used by Load Staff Records" style={{ padding: '6px 8px', border: '1px solid #d1d5db', borderRadius: 6, fontSize: 12 }}>
+                     <option value="TEACHING">Teaching only</option>
+                     <option value="NON_TEACHING">Non-teaching only</option>
+                     <option value="BOTH">Teaching + non-teaching</option>
+                   </select>
                   <button onClick={handleSaveTemplate} disabled={btnLoading['saveTemplate']} style={{ padding: '6px 14px', background: btnLoading['saveTemplate'] ? '#d1d5db' : '#059669', color: '#fff', border: 'none', borderRadius: 6, cursor: btnLoading['saveTemplate'] ? 'not-allowed' : 'pointer', fontSize: 13 }}>{btnLoading['saveTemplate'] ? 'Saving...' : 'Save'}</button>
                   <button onClick={() => handleDuplicateTemplate(editTemplate.id)} disabled={btnLoading[`dup_${editTemplate.id}`]} style={{ padding: '6px 14px', background: btnLoading[`dup_${editTemplate.id}`] ? '#d1d5db' : '#6b7280', color: '#fff', border: 'none', borderRadius: 6, cursor: btnLoading[`dup_${editTemplate.id}`] ? 'not-allowed' : 'pointer', fontSize: 13 }}>{btnLoading[`dup_${editTemplate.id}`] ? 'Duplicating...' : 'Duplicate'}</button>
                   <button onClick={() => handleDeleteTemplate(editTemplate.id)} disabled={btnLoading[`del_${editTemplate.id}`]} style={{ padding: '6px 14px', background: btnLoading[`del_${editTemplate.id}`] ? '#d1d5db' : '#dc2626', color: '#fff', border: 'none', borderRadius: 6, cursor: btnLoading[`del_${editTemplate.id}`] ? 'not-allowed' : 'pointer', fontSize: 13 }}>{btnLoading[`del_${editTemplate.id}`] ? 'Deleting...' : 'Delete'}</button>
@@ -1359,8 +1397,18 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
 
   const handleSubmit = (id: string) => {
     withSubLoading(`submit_${id}`, async () => {
-      await premiumStaffRecordsApi.submitSubmission(id);
-      fetchSubmissions(selectedTemplate);
+      try {
+        await premiumStaffRecordsApi.submitSubmission(id);
+        setSaveNotice({ type: 'success', text: 'Return submitted successfully.' });
+        fetchSubmissions(selectedTemplate);
+      } catch (error: any) {
+        const message = error?.response?.data?.message || error?.message || 'Return is incomplete and could not be submitted.';
+        setSaveNotice({ type: 'error', text: Array.isArray(message) ? message.join(', ') : message });
+        const response = await premiumStaffRecordsApi.getSubmissionById(id).catch(() => null);
+        const value = response?.data?.data?.id ? response.data.data : response?.data;
+        if (value?.id === selectedSub?.id) { setSelectedSub(value); setSubData(value.data || []); }
+        fetchSubmissions(selectedTemplate);
+      }
     });
   };
 
@@ -1491,6 +1539,7 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
 
   const staffPageCount = Math.max(1, Math.ceil(subData.length / staffPageSize));
   const visibleStaffRows = subData.slice((staffPage - 1) * staffPageSize, staffPage * staffPageSize);
+  const incompleteCount = subData.filter((row: any) => row.status !== 'COMPLETE').length;
 
   return (
     <div>
@@ -1552,13 +1601,13 @@ function SubmissionsGrid({ templates, refreshVersion }: { templates: any[]; refr
             <strong style={{ color: '#111827' }}>Return Details</strong>
             <button onClick={() => setSelectedSub(null)} style={{ border: '1px solid #94a3b8', background: '#fff', color: '#111827', borderRadius: 4, padding: '3px 8px', cursor: 'pointer' }}>Close</button>
           </div>
-           <p style={{ color: '#374151', marginTop: 8 }}>Status: {selectedSub.status || 'DRAFT'} · Records: {subData.length}</p>
+           <p style={{ color: '#374151', marginTop: 8 }}>Status: {selectedSub.status || 'DRAFT'} · Records: {subData.length} · Complete: {subData.length - incompleteCount} · Incomplete: {incompleteCount}</p>
            {saveNotice && <div role={saveNotice.type === 'success' ? 'status' : 'alert'} style={{ marginTop: 10, padding: '9px 12px', borderRadius: 6, background: saveNotice.type === 'success' ? '#dcfce7' : '#fee2e2', color: saveNotice.type === 'success' ? '#166534' : '#991b1b', fontSize: 13 }}>{saveNotice.text}</div>}
           {subData.length > 0 && (
             <div style={{ overflowX: 'auto', marginTop: 10 }}>
               <table className="hr-returns-table" style={{ fontSize: 13 }}>
                 <thead><tr><th style={{ padding: '8px 10px' }}>Staff Name</th><th style={{ padding: '8px 10px' }}>Status</th><th style={{ padding: '8px 10px' }}>Missing Fields</th><th style={{ padding: '8px 10px' }}>Action</th></tr></thead>
-               <tbody>{visibleStaffRows.map((row: any, index: number) => <tr key={row.staffId || (staffPage - 1) * staffPageSize + index}><td style={{ padding: '8px 10px', fontWeight: 600 }}>{row.staffName || row.values?.['staff.firstName'] || 'Staff member'}</td><td style={{ padding: '8px 10px' }}><StatusBadge status={row.status || 'DRAFT'} /></td><td style={{ padding: '8px 10px' }}>{row.missing?.length || 0}</td><td style={{ padding: '8px 10px' }}>{selectedSub.status === 'DRAFT' ? <><button onClick={() => { setEditAllFields(false); beginEdit(row, false); }} style={{ padding: '4px 10px', background: '#ea6645', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>Edit Missing</button> <button onClick={() => { setEditAllFields(true); beginEdit(row, true); }} style={{ padding: '4px 10px', background: '#475569', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>Edit All</button></> : <button onClick={() => handleReopen(selectedSub.id)} disabled={!!subLoading[`reopen_${selectedSub.id}`]} style={{ padding: '4px 10px', background: '#b45309', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>{subLoading[`reopen_${selectedSub.id}`] ? 'Reopening...' : 'Reopen for Correction'}</button>}</td></tr>)}</tbody>
+                <tbody>{visibleStaffRows.map((row: any, index: number) => <tr key={row.staffId || (staffPage - 1) * staffPageSize + index}><td style={{ padding: '8px 10px', fontWeight: 600 }}>{row.staffName || row.values?.['staff.firstName'] || 'Staff member'}</td><td style={{ padding: '8px 10px' }}><StatusBadge status={row.status || 'DRAFT'} /></td><td style={{ padding: '8px 10px' }}>{row.missing?.length ? <><strong>{row.missing.length}</strong><div style={{ color: '#b91c1c', fontSize: 11, marginTop: 3 }}>{row.missing.map((field: any) => field.label).join(', ')}</div></> : 'None'}</td><td style={{ padding: '8px 10px' }}>{selectedSub.status === 'DRAFT' ? <><button onClick={() => { setEditAllFields(false); beginEdit(row, false); }} style={{ padding: '4px 10px', background: '#ea6645', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>Edit Missing</button> <button onClick={() => { setEditAllFields(true); beginEdit(row, true); }} style={{ padding: '4px 10px', background: '#475569', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>Edit All</button></> : <button onClick={() => handleReopen(selectedSub.id)} disabled={!!subLoading[`reopen_${selectedSub.id}`]} style={{ padding: '4px 10px', background: '#b45309', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>{subLoading[`reopen_${selectedSub.id}`] ? 'Reopening...' : 'Reopen for Correction'}</button>}</td></tr>)}</tbody>
                </table>
                {subData.length > staffPageSize && (
                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, padding: '0 2px', color: '#475569', fontSize: 12 }}>
