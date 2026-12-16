@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { superAdminApi } from '@/lib/api';
 import Link from 'next/link';
@@ -9,9 +9,10 @@ import Link from 'next/link';
 export default function SchoolsPage() {
   const { isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [schools, setSchools] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<string>('');
+  const [filter, setFilter] = useState<string>(() => searchParams.get('status') || '');
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -21,9 +22,9 @@ export default function SchoolsPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      loadSchools();
+      loadSchools(searchParams.get('status') || undefined);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, searchParams]);
 
   const loadSchools = async (status?: string) => {
     try {

@@ -31,6 +31,12 @@ const superAdminNav = [
     icon: 'fa-building',
     color: '#3b82f6'
   },
+  {
+    name: 'School Trials',
+    href: '/super-admin/schools?status=trial',
+    icon: 'fa-clock',
+    color: '#f59e0b'
+  },
   { 
     name: 'School Members', 
     href: '/dashboard/school-members', 

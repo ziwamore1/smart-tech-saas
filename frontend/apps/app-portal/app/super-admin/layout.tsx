@@ -33,6 +33,12 @@ const superAdminNav = [
     color: '#3b82f6'
   },
   {
+    name: 'School Trials',
+    href: '/super-admin/schools?status=trial',
+    icon: 'fa-clock',
+    color: '#f59e0b'
+  },
+  {
     name: 'Geography Registry',
     href: '/super-admin/geography',
     icon: 'fa-map-marked-alt',
