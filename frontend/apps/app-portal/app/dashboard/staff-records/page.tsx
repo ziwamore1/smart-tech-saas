@@ -221,10 +221,23 @@ export default function StaffRecordsPage() {
         .staff-detected-table th:nth-child(1), .staff-detected-table td:nth-child(1) { width: 29%; }
         .staff-detected-table th:nth-child(2), .staff-detected-table td:nth-child(2) { width: 17%; }
         .staff-detected-table th:nth-child(3), .staff-detected-table td:nth-child(3) { width: 16%; }
-        .staff-detected-table th:nth-child(4), .staff-detected-table td:nth-child(4) { width: 16%; }
-        .staff-detected-table th:nth-child(5), .staff-detected-table td:nth-child(5) { width: 22%; }
-        .staff-detected-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      `}</style>
+         .staff-detected-table th:nth-child(4), .staff-detected-table td:nth-child(4) { width: 16%; }
+         .staff-detected-table th:nth-child(5), .staff-detected-table td:nth-child(5) { width: 22%; }
+         .staff-detected-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+         .staff-canonical-table-wrap { width: 100%; max-width: 100%; overflow: hidden; }
+         .returns-template-tab { width: 100%; min-width: 0; }
+         .template-configurator { display: flex; gap: 16px; width: 100%; min-width: 0; align-items: flex-start; }
+         .template-configurator-sidebar { width: 280px; flex: 0 0 280px; }
+         .template-configurator-main { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
+         .template-column-editor { width: 100%; table-layout: fixed; }
+         .template-column-editor th, .template-column-editor td { overflow: hidden; overflow-wrap: anywhere; }
+         .template-preview-scroll { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+         .template-preview-scroll table { width: max-content; min-width: 100%; }
+         @media (max-width: 900px) {
+           .template-configurator { flex-direction: column; }
+           .template-configurator-sidebar { width: 100%; flex-basis: auto; }
+         }
+       `}</style>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <div>
@@ -552,7 +565,7 @@ function ProfilesGrid({ profiles, onRefresh }: { profiles: any[]; onRefresh: () 
       </div>
       <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e8ddd0', overflow: 'hidden' }}>
         {gridError ? (
-          <div style={{ overflowX: 'auto' }}>
+         <div style={{ overflowX: 'auto' }}>
             <table className="hr-returns-table" style={{ fontSize: 13 }}>
               <thead>
                 <tr style={{ background: '#f9f5f0', textAlign: 'left' }}>
@@ -1060,8 +1073,8 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
   }, [activeSheet?.key]);
 
   return (
-    <div>
-      <div style={{ background: '#fff', border: '1px solid #94a3b8', borderRadius: 12, padding: 16, marginBottom: 16 }}>
+     <div className="returns-template-tab">
+       <div style={{ background: '#fff', border: '1px solid #94a3b8', borderRadius: 12, padding: 16, marginBottom: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <div>
             <h3 style={{ margin: 0, color: '#111827', fontSize: 17, fontWeight: 700 }}>Canonical Staff Records Available for Returns</h3>
@@ -1069,8 +1082,8 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
           </div>
            <div style={{ textAlign: 'right' }}><strong style={{ color: '#111827', fontSize: 20 }}>{profiles.length}</strong><div style={{ color: '#6b7280', fontSize: 11 }}>{profiles.filter((profile: any) => profile.staffType === 'NON_TEACHING').length} Non-Teaching · {profiles.filter((profile: any) => profile.staffType !== 'NON_TEACHING').length} Teaching</div></div>
         </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="hr-returns-table staff-detected-table" style={{ fontSize: 13 }}>
+         <div className="staff-canonical-table-wrap">
+           <table className="hr-returns-table staff-detected-table" style={{ fontSize: 13 }}>
             <thead><tr><th style={{ padding: '8px 10px' }}>Staff Name</th><th style={{ padding: '8px 10px' }}>Employee No.</th><th style={{ padding: '8px 10px' }}>Type</th><th style={{ padding: '8px 10px' }}>Status</th><th style={{ padding: '8px 10px' }}>Position</th></tr></thead>
             <tbody>
                {profiles.slice(0, 10).map((profile: any) => <tr key={profile.id}><td style={{ padding: '8px 10px', fontWeight: 600 }}>{profile.teacherName || profile.fullName || 'Unnamed staff'}</td><td style={{ padding: '8px 10px' }}>{profile.employeeNumber || '-'}</td><td style={{ padding: '8px 10px', color: profile.staffType === 'NON_TEACHING' ? '#92400e' : '#1d4ed8', fontWeight: 600 }}>{profile.staffType === 'NON_TEACHING' ? 'Non-Teaching' : 'Teaching'}</td><td style={{ padding: '8px 10px' }}><StatusBadge status={profile.employmentStatus} /></td><td style={{ padding: '8px 10px' }}>{profile.currentPosition || profile.substantivePosition || profile.department || '-'}</td></tr>)}
@@ -1092,8 +1105,8 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
       </div>
 
       {activeSubTab === 'templates' && (
-        <div style={{ display: 'flex', gap: 16 }}>
-           <div style={{ width: 280, flexShrink: 0 }}>
+         <div className="template-configurator">
+            <div className="template-configurator-sidebar">
              <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e8ddd0', overflow: 'hidden' }}>
                <div style={{ padding: 12, borderBottom: '1px solid #e8ddd0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                  <span style={{ fontWeight: 600, fontSize: 14 }}>Templates</span>
@@ -1128,7 +1141,7 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
               )}
             </div>
           </div>
-          <div style={{ flex: 1 }}>
+           <div className="template-configurator-main">
             {editTemplate ? (
               <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e8ddd0', padding: 16 }}>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
@@ -1165,7 +1178,7 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
                   <div style={{ textAlign: 'center', color: '#6b7280', padding: 20, fontSize: 13 }}>No columns. Add a column to start building your return template.</div>
                 ) : (
                   <div>
-                    <table className="hr-returns-table" style={{ fontSize: 13 }}>
+                     <table className="hr-returns-table template-column-editor" style={{ fontSize: 13 }}>
                       <thead>
                         <tr style={{ background: '#f9f5f0', textAlign: 'left' }}>
                           <th style={{ padding: '8px 10px', fontWeight: 600, width: 40 }}>#</th>
@@ -1261,8 +1274,8 @@ function ReturnsTabWithTemplates({ profiles, templates, submissions, templateLoa
                         >Clear</button>
                       </div>
                     </div>
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="hr-returns-table" style={{ fontSize: 12 }}>
+                     <div className="template-preview-scroll">
+                       <table className="hr-returns-table" style={{ fontSize: 12 }}>
                         <thead>
                           <tr style={{ background: '#f9f5f0', textAlign: 'left' }}>
                             <th style={{ padding: '6px 8px', fontWeight: 600, width: 30 }}>#</th>

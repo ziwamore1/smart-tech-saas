@@ -1142,13 +1142,6 @@ export class StaffTemplateService {
       data: { data: rows as any, snapshot: { ...((submission.snapshot as any) || {}), rows } as any, status: 'DRAFT' },
     });
     if (!rows.length) throw new BadRequestException('This return has no staff records. Load the required staff population before submitting.');
-    if (incomplete.length) {
-      throw new BadRequestException({
-        message: 'This return is incomplete. Complete all required fields before submitting.',
-        missingStaff: incomplete.map((row) => ({ staffId: row.staffId, staffName: row.staffName, missing: row.missing })),
-      });
-    }
-
     await this.createAuditLog({
       submissionId: id,
       schoolId: submission.schoolId,
@@ -1156,6 +1149,7 @@ export class StaffTemplateService {
       entityType: 'STAFF_RETURN',
       entityId: id,
       performedBy: performedBy || 'system',
+      metadata: { incompleteRows: incomplete.length },
     });
 
     return this.prisma.staffReturnSubmission.update({

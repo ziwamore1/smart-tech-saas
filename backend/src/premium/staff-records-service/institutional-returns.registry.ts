@@ -65,6 +65,7 @@ const schoolFields: CanonicalField[] = [
 export const CANONICAL_HR_FIELDS = [...schoolFields, ...staffFields];
 
 const normalize = (label: string) => label.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const normalizeAlias = (label: string) => normalize(String(label || '').replace(/\([^)]*\)/g, ' '));
 
 const tokens = (label: string) => new Set(normalize(label).split(/\s+/).filter(Boolean));
 
@@ -107,14 +108,15 @@ const EXACT_ALIASES: Record<string, string> = {
 };
 
 export function resolveExactCanonicalFieldKey(label: string): string | null {
-  const candidate = normalize(String(label || ''));
+  const candidate = normalizeAlias(label);
   return EXACT_ALIASES[candidate] || null;
 }
 
 export function detectCanonicalField(label: string): { field: CanonicalField; confidence: number } | null {
-  const candidate = normalize(label);
+  const rawLabel = String(label || '');
+  const candidate = normalize(rawLabel);
   if (!candidate) return null;
-  const exactKey = resolveExactCanonicalFieldKey(candidate);
+  const exactKey = resolveExactCanonicalFieldKey(rawLabel);
   if (exactKey) {
     const exactField = CANONICAL_HR_FIELDS.find((field) => field.key === exactKey);
     if (exactField) return { field: exactField, confidence: 1 };
