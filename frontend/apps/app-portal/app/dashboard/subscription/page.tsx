@@ -66,9 +66,14 @@ export default function SubscriptionPage() {
     createPaymentMutation.mutate(planId);
   };
 
-  const formatPrice = (price: number) => {
-    return `ZMW ${price.toLocaleString()}`;
+  const formatPrice = (price: number | undefined, currency = 'ZMW') => {
+    return `${currency} ${(price ?? 0).toLocaleString()}`;
   };
+  const trialStatus = status?.status || status?.subscriptionStatus;
+  const trialExpiresAt = status?.expiresAt || status?.trialEndsAt;
+  const trialDaysLeft = status?.daysLeft ?? (trialExpiresAt
+    ? Math.max(0, Math.ceil((new Date(trialExpiresAt).getTime() - Date.now()) / 86400000))
+    : null);
 
   if (loadingPlans) {
     return (
@@ -94,11 +99,16 @@ export default function SubscriptionPage() {
         </div>
       )}
 
-      {status?.status === 'trial' && status.daysLeft && (
+      {trialStatus === 'trial' && trialDaysLeft !== null && (
         <div className="mb-8 bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-center">
           <p className="text-yellow-800">
-            You are on a free trial with <strong>{status.daysLeft} days</strong> remaining
+            You are on a free trial with <strong>{trialDaysLeft} day{trialDaysLeft === 1 ? '' : 's'}</strong> remaining
           </p>
+        </div>
+      )}
+      {trialStatus === 'trial' && trialDaysLeft === null && (
+        <div className="mb-8 bg-orange-50 border border-orange-200 rounded-lg p-4 text-center text-orange-800">
+          Trial is active, but no expiry date is configured. Please contact the SuperAdmin.
         </div>
       )}
 
@@ -127,8 +137,8 @@ export default function SubscriptionPage() {
               </div>
 
               <div className="text-center mt-6">
-                <span className="text-4xl font-bold">{formatPrice(plan.price)}</span>
-                <span className="text-gray-500">/{plan.interval}</span>
+                <span className="text-4xl font-bold">{formatPrice(plan.monthlyPrice ?? plan.price, plan.currency)}</span>
+                <span className="text-gray-500">/month</span>
               </div>
 
               <div className="mt-6 space-y-3">
