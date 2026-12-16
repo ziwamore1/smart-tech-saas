@@ -433,6 +433,18 @@ export class SchoolService {
       };
     }
 
+    const schoolType = await this.prisma.school.findUnique({ where: { id: schoolId }, select: { institutionType: { select: { code: true } } } });
+    if (['SECONDARY_SCHOOL', 'ADVANCED_SECONDARY'].includes(schoolType?.institutionType?.code || '')) {
+      const subjectCount = await this.prisma.subject.count({ where: { schoolId } });
+      if (subjectCount < 5) {
+        try {
+          await this.provisioningService.ensureCompleteProvisioning(schoolId, schoolType.institutionType.code);
+        } catch (error: any) {
+          this.logger.error(`Incomplete subject provisioning detected for ${schoolId}: ${error.message}`);
+        }
+      }
+    }
+
     const academicYear = await this.prisma.academicYear.findFirst({
       where: { schoolId, isCurrent: true },
     });

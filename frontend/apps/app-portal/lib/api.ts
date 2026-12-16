@@ -566,7 +566,7 @@ export const superAdminApi = {
   deactivateSchool: (id: string) => 
     api.post(`/super-admin/schools/${id}/deactivate`),
   
-  updateSubscription: (id: string, data: { subscriptionStatus?: string; trialEndsAt?: Date }) => 
+  updateSubscription: (id: string, data: { subscriptionStatus?: string; trialEndsAt?: string | null; isActive?: boolean }) =>
     api.put(`/super-admin/schools/${id}/subscription`, data),
   
   createDirector: (schoolId: string, data: {
@@ -579,6 +579,8 @@ export const superAdminApi = {
   
   getDirectors: (schoolId: string) => 
     api.get(`/super-admin/schools/${schoolId}/directors`),
+  updateDirector: (schoolId: string, directorId: string, data: any) =>
+    api.patch(`/super-admin/schools/${schoolId}/directors/${directorId}`, data),
   
   sendSchoolLink: (schoolId: string, directorId: string, method: 'email' | 'whatsapp' | 'both') => 
     api.post(`/super-admin/schools/${schoolId}/directors/${directorId}/send-link`, { method }),

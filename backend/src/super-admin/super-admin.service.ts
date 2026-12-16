@@ -22,6 +22,7 @@ const escapeHtml = (value: string | undefined) =>
   }[character] || character));
 import { CacheService } from '../common/services/cache.service';
 import { StaffSyncEngineService } from '../shared/staff-sync-engine/staff-sync-engine.service';
+import { Cron } from '@nestjs/schedule';
 
 const STATS_CACHE_TTL = 300_000;
 const STATS_CACHE_KEY = 'super-admin:system-stats';
@@ -123,7 +124,10 @@ export class SuperAdminService {
   async getRegistrationRequest(id: string) {
     const request = await this.prisma.schoolRegistrationRequest.findUnique({
       where: { id },
-      include: { school: true, messages: { orderBy: { createdAt: 'asc' } } },
+      include: {
+        school: { include: { users: { include: { userRoles: { include: { role: true } } } } } },
+        messages: { orderBy: { createdAt: 'asc' } },
+      },
     });
     if (!request) throw new NotFoundException('Registration request not found');
     return request;
@@ -233,6 +237,7 @@ export class SuperAdminService {
     motto?: string;
     subscriptionTier?: string;
     subscriptionStatus?: string;
+    trialEndsAt?: Date | string | null;
     institutionType?: string;
   }) {
     const existingSchool = await this.prisma.school.findFirst({
@@ -272,8 +277,8 @@ export class SuperAdminService {
         website: data.website,
         motto: data.motto,
         subscriptionTier: data.subscriptionTier || 'basic',
-        subscriptionStatus: data.subscriptionStatus || 'trial',
-        trialEndsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+         subscriptionStatus: data.subscriptionStatus || 'trial',
+         trialEndsAt: data.subscriptionStatus === 'active' ? null : (data.trialEndsAt ? new Date(data.trialEndsAt) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
       },
     });
 
@@ -290,8 +295,7 @@ export class SuperAdminService {
     });
 
     if (institutionType) {
-      this.provisioningService.provisionInstitution(school.id, institutionTypeCode)
-        .catch((err) => this.logger.error(`Provisioning failed for school ${school.id}:`, err));
+      await this.provisioningService.provisionInstitution(school.id, institutionTypeCode);
     }
 
     this.logger.log(`School created: ${school.id} - ${school.name} type: ${institutionTypeCode}`);
@@ -299,7 +303,7 @@ export class SuperAdminService {
   }
 
   async getSchoolById(schoolId: string) {
-    const school = await this.prisma.school.findUnique({
+    let school = await this.prisma.school.findUnique({
       where: { id: schoolId },
       include: {
         institutionType: {
@@ -308,6 +312,7 @@ export class SuperAdminService {
         users: {
           include: { userRoles: { include: { role: true } } },
         },
+        registrationRequests: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, ownerNotes: true, createdAt: true, lastContactedAt: true } },
         _count: {
           select: {
             students: true,
@@ -320,6 +325,22 @@ export class SuperAdminService {
     });
     if (!school) {
       throw new NotFoundException('School not found');
+    }
+    if (['SECONDARY_SCHOOL', 'ADVANCED_SECONDARY'].includes(school.institutionType?.code || '') && school._count.subjects < 5) {
+      try {
+        await this.provisioningService.ensureCompleteProvisioning(schoolId, school.institutionType.code);
+        school = await this.prisma.school.findUnique({
+          where: { id: schoolId },
+          include: {
+            institutionType: { select: { code: true, name: true } },
+            users: { include: { userRoles: { include: { role: true } } } },
+            registrationRequests: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, ownerNotes: true, createdAt: true, lastContactedAt: true } },
+            _count: { select: { students: true, teachers: true, classes: true, subjects: true } },
+          },
+        });
+      } catch (error: any) {
+        this.logger.error(`Incomplete subject provisioning detected for ${schoolId}: ${error.message}`);
+      }
     }
     return school;
   }
@@ -358,21 +379,46 @@ export class SuperAdminService {
     schoolId: string,
     data: {
       subscriptionStatus?: string;
-      trialEndsAt?: Date;
+      trialEndsAt?: Date | string | null;
       isActive?: boolean;
     },
   ) {
+    const trialEndsAt = data.trialEndsAt ? new Date(data.trialEndsAt) : undefined;
+    if (trialEndsAt && Number.isNaN(trialEndsAt.getTime())) throw new BadRequestException('A valid trial expiry date is required.');
+    if (data.subscriptionStatus === 'trial' && (!trialEndsAt || trialEndsAt <= new Date())) throw new BadRequestException('A trial must have a future expiry date.');
     if (data.subscriptionStatus === 'trial' || data.isActive === true) {
       const request = await this.prisma.schoolRegistrationRequest.findUnique({ where: { schoolId } });
-      if (!request || request.status !== 'APPROVED') {
+      if (request && request.status !== 'APPROVED') {
         throw new BadRequestException('This school must have an approved registration request before activation.');
       }
     }
 
     return this.prisma.school.update({
       where: { id: schoolId },
-      data,
+      data: {
+        ...(data.subscriptionStatus ? { subscriptionStatus: data.subscriptionStatus } : {}),
+        ...(trialEndsAt ? { trialEndsAt } : data.trialEndsAt === null ? { trialEndsAt: null } : {}),
+        ...(data.subscriptionStatus === 'trial' || data.isActive === true ? { isActive: true } : data.isActive === false ? { isActive: false } : {}),
+      },
     });
+  }
+
+  @Cron('0 8 * * *')
+  async maintainSchoolTrials() {
+    const now = new Date();
+    const expiring = await this.prisma.school.findMany({
+      where: { subscriptionStatus: 'trial', trialEndsAt: { not: null } },
+      select: { id: true, name: true, email: true, registrationNumber: true, trialEndsAt: true },
+    });
+    for (const school of expiring) {
+      const daysLeft = Math.ceil((school.trialEndsAt!.getTime() - now.getTime()) / 86400000);
+      if (daysLeft <= 0) {
+        await this.prisma.school.update({ where: { id: school.id }, data: { subscriptionStatus: 'expired', isActive: false } });
+        if (school.email) await this.unifiedMessaging.sendEmail(school.email, 'Your Smart Tech trial has expired', `Your Smart Tech trial for ${school.name} has expired. Contact the SuperAdmin to activate the school account.`).catch((error) => this.logger.warn(`Trial expiry email failed for ${school.id}: ${error.message}`));
+      } else if ([14, 7, 3, 1].includes(daysLeft) && school.email) {
+        await this.unifiedMessaging.sendEmail(school.email, `Your Smart Tech trial expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`, `Your Smart Tech trial for ${school.name} expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. Contact the SuperAdmin before expiry to activate the account or extend the trial.`).catch((error) => this.logger.warn(`Trial reminder email failed for ${school.id}: ${error.message}`));
+      }
+    }
   }
 
   async activateSchool(schoolId: string) {
@@ -561,6 +607,28 @@ export class SuperAdminService {
     });
 
     return directors;
+  }
+
+  async updateDirector(schoolId: string, directorId: string, data: { firstName?: string; lastName?: string; email?: string; phone?: string; password?: string }) {
+    const director = await this.prisma.user.findFirst({
+      where: { id: directorId, schoolId, userRoles: { some: { role: { name: { equals: 'Director', mode: 'insensitive' } } } } },
+    });
+    if (!director) throw new NotFoundException('Director not found for this school');
+    const updateData: any = {};
+    if (data.firstName !== undefined) updateData.firstName = data.firstName.trim();
+    if (data.lastName !== undefined) updateData.lastName = data.lastName.trim();
+    if (data.phone !== undefined) updateData.phone = data.phone.trim() || null;
+    if (data.email !== undefined && data.email.trim().toLowerCase() !== director.email.toLowerCase()) {
+      const email = data.email.trim().toLowerCase();
+      const existing = await this.prisma.user.findFirst({ where: { email, id: { not: directorId } }, select: { id: true } });
+      if (existing) throw new BadRequestException('Email already in use');
+      updateData.email = email;
+    }
+    if (data.password) {
+      if (data.password.length < 8) throw new BadRequestException('Password must be at least 8 characters');
+      updateData.password = await bcrypt.hash(data.password, 10);
+    }
+    return this.prisma.user.update({ where: { id: directorId }, data: updateData, select: { id: true, firstName: true, lastName: true, email: true, phone: true, isActive: true, schoolId: true } });
   }
 
   async sendSchoolLink(

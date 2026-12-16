@@ -86,6 +86,7 @@ export default function RegistrationRequestDetailPage() {
 
   const st = STATUS_STYLES[req.status] || { bg: '#f3f4f6', color: '#6b7280', label: req.status };
   const messages = req.messages || [];
+  const linkedDirector = req.school?.users?.find((user: any) => user.userRoles?.some((assignment: any) => assignment.role?.name?.toLowerCase() === 'director'));
 
   const applyTemplate = (templateId: string) => {
     const t = templates.find((x: any) => x.id === templateId);
@@ -157,18 +158,20 @@ export default function RegistrationRequestDetailPage() {
         <span style={{ marginLeft: 'auto', padding: '6px 14px', fontSize: '12px', fontWeight: 600, borderRadius: '999px', background: st.bg, color: st.color }}>{st.label}</span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '20px' }}>
-        <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '20px', border: '1px solid #e8ddd0', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-          <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#1f2937', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <i className="fa fa-school" style={{ color: '#ea6645' }}></i> School Details
-          </h2>
+       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '20px' }}>
+         <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '20px', border: '1px solid #e8ddd0', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+             <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#1f2937', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><i className="fa fa-school" style={{ color: '#ea6645' }}></i> School Details</h2>
+             {req.school?.id && <Link href={`/super-admin/schools/${req.school.id}`} style={{ padding: '7px 10px', borderRadius: 7, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: 12, fontWeight: 600, textDecoration: 'none' }}><i className="fa fa-external-link" style={{ marginRight: 5 }}></i>Open Review Workspace</Link>}
+           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
             {[
               { label: 'Registration Number', value: req.school?.registrationNumber || '—' },
               { label: 'Institution Type', value: req.institutionType.replace(/_/g, ' ').toLowerCase() },
               { label: 'Applicant', value: `${req.directorFirstName} ${req.directorLastName}` },
               { label: 'Email', value: req.email },
-              { label: 'Phone', value: req.phone || '—' },
+               { label: 'Phone', value: req.phone || '—' },
+               { label: 'Director Phone', value: linkedDirector?.phone || req.phone || '—' },
               { label: 'Address', value: req.address || '—' },
               { label: 'Expected Learners', value: req.expectedLearners ? req.expectedLearners.toLocaleString() : '—' },
               { label: 'Preferred Contact', value: req.contactPreference || '—' },

@@ -106,7 +106,7 @@ export class SuperAdminController {
   @Put('schools/:id/subscription')
   async updateSubscription(
     @Param('id') id: string,
-    @Body() data: { subscriptionStatus?: string; trialEndsAt?: Date },
+    @Body() data: { subscriptionStatus?: string; trialEndsAt?: Date | string | null; isActive?: boolean },
   ) {
     return this.superAdminService.updateSchoolSubscription(id, data);
   }
@@ -144,6 +144,11 @@ export class SuperAdminController {
   @Get('schools/:schoolId/directors')
   async getSchoolDirectors(@Param('schoolId') schoolId: string) {
     return this.superAdminService.getSchoolDirectors(schoolId);
+  }
+
+  @Patch('schools/:schoolId/directors/:directorId')
+  async updateDirector(@Param('schoolId') schoolId: string, @Param('directorId') directorId: string, @Body() data: any) {
+    return this.superAdminService.updateDirector(schoolId, directorId, data);
   }
 
   @Post('schools/:schoolId/directors/:directorId/send-link')

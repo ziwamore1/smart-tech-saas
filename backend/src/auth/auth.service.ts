@@ -38,6 +38,22 @@ export class AuthService {
     @Optional() private readonly activityService?: SchoolActivityService,
   ) {}
 
+  private async enforceSchoolAccess(school: any) {
+    if (!school) return;
+    const trialExpired = school.subscriptionStatus === 'trial' && school.trialEndsAt && new Date(school.trialEndsAt).getTime() <= Date.now();
+    if (trialExpired) {
+      await this.prisma.school.update({ where: { id: school.id }, data: { subscriptionStatus: 'expired', isActive: false } });
+      throw new ForbiddenException('This school trial has expired. Contact the SuperAdmin to activate the account or extend the trial.');
+    }
+    if (!school.isActive || ['pending_review', 'expired', 'suspended'].includes(school.subscriptionStatus) || (school.subscriptionStatus === 'trial' && !school.trialEndsAt)) {
+      throw new ForbiddenException(
+        school.subscriptionStatus === 'pending_review' || (school.subscriptionStatus === 'trial' && !school.trialEndsAt)
+          ? 'This school registration is awaiting System Owner review.'
+          : 'This school account is not currently active.',
+      );
+    }
+  }
+
   async registerSuperAdmin(data: RegisterSuperAdminDto) {
     this.logger.log(`Registering SuperAdmin: ${data.email}`);
 
@@ -205,13 +221,13 @@ export class AuthService {
         institutionTypeId: institutionType.id,
         registrationNumber,
         subscriptionStatus: 'trial',
+        trialEndsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       },
     });
 
     this.logger.log(`School created: ${school.id}`);
 
-    this.provisioningService.provisionInstitution(school.id, institutionTypeCode)
-      .catch((err) => this.logger.error(`Provisioning failed for school ${school.id}:`, err));
+    await this.provisioningService.provisionInstitution(school.id, institutionTypeCode);
 
     return {
       message: 'School created successfully',
@@ -551,13 +567,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    if (user.school && (!user.school.isActive || ['pending_review', 'expired', 'suspended'].includes(user.school.subscriptionStatus) || (user.school.subscriptionStatus === 'trial' && !user.school.trialEndsAt))) {
-      throw new ForbiddenException(
-        user.school.subscriptionStatus === 'pending_review' || (user.school.subscriptionStatus === 'trial' && !user.school.trialEndsAt)
-          ? 'This school registration is awaiting System Owner review.'
-          : 'This school account is not currently active.',
-      );
-    }
+    await this.enforceSchoolAccess(user.school);
 
     const roles = user.userRoles.map((ur) => ur.role.name);
     const primaryRole = roles[0] || 'USER';
@@ -870,13 +880,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    if (user.school && (!user.school.isActive || ['pending_review', 'expired', 'suspended'].includes(user.school.subscriptionStatus) || (user.school.subscriptionStatus === 'trial' && !user.school.trialEndsAt))) {
-      throw new ForbiddenException(
-        user.school.subscriptionStatus === 'pending_review' || (user.school.subscriptionStatus === 'trial' && !user.school.trialEndsAt)
-          ? 'This school registration is awaiting System Owner review.'
-          : 'This school account is not currently active.',
-      );
-    }
+    await this.enforceSchoolAccess(user.school);
 
     const roles = user.userRoles.map((ur) => ur.role.name);
     const primaryRole = roles[0] || 'USER';

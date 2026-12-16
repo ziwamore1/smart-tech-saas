@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { schoolApi, subscriptionApi, termApi, academicYearApi } from '@/lib/api';
@@ -144,6 +144,15 @@ export default function DashboardPage() {
   const school = schoolData;
   const stats = statsData;
   const subscription = subscriptionData;
+  const [liveTrialDays, setLiveTrialDays] = useState<number | null>(null);
+  useEffect(() => {
+    const expiresAt = subscription?.expiresAt || school?.trialEndsAt;
+    if (subscription?.status !== 'trial' || !expiresAt) { setLiveTrialDays(null); return; }
+    const update = () => setLiveTrialDays(Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000)));
+    update();
+    const timer = window.setInterval(update, 60000);
+    return () => window.clearInterval(timer);
+  }, [subscription?.status, subscription?.expiresAt, school?.trialEndsAt]);
   const academicYears = Array.isArray(academicYearsData) ? academicYearsData : [];
   const terms = Array.isArray(allTerms) ? allTerms : [];
 
@@ -334,7 +343,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {subscription?.status === 'trial' && subscription.daysLeft !== undefined && (
+      {subscription?.status === 'trial' && liveTrialDays !== null && (
         <div style={{
           background: '#fff5f3',
           border: '1px solid #ea6645',
@@ -362,10 +371,10 @@ export default function DashboardPage() {
             </div>
             <div>
               <p style={{ fontWeight: 600, color: '#c2410c', margin: 0 }}>
-                Trial Period - {subscription.daysLeft} days remaining
+                 Trial Period - {liveTrialDays} day{liveTrialDays === 1 ? '' : 's'} remaining
               </p>
               <p style={{ fontSize: '13px', color: '#ea580c', margin: 0 }}>
-                Upgrade to access all premium features
+                 {liveTrialDays <= 7 ? 'Contact the SuperAdmin for account activation or a trial extension before expiry.' : 'Your assigned package remains available during the trial.'}
               </p>
             </div>
           </div>

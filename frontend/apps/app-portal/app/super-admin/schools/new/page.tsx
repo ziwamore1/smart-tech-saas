@@ -99,7 +99,7 @@ export default function NewSchoolPage() {
         website: schoolForm.website,
         motto: schoolForm.motto,
         subscriptionTier: schoolForm.subscriptionTier,
-        subscriptionStatus: 'active',
+         subscriptionStatus: 'trial',
         institutionType: schoolForm.institutionType,
       };
       const response = await superAdminApi.createSchool(schoolData);

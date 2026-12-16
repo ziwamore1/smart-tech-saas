@@ -53,6 +53,16 @@ export default function SchoolDetailsPage() {
   const [sendingLogin, setSendingLogin] = useState<string | null>(null);
   const [loginSent, setLoginSent] = useState<string | null>(null);
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [trialEndDraft, setTrialEndDraft] = useState('');
+  const [trialUpdating, setTrialUpdating] = useState(false);
+  const [trialMessage, setTrialMessage] = useState('');
+  const [showSchoolEditor, setShowSchoolEditor] = useState(false);
+  const [schoolForm, setSchoolForm] = useState({ name: '', email: '', phone: '', address: '', website: '', motto: '' });
+  const [schoolSaving, setSchoolSaving] = useState(false);
+  const [schoolMessage, setSchoolMessage] = useState('');
+  const [editingDirector, setEditingDirector] = useState<any>(null);
+  const [directorEditForm, setDirectorEditForm] = useState({ firstName: '', lastName: '', email: '', phone: '', password: '' });
+  const [directorEditSaving, setDirectorEditSaving] = useState(false);
 
   const handleSendLogin = async (directorId: string) => {
     setSendingLogin(directorId);
@@ -103,7 +113,10 @@ export default function SchoolDetailsPage() {
     try {
       setLoading(true);
       const response = await superAdminApi.getSchool(schoolId);
-      setSchool(response.data?.data || response.data);
+      const loadedSchool = response.data?.data || response.data;
+      setSchool(loadedSchool);
+      setSchoolForm({ name: loadedSchool?.name || '', email: loadedSchool?.email || '', phone: loadedSchool?.phone || '', address: loadedSchool?.address || '', website: loadedSchool?.website || '', motto: loadedSchool?.motto || '' });
+      setTrialEndDraft(loadedSchool?.trialEndsAt ? new Date(loadedSchool.trialEndsAt).toISOString().slice(0, 10) : '');
       await loadDirectors();
     } catch (error) {
       console.error('Failed to load school:', error);
@@ -119,6 +132,67 @@ export default function SchoolDetailsPage() {
     } catch (error) {
       console.error('Failed to load directors:', error);
     }
+  };
+
+  const setTrialFromDays = (days: number) => {
+    const expiry = new Date(Date.now() + days * 86400000);
+    setTrialEndDraft(expiry.toISOString().slice(0, 10));
+  };
+
+  const saveTrialPeriod = async () => {
+    if (!trialEndDraft) { setTrialMessage('Choose a trial expiry date.'); return; }
+    setTrialUpdating(true);
+    setTrialMessage('');
+    try {
+      await superAdminApi.updateSubscription(schoolId, { subscriptionStatus: 'trial', trialEndsAt: new Date(`${trialEndDraft}T23:59:59`).toISOString(), isActive: true });
+      setTrialMessage('Trial period saved. The school keeps its assigned package and is active until the selected date.');
+      await loadSchool();
+    } catch (error: any) {
+      setTrialMessage(error?.response?.data?.message || 'Could not update the trial period.');
+    } finally { setTrialUpdating(false); }
+  };
+
+  const activateSchoolFully = async () => {
+    setTrialUpdating(true);
+    setTrialMessage('');
+    try {
+      await superAdminApi.updateSubscription(schoolId, { subscriptionStatus: 'active', trialEndsAt: null, isActive: true });
+      setTrialMessage('School account activated fully.');
+      await loadSchool();
+    } catch (error: any) {
+      setTrialMessage(error?.response?.data?.message || 'Could not activate the school account.');
+    } finally { setTrialUpdating(false); }
+  };
+
+  const saveSchoolDetails = async () => {
+    setSchoolSaving(true);
+    setSchoolMessage('');
+    try {
+      await superAdminApi.updateSchool(schoolId, schoolForm);
+      setSchoolMessage('School details updated successfully.');
+      setShowSchoolEditor(false);
+      await loadSchool();
+    } catch (error: any) {
+      setSchoolMessage(error?.response?.data?.message || 'Could not update school details.');
+    } finally { setSchoolSaving(false); }
+  };
+
+  const openDirectorEditor = (director: any) => {
+    setEditingDirector(director);
+    setDirectorEditForm({ firstName: director.firstName || '', lastName: director.lastName || '', email: director.email || '', phone: director.phone || '', password: '' });
+  };
+
+  const saveDirectorDetails = async () => {
+    if (!editingDirector) return;
+    setDirectorEditSaving(true);
+    setDirectorError('');
+    try {
+      await superAdminApi.updateDirector(schoolId, editingDirector.id, { ...directorEditForm, password: directorEditForm.password || undefined });
+      setEditingDirector(null);
+      await loadDirectors();
+    } catch (error: any) {
+      setDirectorError(error?.response?.data?.message || 'Could not update Director details.');
+    } finally { setDirectorEditSaving(false); }
   };
 
   const handleCreateDirector = async (e: React.FormEvent) => {
@@ -223,8 +297,11 @@ export default function SchoolDetailsPage() {
       {/* Details Tab */}
       {activeTab === 'details' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '24px' }}>
-          <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '24px', border: '1px solid #f3f4f6', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#1f2937', margin: '0 0 16px' }}>School Information</h2>
+           <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '24px', border: '1px solid #f3f4f6', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+               <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#1f2937', margin: 0 }}>School Information</h2>
+               <button onClick={() => { setSchoolMessage(''); setShowSchoolEditor(true); }} style={{ padding: '7px 11px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: 7, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}><i className="fa fa-pen" style={{ marginRight: 5 }}></i>Edit Details</button>
+             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '14px', color: '#6b7280' }}>Institution Type</span>
@@ -274,9 +351,19 @@ export default function SchoolDetailsPage() {
                 </div>
               )}
             </div>
-          </div>
+           </div>
+           {school.registrationRequests?.[0] && (
+             <div style={{ marginTop: 20, background: '#fff7ed', borderRadius: '16px', padding: '20px', border: '1px solid #fed7aa' }}>
+               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                 <div><h2 style={{ fontSize: '16px', fontWeight: 700, color: '#9a3412', margin: 0 }}>Registration Review</h2><p style={{ fontSize: 12, color: '#c2410c', margin: '5px 0 0' }}>Landing-page registration workflow and owner checks.</p></div>
+                 <span style={{ padding: '5px 10px', borderRadius: 999, background: '#fed7aa', color: '#9a3412', fontSize: 11, fontWeight: 700 }}>{String(school.registrationRequests[0].status).replace(/_/g, ' ')}</span>
+               </div>
+               {school.registrationRequests[0].ownerNotes && <p style={{ margin: '12px 0 0', color: '#7c2d12', fontSize: 12 }}><strong>Owner notes:</strong> {school.registrationRequests[0].ownerNotes}</p>}
+               <Link href={`/super-admin/registrations/${school.registrationRequests[0].id}`} style={{ display: 'inline-block', marginTop: 12, padding: '8px 12px', borderRadius: 7, background: '#ea6645', color: '#fff', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>Open Review Process</Link>
+             </div>
+           )}
 
-          <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '24px', border: '1px solid #f3f4f6', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+           <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '24px', border: '1px solid #f3f4f6', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
             <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#1f2937', margin: '0 0 16px' }}>Statistics</h2>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
               <div style={{ background: gradBlueLight, borderRadius: '12px', padding: '16px' }}>
@@ -319,10 +406,12 @@ export default function SchoolDetailsPage() {
                   </div>
                   <div>
                     <p style={{ fontSize: '14px', fontWeight: 600, color: '#1f2937', margin: 0 }}>{director.firstName} {director.lastName}</p>
-                    <p style={{ fontSize: '13px', color: '#6b7280', margin: 0 }}>{director.email}</p>
+                     <p style={{ fontSize: '13px', color: '#6b7280', margin: 0 }}>{director.email}</p>
+                     <p style={{ fontSize: '12px', color: '#6b7280', margin: '3px 0 0' }}><i className="fa fa-phone" style={{ marginRight: 5 }}></i>{director.phone || 'No phone recorded'}</p>
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                 <div style={{ display: 'flex', gap: '8px' }}>
+                   <button onClick={() => openDirectorEditor(director)} style={{ padding: '8px 12px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', color: '#1d4ed8', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}><i className="fa fa-pen" style={{ marginRight: 5 }}></i>Edit</button>
                   {loginSent === director.id ? (
                     <button disabled style={{ padding: '8px 14px', background: '#d1fae5', borderRadius: '8px', border: 'none', color: '#059669', fontSize: '13px', fontWeight: 500, cursor: 'default' }}>
                       <i className="fa fa-check" style={{ marginRight: '6px' }}></i> Sent!
@@ -345,8 +434,20 @@ export default function SchoolDetailsPage() {
             )}
           </div>
 
-          {/* Add Director Modal */}
-          {showDirectorForm && (
+           {/* Add Director Modal */}
+           {editingDirector && (
+             <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+               <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '28px', maxWidth: '460px', width: '90%' }}>
+                 <h3 style={{ fontSize: '20px', fontWeight: 700, color: '#1f2937', margin: '0 0 18px' }}>Edit Director Details</h3>
+                 {directorError && <div style={{ padding: 10, marginBottom: 12, borderRadius: 8, background: '#fee2e2', color: '#b91c1c', fontSize: 13 }}>{directorError}</div>}
+                 <div style={{ display: 'grid', gap: 12 }}>
+                   {(['firstName', 'lastName', 'email', 'phone', 'password'] as const).map(field => <label key={field} style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>{field === 'password' ? 'New Password (optional)' : field === 'firstName' ? 'First Name' : field === 'lastName' ? 'Last Name' : field === 'email' ? 'Email' : 'Phone'}<input type={field === 'password' ? 'password' : field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'} value={directorEditForm[field]} onChange={e => setDirectorEditForm(current => ({ ...current, [field]: e.target.value }))} style={{ ...inputStyle, display: 'block', marginTop: 5 }} /></label>)}
+                 </div>
+                 <div style={{ display: 'flex', gap: 10, marginTop: 18 }}><button onClick={() => setEditingDirector(null)} style={{ flex: 1, padding: 11, background: '#fff', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer' }}>Cancel</button><button onClick={saveDirectorDetails} disabled={directorEditSaving} style={{ flex: 1, padding: 11, background: '#2563eb', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer' }}>{directorEditSaving ? 'Saving...' : 'Save Changes'}</button></div>
+               </div>
+             </div>
+           )}
+           {showDirectorForm && (
             <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, backdropFilter: 'blur(4px)' }}>
               <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '28px', maxWidth: '450px', width: '90%' }}>
                 <h3 style={{ fontSize: '20px', fontWeight: 700, color: '#1f2937', margin: '0 0 20px' }}>Add New Director</h3>
@@ -397,7 +498,7 @@ export default function SchoolDetailsPage() {
       {activeTab === 'subscription' && (
         <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '24px', border: '1px solid #f3f4f6', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
           <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#1f2937', margin: '0 0 20px' }}>Subscription Details</h2>
-          <div style={{ display: 'grid', gap: '16px', maxWidth: '400px' }}>
+           <div style={{ display: 'grid', gap: '16px', maxWidth: '400px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '16px', borderRadius: '12px', background: '#f5efe8' }}>
               <span style={{ fontSize: '14px', color: '#6b7280' }}>Current Plan</span>
               <span style={{ fontSize: '14px', fontWeight: 600, color: '#1f2937', textTransform: 'capitalize' }}>{school.subscriptionTier || 'basic'}</span>
@@ -420,7 +521,7 @@ export default function SchoolDetailsPage() {
                 <i className="fa fa-credit-card" style={{ marginRight: '6px' }}></i> Change Plan
               </button>
             </div>
-            {school.subscriptionStatus === 'trial' && !school.trialEndsAt && (
+             {school.subscriptionStatus === 'trial' && !school.trialEndsAt && (
               <div style={{ marginTop: '18px', padding: '14px', borderRadius: '10px', background: '#fff7ed', border: '1px solid #fed7aa' }}>
                 <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#9a3412' }}>
                   This legacy trial has no expiry date and has not completed the registration review process. Login is blocked until review is completed.
@@ -428,8 +529,31 @@ export default function SchoolDetailsPage() {
                 <button onClick={handleRequireRegistrationReview} disabled={reviewSubmitting} style={{ padding: '10px 16px', background: gradOrange, borderRadius: '8px', border: 'none', color: 'white', fontSize: '13px', fontWeight: 600, cursor: reviewSubmitting ? 'not-allowed' : 'pointer', opacity: reviewSubmitting ? 0.65 : 1 }}>
                   <i className="fa fa-inbox" style={{ marginRight: '6px' }}></i> {reviewSubmitting ? 'Starting Review...' : 'Require Registration Review'}
                 </button>
-              </div>
-            )}
+               </div>
+             )}
+             <div style={{ marginTop: '18px', padding: '18px', borderRadius: '12px', background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+               <h3 style={{ margin: '0 0 6px', color: '#1e3a8a', fontSize: '16px' }}>Trial Period Controls</h3>
+               <p style={{ margin: '0 0 12px', color: '#1e40af', fontSize: '13px', lineHeight: 1.5 }}>Set or extend this school&apos;s trial independently. The package selected during registration is retained while the trial is active.</p>
+               <input type="date" value={trialEndDraft} min={new Date().toISOString().slice(0, 10)} onChange={e => setTrialEndDraft(e.target.value)} style={inputStyle} />
+               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
+                 {[30, 60, 90, 180, 365].map(days => <button key={days} type="button" onClick={() => setTrialFromDays(days)} style={{ padding: '6px 9px', border: '1px solid #93c5fd', borderRadius: '7px', background: '#fff', color: '#1d4ed8', cursor: 'pointer', fontSize: '12px' }}>{days} days</button>)}
+               </div>
+               <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
+                 <button type="button" onClick={saveTrialPeriod} disabled={trialUpdating} style={{ padding: '9px 12px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: '8px', cursor: trialUpdating ? 'not-allowed' : 'pointer', fontWeight: 600 }}>{trialUpdating ? 'Saving...' : 'Save / Extend Trial'}</button>
+                 <button type="button" onClick={activateSchoolFully} disabled={trialUpdating} style={{ padding: '9px 12px', background: '#059669', color: '#fff', border: 'none', borderRadius: '8px', cursor: trialUpdating ? 'not-allowed' : 'pointer', fontWeight: 600 }}>Activate Fully</button>
+               </div>
+               {trialMessage && <p style={{ margin: '10px 0 0', color: trialMessage.toLowerCase().includes('could not') || trialMessage.toLowerCase().includes('choose') ? '#b91c1c' : '#166534', fontSize: '12px' }}>{trialMessage}</p>}
+             </div>
+           </div>
+        </div>
+      )}
+      {showSchoolEditor && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+          <div style={{ background: '#fefcf9', borderRadius: '16px', padding: '28px', maxWidth: '520px', width: '92%' }}>
+            <h3 style={{ fontSize: 20, fontWeight: 700, color: '#1f2937', margin: '0 0 18px' }}>Edit School Details</h3>
+            {schoolMessage && <div style={{ padding: 10, marginBottom: 12, borderRadius: 8, background: '#fee2e2', color: '#b91c1c', fontSize: 13 }}>{schoolMessage}</div>}
+            <div style={{ display: 'grid', gap: 12 }}>{(['name', 'email', 'phone', 'address', 'website', 'motto'] as const).map(field => <label key={field} style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>{field[0].toUpperCase() + field.slice(1)}<input type={field === 'email' ? 'email' : 'text'} value={schoolForm[field]} onChange={e => setSchoolForm(current => ({ ...current, [field]: e.target.value }))} style={{ ...inputStyle, display: 'block', marginTop: 5 }} /></label>)}</div>
+            <div style={{ display: 'flex', gap: 10, marginTop: 18 }}><button onClick={() => setShowSchoolEditor(false)} style={{ flex: 1, padding: 11, background: '#fff', border: '1px solid #d1d5db', borderRadius: 8, cursor: 'pointer' }}>Cancel</button><button onClick={saveSchoolDetails} disabled={schoolSaving} style={{ flex: 1, padding: 11, background: '#2563eb', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer' }}>{schoolSaving ? 'Saving...' : 'Save School Details'}</button></div>
           </div>
         </div>
       )}
