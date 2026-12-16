@@ -23,6 +23,7 @@ const escapeHtml = (value: string | undefined) =>
 import { CacheService } from '../common/services/cache.service';
 import { StaffSyncEngineService } from '../shared/staff-sync-engine/staff-sync-engine.service';
 import { Cron } from '@nestjs/schedule';
+import { getCurriculumData } from '../common/curriculum-data';
 
 const STATS_CACHE_TTL = 300_000;
 const STATS_CACHE_KEY = 'super-admin:system-stats';
@@ -326,7 +327,8 @@ export class SuperAdminService {
     if (!school) {
       throw new NotFoundException('School not found');
     }
-    if (['SECONDARY_SCHOOL', 'ADVANCED_SECONDARY'].includes(school.institutionType?.code || '') && school._count.subjects < 5) {
+    const expectedSubjectCount = getCurriculumData(school.institutionType?.code || '')?.subjects.length || 0;
+    if (expectedSubjectCount > 0 && school._count.subjects < expectedSubjectCount) {
       try {
         await this.provisioningService.ensureCompleteProvisioning(schoolId, school.institutionType.code);
         school = await this.prisma.school.findUnique({

@@ -7,6 +7,7 @@ import * as bcrypt from 'bcrypt';
 import { ConfigService } from '@nestjs/config';
 import { InstitutionProvisioningService } from '../institution/institution-provisioning.service';
 import { NotificationService } from '../notification/notification.service';
+import { getCurriculumData } from '../common/curriculum-data';
 
 @Injectable()
 export class SchoolService {
@@ -436,7 +437,8 @@ export class SchoolService {
     const schoolType = await this.prisma.school.findUnique({ where: { id: schoolId }, select: { institutionType: { select: { code: true } } } });
     if (['SECONDARY_SCHOOL', 'ADVANCED_SECONDARY'].includes(schoolType?.institutionType?.code || '')) {
       const subjectCount = await this.prisma.subject.count({ where: { schoolId } });
-      if (subjectCount < 5) {
+      const expectedSubjectCount = getCurriculumData(schoolType.institutionType.code)?.subjects.length || 0;
+      if (subjectCount < expectedSubjectCount) {
         try {
           await this.provisioningService.ensureCompleteProvisioning(schoolId, schoolType.institutionType.code);
         } catch (error: any) {

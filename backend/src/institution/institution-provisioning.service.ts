@@ -486,6 +486,17 @@ export class InstitutionProvisioningService {
 
     this.logger.log(`Provisioning ${curriculum.subjects.length} subjects for ${schoolId}`);
 
+    // Create the complete catalogue first so a slow EoC/AO backfill cannot leave
+    // a newly registered school with only a partial subject list.
+    try {
+      await this.prisma.subject.createMany({
+        data: curriculum.subjects.map((subject) => ({ ...subject, schoolId })),
+        skipDuplicates: true,
+      });
+    } catch (error: any) {
+      this.logger.error(`Bulk subject provisioning failed for ${schoolId}: ${error.message}`);
+    }
+
     let createdCount = 0;
     let eocsAdded = 0;
     let aosAdded = 0;
