@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, classApi, termApi, gradingSystemApi, teacherApi, assessmentEngineApi, bulkSaveResults, bulkSaveAssessmentScores, accessApi, teacherAnalyticsApi } from '@/lib/api';
@@ -116,7 +116,7 @@ const WORKFLOW_STEPS = [
   },
 ];
 
-export default function ResultEntryPage() {
+function ResultEntryContent() {
   const { user, isClassTeacher, isTeacher } = useAuth();
   const queryClient = useQueryClient();
   const { examTypes } = useExamTypes();
@@ -1648,5 +1648,13 @@ export default function ResultEntryPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function ResultEntryPage() {
+  return (
+    <Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b' }}>Opening result entry...</div>}>
+      <ResultEntryContent />
+    </Suspense>
   );
 }

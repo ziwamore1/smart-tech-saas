@@ -381,7 +381,7 @@ export class StaffPositionService {
     };
   }
 
-  async getMonitoringChain(schoolId: string, teacherId: string) {
+  async getMonitoringChain(schoolId: string, teacherId: string, termId?: string) {
     const teacher = await this.prisma.teacher.findUnique({
       where: { id: teacherId },
       include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } },
@@ -464,6 +464,50 @@ export class StaffPositionService {
         supervisedBy = [...supervisedBy, ...primaryDeputies, ...(director ? [director] : []), ...(primaryHeadTeachers.length ? primaryHeadTeachers : headTeachers)];
       } else {
         supervisedBy = [...supervisedBy, ...deputyDirector, ...(director ? [director] : []), ...(secondaryHeadTeachers.length ? secondaryHeadTeachers : headTeachers)];
+      }
+    }
+
+    // Teaching assignments are the authoritative coverage source for assessment
+    // oversight. A teacher may have valid class/subject assignments without an
+    // ActingPosition row, so add those teachers to the supervisory view.
+    const selectedTerm = termId
+      ? await this.prisma.term.findFirst({ where: { id: termId, academicYear: { schoolId } }, select: { academicYearId: true } })
+      : null;
+    const currentAcademicYear = selectedTerm
+      ? { id: selectedTerm.academicYearId }
+      : await this.prisma.academicYear.findFirst({ where: { schoolId, isCurrent: true }, select: { id: true } });
+    if (currentAcademicYear) {
+      const assignedUsers = await this.prisma.teachingAssignment.findMany({
+        where: { schoolId, academicYearId: currentAcademicYear.id },
+        distinct: ['teacherId'],
+        select: { teacher: { select: { id: true, firstName: true, lastName: true, email: true } } },
+      });
+      const assignedUserIds = assignedUsers.map((assignment) => assignment.teacher.id);
+      const profiles = await this.prisma.teacher.findMany({
+        where: { schoolId, userId: { in: assignedUserIds } },
+        include: { departmentRel: true },
+      });
+      const profileByUserId = new Map(profiles.map((profile) => [profile.userId, profile]));
+      const alreadySupervised = new Set(supervises.map((position) => position.teacherId));
+      for (const assignment of assignedUsers) {
+        const assignedTeacherId = assignment.teacher.id;
+        if (assignedTeacherId === teacherId || alreadySupervised.has(assignedTeacherId)) continue;
+        const profile = profileByUserId.get(assignedTeacherId);
+        const assignedSection = this.sectionFromCategory(profile?.departmentRel?.category) ?? 'SECONDARY';
+        const inScope = isDirector
+          || (isHeadTeacher && assignedSection === mySection)
+          || ((isDeputyDirector || isDeputy) && assignedSection === mySection)
+          || (isDeptSupervisor && !!position?.departmentId && profile?.departmentId === position.departmentId);
+        if (!inScope) continue;
+        supervises.push({
+          id: `teaching-assignment:${assignedTeacherId}`,
+          teacherId: assignedTeacherId,
+          positionType: 'SUBJECT_TEACHER',
+          section: assignedSection,
+          teacher: assignment.teacher,
+          department: profile?.departmentRel || null,
+        });
+        alreadySupervised.add(assignedTeacherId);
       }
     }
 

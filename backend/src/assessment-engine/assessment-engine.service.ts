@@ -1369,8 +1369,17 @@ export class AssessmentEngineService {
     teacherIds?: string[],
     includeCompleted = false,
   ) {
+    const selectedTerm = termId
+      ? await this.prisma.term.findFirst({ where: { id: termId, academicYear: { schoolId } } })
+      : await this.prisma.term.findFirst({ where: { academicYear: { schoolId }, isCurrent: true } });
+    if (!selectedTerm) return [];
+
     const assignments = await this.prisma.teachingAssignment.findMany({
-      where: { teacherId: { in: teacherIds?.length ? teacherIds : [teacherId] }, schoolId },
+      where: {
+        teacherId: { in: teacherIds?.length ? teacherIds : [teacherId] },
+        schoolId,
+        academicYearId: selectedTerm.academicYearId,
+      },
       include: {
         class: true,
         subject: true,
@@ -1379,10 +1388,6 @@ export class AssessmentEngineService {
     });
 
     const pending = [];
-    const selectedTerm = termId
-      ? await this.prisma.term.findFirst({ where: { id: termId, academicYear: { schoolId } } })
-      : await this.prisma.term.findFirst({ where: { academicYear: { schoolId }, isCurrent: true } });
-    if (!selectedTerm) return pending;
     const classIds = [...new Set(assignments.map((assignment) => assignment.classId))];
     const subjectIds = [...new Set(assignments.map((assignment) => assignment.subjectId))];
     const [configs, enrollmentCounts, enteredCounts, examTypeCounts, examDefs] = await Promise.all([

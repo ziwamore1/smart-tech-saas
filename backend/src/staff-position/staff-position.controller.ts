@@ -95,8 +95,8 @@ export class StaffPositionController {
   }
 
   @Get('monitoring-chain/:teacherId')
-  async getMonitoringChain(@Req() req: any, @Param('teacherId') teacherId: string) {
-    return this.service.getMonitoringChain(req.user.schoolId, teacherId);
+  async getMonitoringChain(@Req() req: any, @Param('teacherId') teacherId: string, @Query('termId') termId?: string) {
+    return this.service.getMonitoringChain(req.user.schoolId, teacherId, termId);
   }
 
   @Get('position-types')

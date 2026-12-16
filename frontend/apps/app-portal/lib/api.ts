@@ -2385,8 +2385,8 @@ export const staffPositionApi = {
 
   // Hierarchy & Monitoring
   getHierarchy: () => api.get('/staff-positions/hierarchy'),
-  getMonitoringChain: (teacherId: string) =>
-    api.get(`/staff-positions/monitoring-chain/${teacherId}`),
+  getMonitoringChain: (teacherId: string, termId?: string) =>
+    api.get(`/staff-positions/monitoring-chain/${teacherId}`, { params: termId ? { termId } : undefined }),
   getPositionTypes: () => api.get('/staff-positions/position-types'),
 
   // Sync

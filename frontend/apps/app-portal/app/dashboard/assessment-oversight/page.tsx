@@ -129,7 +129,7 @@ export default function AssessmentOversightPage() {
     setLoading(true); setError(null);
     const teacherId = user?.teacherId || user?.id || '';
     try {
-      const chainRes = await staffPositionApi.getMonitoringChain(teacherId);
+      const chainRes = await staffPositionApi.getMonitoringChain(teacherId, termId);
       const chain = chainRes?.data || chainRes;
       setMonitoringChain(chain);
       const supervisees = chain?.supervises || [];
