@@ -28,6 +28,7 @@ export default function SubjectsPage() {
     category: '',
     description: '',
     credits: '',
+    isCore: false,
   });
 
   const [editForm, setEditForm] = useState({
@@ -36,6 +37,7 @@ export default function SubjectsPage() {
     category: '',
     description: '',
     credits: '',
+    isCore: false,
   });
 
   const createSubjectMutation = useMutation({
@@ -44,7 +46,7 @@ export default function SubjectsPage() {
       queryClient.invalidateQueries({ queryKey: ['subjects'] });
       queryClient.invalidateQueries({ queryKey: ['school-stats'] });
       setShowAddModal(false);
-      setSubjectForm({ name: '', code: '', category: '', description: '', credits: '' });
+      setSubjectForm({ name: '', code: '', category: '', description: '', credits: '', isCore: false });
       setMessage({ type: 'success', text: 'Subject created successfully!' });
       setTimeout(() => setMessage(null), 3000);
     },
@@ -177,6 +179,7 @@ export default function SubjectsPage() {
                 <tr>
                   <th className="text-left py-4 px-6 text-xs font-bold text-gray-500 uppercase tracking-wider">Code</th>
                   <th className="text-left py-4 px-6 text-xs font-bold text-gray-500 uppercase tracking-wider">Subject Name</th>
+                  <th className="text-left py-4 px-6 text-xs font-bold text-gray-500 uppercase tracking-wider">Type</th>
                   <th className="text-left py-4 px-6 text-xs font-bold text-gray-500 uppercase tracking-wider">Category</th>
                   <th className="text-left py-4 px-6 text-xs font-bold text-gray-500 uppercase tracking-wider">Credits</th>
                   <th className="text-right py-4 px-6 text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
@@ -192,7 +195,7 @@ export default function SubjectsPage() {
                   <tr key={subject.id} className="hover:bg-gray-50 transition-colors">
                     <td className="py-4 px-6">
                       <span className={`inline-flex items-center justify-center w-14 h-8 rounded-lg text-xs font-bold ${subjectColor.bg} ${subjectColor.text} border ${subjectColor.border}`}>
-                        {shortcut}
+                        {subject.code || '—'}
                       </span>
                     </td>
                     <td className="py-4 px-6">
@@ -205,6 +208,11 @@ export default function SubjectsPage() {
                           {subject.description && <div className="text-xs text-gray-500 truncate max-w-xs">{subject.description}</div>}
                         </div>
                       </div>
+                    </td>
+                    <td className="py-4 px-6">
+                      <span className={`px-3 py-1 rounded-full text-xs font-medium ${subject.isCore ? 'bg-blue-50 text-blue-700' : 'bg-purple-50 text-purple-700'}`}>
+                        {subject.isCore ? 'Compulsory' : 'Optional'}
+                      </span>
                     </td>
                     <td className="py-4 px-6">
                       <span className={`px-3 py-1 rounded-full text-xs font-medium ${categoryColor.bg} ${categoryColor.text}`}>
@@ -225,6 +233,7 @@ export default function SubjectsPage() {
                               category: subject.category || '',
                               description: subject.description || '',
                               credits: subject.credits || '',
+                              isCore: Boolean(subject.isCore),
                             });
                             setShowEditModal(true);
                           }}
@@ -315,6 +324,16 @@ export default function SubjectsPage() {
                   className="w-full px-3 py-2 border rounded-lg"
                 />
               </div>
+
+              <label className="flex items-center gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={subjectForm.isCore}
+                  onChange={(e) => setSubjectForm({ ...subjectForm, isCore: e.target.checked })}
+                  className="rounded border-gray-300 text-blue-600"
+                />
+                <span className="text-sm text-gray-700">Compulsory subject</span>
+              </label>
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
@@ -409,6 +428,16 @@ export default function SubjectsPage() {
                 />
               </div>
 
+              <label className="flex items-center gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editForm.isCore}
+                  onChange={(e) => setEditForm({ ...editForm, isCore: e.target.checked })}
+                  className="rounded border-gray-300 text-blue-600"
+                />
+                <span className="text-sm text-gray-700">Compulsory subject</span>
+              </label>
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
                 <textarea
@@ -424,7 +453,7 @@ export default function SubjectsPage() {
                   onClick={() => {
                     setShowEditModal(false);
                     setSelectedSubject(null);
-                    setEditForm({ name: '', code: '', category: '', description: '', credits: '' });
+                    setEditForm({ name: '', code: '', category: '', description: '', credits: '', isCore: false });
                   }}
                   className="px-4 py-2 border rounded-lg hover:bg-gray-50"
                 >

@@ -1387,7 +1387,7 @@ export default function ClassesPage() {
               <label className="block text-sm font-semibold text-indigo-900 mb-2">1. Choose the optional subject</label>
               <select className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm" value={bulkSubjectId} onChange={(event) => { setBulkSubjectId(event.target.value); setBulkSelectedStudentIds([]); }}>
                 <option value="">Select a subject...</option>
-                {(classSubjectsData || []).map((cs: any) => <option key={`bulk-${cs.subject?.id || cs.subjectId}`} value={cs.subject?.id || cs.subjectId}>{cs.subject?.name || 'Unknown subject'}</option>)}
+                {(classSubjectsData || []).filter((cs: any) => !cs.subject?.isCore).map((cs: any) => <option key={`bulk-${cs.subject?.id || cs.subjectId}`} value={cs.subject?.id || cs.subjectId}>{cs.subject?.code ? `${cs.subject.code} — ` : ''}{cs.subject?.name || 'Unknown subject'}</option>)}
               </select>
               <p className="mt-2 text-xs text-indigo-700">2. Tick every student taking this subject, then save once.</p>
             </div>
@@ -1455,11 +1455,15 @@ export default function ClassesPage() {
                     setMessage({ type: 'error', text: 'Choose a subject and select at least one student.' });
                     return;
                   }
+                  const compulsorySubjectIds = (classSubjectsData || [])
+                    .filter((cs: any) => cs.subject?.isCore)
+                    .map((cs: any) => cs.subject?.id || cs.subjectId);
+                  if (!compulsorySubjectIds.length) {
+                    setMessage({ type: 'error', text: 'Mark the class compulsory subjects in Subjects Management before assigning optional subjects.' });
+                    return;
+                  }
                   const assignments = bulkSelectedStudentIds.map(studentId => {
-                    const current = (studentSubjectData || [])
-                      .filter((assignment: any) => assignment.studentId === studentId)
-                      .map((assignment: any) => assignment.subjectId);
-                    return { studentId, subjectIds: Array.from(new Set([...current, bulkSubjectId])) };
+                    return { studentId, subjectIds: Array.from(new Set([...compulsorySubjectIds, bulkSubjectId])) };
                   });
                   const subjectName = (classSubjectsData || []).find((cs: any) => (cs.subject?.id || cs.subjectId) === bulkSubjectId)?.subject?.name || 'subject';
                   bulkAssignStudentSubjectsMutation.mutate({
