@@ -3056,8 +3056,8 @@ class ApiService {
     return response.data;
   }
 
-  async updateClassSubjectType(classId: string, subjectId: string, isCore: boolean) {
-    const response = await this.client.patch(`/class-subjects/${classId}/${subjectId}`, { isCore });
+  async updateClassSubjectType(classSubjectId: string, isCore: boolean) {
+    const response = await this.client.patch(`/class-subjects/record/${classSubjectId}/type`, { isCore });
     return response.data;
   }
 

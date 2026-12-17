@@ -260,25 +260,37 @@ function ResultEntryContent() {
     enabled: !!selectedClass && !!selectedSubject && selectedSubject !== 'all' && !!selectedTerm,
     staleTime: 5 * 60 * 1000,
   });
+  const explicitlyWeightedAcrossExams = useMemo(() => {
+    if (!Array.isArray(subjectConfigsData) || subjectConfigsData.length < 2) return false;
+    const examTypes = new Set(subjectConfigsData.map((config: any) => normalizeExamType(config.assessmentDef?.examType)).filter(Boolean));
+    const totalWeight = subjectConfigsData.reduce((sum: number, config: any) => sum + Number(config.weightPercentage || 0), 0);
+    return examTypes.size > 1
+      && subjectConfigsData.every((config: any) => Number(config.weightPercentage) > 0)
+      && Math.abs(totalWeight - 100) < 0.001;
+  }, [subjectConfigsData]);
   const subjectConfigs = useMemo(() => {
     if (!Array.isArray(subjectConfigsData) || !selectedExamType) return [];
     const selected = normalizeExamType(selectedExamType);
     const sameExam = subjectConfigsData.filter((config: any) =>
       normalizeExamType(config.assessmentDef?.examType) === selected,
     );
-    const examTypes = new Set(subjectConfigsData.map((c: any) => normalizeExamType(c.assessmentDef?.examType)));
-    // If this subject has weighted components across multiple exam types (e.g. Mid-Term 40% + End-Term 60%),
-    // show all contributing components in the entry table so the final aggregate can be computed.
-    if (examTypes.size > 1) return subjectConfigsData;
-    return sameExam;
-  }, [subjectConfigsData, selectedExamType]);
+    // Components from different exam types stay independent unless the
+    // Assessment Config explicitly weights all of them into one 100% total.
+    return explicitlyWeightedAcrossExams ? subjectConfigsData : sameExam;
+  }, [subjectConfigsData, selectedExamType, explicitlyWeightedAcrossExams]);
   const componentMode = entryMode === 'single' && selectedSubject !== 'all' && subjectConfigs.length > 0;
 
   const { data: existingComponentsData } = useQuery({
-    queryKey: ['assessment-results-single', selectedClass, selectedSubject, selectedTerm, selectedExamType],
+    queryKey: ['assessment-results-single', selectedClass, selectedSubject, selectedTerm, selectedExamType, explicitlyWeightedAcrossExams],
     queryFn: async () => {
       if (!selectedClass || !selectedSubject || !selectedTerm || selectedSubject === 'all') return [];
-       const r = await assessmentEngineApi.results.class(selectedClass, selectedSubject, selectedTerm, undefined, selectedExamType);
+       const r = await assessmentEngineApi.results.class(
+         selectedClass,
+         selectedSubject,
+         selectedTerm,
+         undefined,
+         explicitlyWeightedAcrossExams ? undefined : selectedExamType,
+       );
       const d = r.data?.data || r.data;
       return Array.isArray(d) ? d : [];
     },

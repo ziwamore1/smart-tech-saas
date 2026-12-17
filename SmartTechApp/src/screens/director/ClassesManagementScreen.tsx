@@ -311,11 +311,11 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
     }
   };
 
-  const handleToggleClassSubjectType = async (subjectId: string, isCore: boolean) => {
+  const handleToggleClassSubjectType = async (classSubjectId: string, isCore: boolean) => {
     if (!detailClass) return;
-    setUpdatingSubjectTypeId(subjectId);
+    setUpdatingSubjectTypeId(classSubjectId);
     try {
-      await apiService.updateClassSubjectType(detailClass.id, subjectId, !isCore);
+      await apiService.updateClassSubjectType(classSubjectId, !isCore);
       const updated = await apiService.getClassSubjects(detailClass.id).catch(() => []);
       setDetailSubjects(updated || []);
     } catch (err: any) {
@@ -679,15 +679,15 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
                 ) : detailSubjects.length > 0 ? (
                    detailSubjects.map((sub: any, idx: number) => {
                      const subject = sub.subject || sub;
-                     const subjectId = subject.id || sub.subjectId || sub.id;
+                      const subjectId = subject.id || sub.subjectId || sub.id;
                      return (
                      <View key={sub.id || subjectId || idx} style={styles.subjectRow}>
                        <View style={styles.subjectInfo}>
                          <View style={[styles.detailBullet, { backgroundColor: colors.primary }]} />
                          <Text style={styles.detailListItemText}>{subject.code ? `${subject.code} — ` : ''}{subject.name}{sub.isCore ? ' · Compulsory' : ' · Optional'}</Text>
                        </View>
-                       <TouchableOpacity style={styles.subjectTypeBtn} onPress={() => handleToggleClassSubjectType(subjectId, Boolean(sub.isCore))} disabled={updatingSubjectTypeId === subjectId}>
-                         {updatingSubjectTypeId === subjectId ? <ActivityIndicator size="small" color={colors.primary} /> : <Text style={styles.subjectTypeBtnText}>{sub.isCore ? 'Optional' : 'Compulsory'}</Text>}
+                        <TouchableOpacity style={styles.subjectTypeBtn} onPress={() => handleToggleClassSubjectType(sub.id, Boolean(sub.isCore))} disabled={updatingSubjectTypeId === sub.id}>
+                          {updatingSubjectTypeId === sub.id ? <ActivityIndicator size="small" color={colors.primary} /> : <Text style={styles.subjectTypeBtnText}>{sub.isCore ? 'Optional' : 'Compulsory'}</Text>}
                        </TouchableOpacity>
                        <TouchableOpacity
                          style={[styles.removeSubjectBtn, removingSubjectId === subjectId && styles.disabledBtn]}

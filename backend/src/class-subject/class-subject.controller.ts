@@ -50,6 +50,16 @@ export class ClassSubjectController {
     return this.service.updateSubjectType(classId, subjectId, Boolean(body.isCore), req.user.schoolId);
   }
 
+  @Patch('record/:id/type')
+  @Roles('Director')
+  async updateSubjectTypeByRecord(
+    @Param('id') id: string,
+    @Body() body: { isCore: boolean },
+    @Req() req: any,
+  ) {
+    return this.service.updateSubjectTypeById(id, body.isCore === true, req.user.schoolId);
+  }
+
   @Get('class/:classId')
   @Roles('Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'HOD', 'Teacher', 'Class Teacher')
   async getSubjectsByClass(

@@ -399,11 +399,19 @@ export class AssessmentEngineService {
     const sameExamConfigs = resolvedExamType
       ? allConfigs.filter(c => normalizeExamType(c.assessmentDef.examType) === resolvedExamType)
       : allConfigs;
-    const allExamTypes = new Set(allConfigs.map(c => normalizeExamType(c.assessmentDef.examType)));
+    const configuredExamTypes = allConfigs
+      .map(c => normalizeExamType(c.assessmentDef.examType))
+      .filter(Boolean);
+    const allExamTypes = new Set(configuredExamTypes);
     const totalAllWeight = allConfigs.reduce((s, c) => s + (c.weightPercentage || 0), 0);
     // Cross-exam aggregation: when components span multiple exam types and total 100%,
     // compute the final aggregate on the END_TERM sheet (e.g. Mid-Term 40% + End-Term 60%).
-    const crossExamAggregate = resolvedExamType === 'END_TERM' && allExamTypes.size > 1 && totalAllWeight === 100;
+    const explicitlyWeightedAcrossExams = allExamTypes.size > 1
+      && allConfigs.length > 1
+      && configuredExamTypes.length === allConfigs.length
+      && allConfigs.every(config => Number(config.weightPercentage) > 0)
+      && Math.abs(totalAllWeight - 100) < 0.001;
+    const crossExamAggregate = resolvedExamType === 'END_TERM' && explicitlyWeightedAcrossExams;
     const configs = crossExamAggregate ? allConfigs : sameExamConfigs;
 
     // Resolve the academic year for this term so the enrollment query is

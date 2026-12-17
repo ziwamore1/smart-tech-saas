@@ -350,10 +350,13 @@ export default function ClassesPage() {
   });
 
   const updateClassSubjectTypeMutation = useMutation({
-    mutationFn: ({ classId, subjectId, isCore }: { classId: string; subjectId: string; isCore: boolean }) =>
-      classSubjectApi.updateType(classId, subjectId, isCore),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['class-subjects'] });
+    mutationFn: ({ classSubjectId, isCore }: { classSubjectId: string; isCore: boolean }) =>
+      classSubjectApi.updateType(classSubjectId, isCore),
+    onSuccess: (response, variables) => {
+      const updated = response.data?.data || response.data;
+      queryClient.setQueryData(['class-subjects', selectedClass?.id], (current: any[] | undefined) =>
+        (current || []).map((item) => item.id === variables.classSubjectId ? { ...item, ...updated, isCore: variables.isCore } : item),
+      );
       setMessage({ type: 'success', text: 'Class subject type updated.' });
       setTimeout(() => setMessage(null), 3000);
     },
@@ -1254,7 +1257,7 @@ export default function ClassesPage() {
                        </div>
                        <div className="flex items-center gap-2">
                          <button
-                           onClick={() => updateClassSubjectTypeMutation.mutate({ classId: selectedClass.id, subjectId: cs.subjectId, isCore: !cs.isCore })}
+                            onClick={() => updateClassSubjectTypeMutation.mutate({ classSubjectId: cs.id, isCore: !cs.isCore })}
                            disabled={updateClassSubjectTypeMutation.isPending}
                            className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${cs.isCore ? 'bg-purple-50 text-purple-700 hover:bg-purple-100' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
                          >

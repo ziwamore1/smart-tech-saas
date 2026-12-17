@@ -929,7 +929,8 @@ export class StaffTemplateService {
       throw new NotFoundException('Submission not found');
     }
 
-    return submission;
+    const rows = this.recalculateRows(submission.template, (submission.data as any[]) || []);
+    return { ...submission, data: rows, snapshot: { ...((submission.snapshot as any) || {}), rows } };
   }
 
   async createSubmission(data: {
@@ -996,7 +997,7 @@ export class StaffTemplateService {
     if (['SUBMITTED', 'APPROVED', 'EXPORTED', 'ARCHIVED'].includes(submission.status)) {
       throw new BadRequestException('Historical returns are immutable. Duplicate the return to make changes.');
     }
-    const rows = ((submission.data as any[]) || []).map((row) => ({ ...row }));
+    const rows = this.recalculateRows(submission.template, (submission.data as any[]) || []);
     const row = rows.find((candidate) => candidate.staffId === staffId);
     if (!row) throw new NotFoundException('Staff member is not part of this return snapshot');
     const column = submission.template.columns.find((candidate) => candidate.columnName === key);
@@ -1021,7 +1022,7 @@ export class StaffTemplateService {
     const submission = await this.prisma.staffReturnSubmission.findUnique({ where: { id }, include: { template: { include: { columns: true } } } });
     if (!submission || submission.schoolId !== schoolId) throw new NotFoundException('Submission not found');
     if (['SUBMITTED', 'APPROVED', 'EXPORTED', 'ARCHIVED'].includes(submission.status)) throw new BadRequestException('Historical returns are immutable. Duplicate the return to make changes.');
-    const row = ((submission.data as any[]) || []).map((candidate) => ({ ...candidate })).find((candidate) => candidate.staffId === staffId);
+    const row = this.recalculateRows(submission.template, (submission.data as any[]) || []).find((candidate) => candidate.staffId === staffId);
     if (!row) throw new NotFoundException('Staff member is not part of this return snapshot');
     const columns = new Map(submission.template.columns.map((column) => [column.columnName, column]));
     const oldValues: Record<string, any> = {};
@@ -1180,8 +1181,11 @@ export class StaffTemplateService {
 
   private recalculateRows(template: any, sourceRows: any[]) {
     const columns = Array.isArray(template?.columns) ? template.columns : [];
-    return sourceRows.map((sourceRow: any) => {
+    return sourceRows.map((sourceRow: any, rowIndex: number) => {
       const row = { ...sourceRow, values: { ...(sourceRow?.values || {}) } };
+      for (const column of columns) {
+        if (resolveCanonicalFieldKey(column) === 'return.serialNumber') row.values[column.columnName] = rowIndex + 1;
+      }
       row.missing = columns.filter((column: any) => column.isRequired && this.isMissingValue(row.values[column.columnName])).map((column: any) => ({ key: column.columnName, label: column.columnLabel }));
       row.status = row.missing.length ? 'INCOMPLETE' : 'COMPLETE';
       return row;
