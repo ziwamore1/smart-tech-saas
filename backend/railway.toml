@@ -4,7 +4,8 @@ dockerfilePath = "Dockerfile"
 
 [deploy]
 region = "us-west2"
-startCommand = "sh -c \"set -eu; migration_url=\\\"${DIRECT_URL:-${DATABASE_URL:-}}\\\"; if [ -z \\\"$migration_url\\\" ]; then echo 'DATABASE_URL or DIRECT_URL is required'; exit 1; fi; DATABASE_URL=\\\"$migration_url\\\" npx prisma migrate deploy --schema=./prisma/schema.prisma; node dist/main.js\""
+preDeployCommand = "sh -c \"set -eu; migration_url=\\\"${DIRECT_URL:-${DATABASE_URL:-}}\\\"; if [ -z \\\"$migration_url\\\" ]; then echo 'DATABASE_URL or DIRECT_URL is required'; exit 1; fi; attempt=1; while [ \\\"$attempt\\\" -le 5 ]; do echo \\\"Running migrations (attempt $attempt/5)...\\\"; if DATABASE_URL=\\\"$migration_url\\\" npx prisma migrate deploy --schema=./prisma/schema.prisma; then exit 0; fi; if [ \\\"$attempt\\\" -eq 5 ]; then echo 'Migration failed after 5 attempts'; exit 1; fi; sleep $((attempt * 5)); attempt=$((attempt + 1)); done\""
+startCommand = "node dist/main.js"
 healthcheckPath = "/api/v1/health"
 healthcheckTimeout = 300
 restartPolicyType = "ON_FAILURE"
