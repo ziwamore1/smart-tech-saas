@@ -408,7 +408,7 @@ export class StaffRecordsService {
       'staff.currentPostAppointmentDate': profile.dateOfPresentAppointment, 'staff.maritalStatus': profile.maritalStatus,
       'staff.nationality': profile.nationality, 'staff.emailAddress': profile.emailAddress, 'staff.district': profile.district, 'staff.substantivePosition': profile.substantivePosition, 'staff.substantiveScale': profile.substantiveScale, 'staff.payrollPoint': profile.payrollPoint,
       'staff.department': staff?.department || dynamicFields.department || '',
-      'staff.lengthOfService': dynamicFields.lengthOfService,
+      'staff.lengthOfService': dynamicFields.lengthOfService || calculateLengthOfStay(profile.dateOfFirstAppointment),
       'staff.lengthOfStayAtCurrentStation': dynamicFields.lengthOfStayAtCurrentStation || calculateLengthOfStay(profile.dateOfPresentAppointment),
       'staff.staffType': deriveReturnStaffType(staff, profile),
       'staff.staffPresence': dynamicFields.staffPresence || dynamicFields.availability,

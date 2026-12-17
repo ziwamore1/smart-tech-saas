@@ -231,7 +231,7 @@ export class StaffTemplateService {
         'staff.currentPostAppointmentDate': profile.dateOfPresentAppointment, 'staff.maritalStatus': profile.maritalStatus,
         'staff.differentlyAbled': profile.dynamicFields?.differentlyAbled, 'staff.nationality': profile.nationality,
         'staff.district': profile.district, 'staff.department': teacher?.department || teacher?.departmentRel?.name || profile.dynamicFields?.department,
-         'staff.currentStation': school.name, 'staff.lengthOfService': profile.dynamicFields?.lengthOfService, 'staff.lengthOfStayAtCurrentStation': profile.dynamicFields?.lengthOfStayAtCurrentStation || calculateLengthOfStay(profile.dateOfPresentAppointment),
+         'staff.currentStation': school.name, 'staff.lengthOfService': profile.dynamicFields?.lengthOfService || calculateLengthOfStay(profile.dateOfFirstAppointment), 'staff.lengthOfStayAtCurrentStation': profile.dynamicFields?.lengthOfStayAtCurrentStation || calculateLengthOfStay(profile.dateOfPresentAppointment),
         'staff.substantivePosition': profile.substantivePosition, 'staff.substantiveScale': profile.substantiveScale, 'staff.payrollPoint': profile.payrollPoint, 'staff.currentPosition': profile.currentPosition || profile.actingPosition,
         'staff.highestLevelOfEducation': profile.academicQualification, 'staff.highestTeacherQualification': profile.professionalQualification || profile.qualifications?.[0]?.qualificationName,
         'staff.additionalResponsibilities': profile.administration, 'staff.inServiceTraining': profile.dynamicFields?.inServiceTraining,
