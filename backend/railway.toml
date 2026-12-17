@@ -4,7 +4,7 @@ dockerfilePath = "Dockerfile"
 
 [deploy]
 region = "us-west2"
-startCommand = "sh -c \"set -eu; if [ -n \\\"${DIRECT_URL:-}\\\" ]; then export DATABASE_URL=\\\"$DIRECT_URL\\\"; fi; npm start\""
+startCommand = "sh -c \"set -eu; migration_url=\\\"${DIRECT_URL:-${DATABASE_URL:-}}\\\"; if [ -z \\\"$migration_url\\\" ]; then echo 'DATABASE_URL or DIRECT_URL is required'; exit 1; fi; DATABASE_URL=\\\"$migration_url\\\" npx prisma migrate deploy --schema=./prisma/schema.prisma; node dist/main.js\""
 healthcheckPath = "/api/v1/health"
 healthcheckTimeout = 300
 restartPolicyType = "ON_FAILURE"
