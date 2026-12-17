@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { resolveCanonicalFieldKey } from './institutional-returns.registry';
+import { extractHeaderOptions, resolveCanonicalFieldKey, resolveExactCanonicalFieldKey } from './institutional-returns.registry';
 import * as ExcelJS from 'exceljs';
 import * as path from 'path';
 
@@ -90,9 +90,10 @@ export class StaffExcelService {
     columns.forEach((column: any, index: number) => {
       const values = rows.map((rowData: any) => String((rowData?.values || rowData)?.[column.columnName] ?? ''));
       const longest = Math.max(String(column.columnLabel || column.columnName || '').length, ...values.map((value) => value.length));
-      const minimum = this.isDateColumn(column) ? 16 : 14;
-      const width = Math.min(48, Math.max(minimum, Math.ceil(longest * 1.05) + 2));
-      worksheet.getColumn(index + columnOffset).width = Math.max(Number(worksheet.getColumn(index + columnOffset).width || 0), width);
+      const sourceKey = resolveCanonicalFieldKey(column);
+      const minimum = sourceKey === 'return.serialNumber' ? 8 : this.isDateColumn(column) ? 13 : 11;
+      const width = Math.min(24, Math.max(minimum, Math.ceil(Math.min(longest, 21) * 0.85) + 2));
+      worksheet.getColumn(index + columnOffset).width = width;
     });
   }
 
@@ -138,8 +139,9 @@ export class StaffExcelService {
         sheetColumns.forEach((column: any, columnIndex: number) => {
           const value = this.exportValue(column, row, rowIndex, options, profileValues, rowData?.staffId);
           const cell = target.getCell(columnIndex + columnOffset);
-          cell.value = this.coerceExcelValue(value, this.isDateColumn(column) ? 'date' : column.dataType);
-          this.applyDateFormat(cell, this.isDateColumn(column) ? 'date' : column.dataType);
+           cell.value = this.coerceExcelValue(value, this.isDateColumn(column) ? 'date' : column.dataType);
+           this.applyDateFormat(cell, this.isDateColumn(column) ? 'date' : column.dataType);
+           if (resolveCanonicalFieldKey(column) === 'return.serialNumber') cell.numFmt = '0';
           cell.alignment = { ...(cell.alignment || {}), vertical: 'middle', wrapText: true, shrinkToFit: false };
           maxLines = Math.max(maxLines, this.wrappedLineCount(value, Number(worksheet.getColumn(columnIndex + columnOffset).width || 14)));
         });
@@ -244,8 +246,9 @@ export class StaffExcelService {
           sheetColumns.forEach((column: any, index: number) => {
             const cell = row.getCell(index + 1);
             const value = this.exportValue(column, sourceRow, rowIndex, options, profileValues, rowData?.staffId);
-            cell.value = this.coerceExcelValue(value, this.isDateColumn(column) ? 'date' : column.dataType);
-            this.applyDateFormat(cell, this.isDateColumn(column) ? 'date' : column.dataType);
+             cell.value = this.coerceExcelValue(value, this.isDateColumn(column) ? 'date' : column.dataType);
+             this.applyDateFormat(cell, this.isDateColumn(column) ? 'date' : column.dataType);
+             if (resolveCanonicalFieldKey(column) === 'return.serialNumber') cell.numFmt = '0';
             cell.alignment = { vertical: 'middle', wrapText: true, shrinkToFit: false };
             cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
             maxLines = Math.max(maxLines, this.wrappedLineCount(value, Number(worksheet.getColumn(index + 1).width || 14)));
@@ -305,6 +308,7 @@ export class StaffExcelService {
         const value = this.exportValue(col, sourceRow, rowIndex - columnHeaderRowIndex - 1, options, profileValues, rowData?.staffId);
         cell.value = this.coerceExcelValue(value, this.isDateColumn(col) ? 'date' : col.dataType);
         this.applyDateFormat(cell, this.isDateColumn(col) ? 'date' : col.dataType);
+        if (resolveCanonicalFieldKey(col) === 'return.serialNumber') cell.numFmt = '0';
 
         cell.font = { name: 'Calibri', size: 10, color: { argb: darkText } };
         cell.alignment = {
@@ -472,8 +476,8 @@ export class StaffExcelService {
         row.height = 20;
       }
       sheetColumns.forEach((col, index) => {
-        const width = col.width ? Math.max(col.width / 7, 12) : 20;
-        worksheet.getColumn(index + 1).width = Math.max(Number(worksheet.getColumn(index + 1).width || 0), width);
+         const width = Math.min(24, col.width ? Math.max(col.width / 7, 11) : 18);
+         worksheet.getColumn(index + 1).width = width;
       });
       this.configurePrintableWorksheet(worksheet, columnHeaderRowIndex, columnHeaderRowIndex + 50, 1, sheetColumns.length);
     }
@@ -627,9 +631,13 @@ export class StaffExcelService {
     if (!staffIds.length || !this.prisma.staffHrProfile?.findMany) return new Map<string, any>();
     const profiles = await this.prisma.staffHrProfile.findMany({
       where: { schoolId, staffId: { in: staffIds } },
-      select: { staffId: true, district: true, payrollPoint: true },
+      select: { staffId: true, employeeNumber: true, district: true, payrollPoint: true, dynamicFields: true },
     });
-    return new Map(profiles.map((profile: any) => [profile.staffId, profile]));
+    const teachers = this.prisma.teacher?.findMany
+      ? await this.prisma.teacher.findMany({ where: { schoolId, id: { in: staffIds } }, select: { id: true, employeeNo: true } })
+      : [];
+    const employeeNumbers = new Map(teachers.map((teacher: any) => [teacher.id, teacher.employeeNo]));
+    return new Map(profiles.map((profile: any) => [profile.staffId, { ...profile, employeeNumber: employeeNumbers.get(profile.staffId) || profile.employeeNumber }]));
   }
 
   private exportValue(column: any, row: Record<string, any>, rowIndex: number, options: ExportOptions, profileValues: Map<string, any>, staffId?: string) {
@@ -639,6 +647,18 @@ export class StaffExcelService {
     if (sourceKey === 'school.district' && options.district) return options.district;
     if (sourceKey === 'staff.district' && profile?.district) return profile.district;
     if (sourceKey === 'staff.payrollPoint' && profile?.payrollPoint) return profile.payrollPoint;
+    const dynamicFields = (profile?.dynamicFields || {}) as Record<string, any>;
+    const dynamicKey = sourceKey.replace(/^staff\./, '');
+    const exactSource = resolveExactCanonicalFieldKey(column.columnLabel);
+    const staleMapping = Boolean(exactSource && exactSource !== (column.validationRules as any)?.source);
+    const declaredOptions = Array.isArray(column.options) && column.options.length ? column.options : extractHeaderOptions(column.columnLabel);
+    if (sourceKey === 'staff.employeeNumber' && profile?.employeeNumber) return profile.employeeNumber;
+    if (Object.prototype.hasOwnProperty.call(dynamicFields, dynamicKey)) {
+      const canonicalValue = dynamicFields[dynamicKey];
+      if (!declaredOptions.length || declaredOptions.some((option: any) => String(option).toLowerCase() === String(canonicalValue ?? '').toLowerCase())) return canonicalValue ?? '';
+      return '';
+    }
+    if (staleMapping && (sourceKey === 'staff.staffPresence' || sourceKey === 'staff.reasonForNonAvailability')) return '';
     return row[column.columnName] ?? '';
   }
 
