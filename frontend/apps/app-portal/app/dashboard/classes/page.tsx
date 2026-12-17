@@ -349,6 +349,20 @@ export default function ClassesPage() {
     },
   });
 
+  const updateClassSubjectTypeMutation = useMutation({
+    mutationFn: ({ classId, subjectId, isCore }: { classId: string; subjectId: string; isCore: boolean }) =>
+      classSubjectApi.updateType(classId, subjectId, isCore),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['class-subjects'] });
+      setMessage({ type: 'success', text: 'Class subject type updated.' });
+      setTimeout(() => setMessage(null), 3000);
+    },
+    onError: (error: any) => {
+      setMessage({ type: 'error', text: error?.response?.data?.message || 'Failed to update subject type.' });
+      setTimeout(() => setMessage(null), 5000);
+    },
+  });
+
   const bulkAssignStudentSubjectsMutation = useMutation({
     mutationFn: async (data: { classId: string; assignments: Array<{ studentId: string; subjectIds: string[] }>; successText?: string }) => {
       const { successText: _successText, ...request } = data;
@@ -1228,27 +1242,39 @@ export default function ClassesPage() {
                         <span className="w-8 h-8 rounded-lg bg-green-100 text-green-600 flex items-center justify-center text-sm font-bold">
                           {cs.subject?.name?.[0] || '?'}
                         </span>
-                        <div>
-                          <span className="font-medium">{cs.subject?.name}</span>
-                          {cs.subject?.code && (
-                            <span className="ml-2 text-sm text-gray-500">({cs.subject.code})</span>
-                          )}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Remove ${cs.subject?.name} from ${selectedClass.name}?`)) {
-                            removeSubjectFromClassMutation.mutate({
-                              classId: selectedClass.id,
-                              subjectId: cs.subjectId,
-                            });
-                          }
-                        }}
-                        disabled={removeSubjectFromClassMutation.isPending}
-                        className="px-3 py-1 text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg text-sm transition-colors disabled:opacity-50 active:scale-95"
-                      >
-                        {removeSubjectFromClassMutation.isPending ? 'Removing...' : 'Remove'}
-                      </button>
+                         <div>
+                           <span className="font-medium">{cs.subject?.name}</span>
+                           {cs.subject?.code && (
+                             <span className="ml-2 text-sm text-gray-500">({cs.subject.code})</span>
+                           )}
+                           <span className={`ml-2 text-xs font-medium ${cs.isCore ? 'text-blue-700' : 'text-purple-700'}`}>
+                             {cs.isCore ? 'Compulsory' : 'Optional'}
+                           </span>
+                         </div>
+                       </div>
+                       <div className="flex items-center gap-2">
+                         <button
+                           onClick={() => updateClassSubjectTypeMutation.mutate({ classId: selectedClass.id, subjectId: cs.subjectId, isCore: !cs.isCore })}
+                           disabled={updateClassSubjectTypeMutation.isPending}
+                           className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${cs.isCore ? 'bg-purple-50 text-purple-700 hover:bg-purple-100' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
+                         >
+                           Mark {cs.isCore ? 'Optional' : 'Compulsory'}
+                         </button>
+                         <button
+                           onClick={() => {
+                             if (confirm(`Remove ${cs.subject?.name} from ${selectedClass.name}?`)) {
+                               removeSubjectFromClassMutation.mutate({
+                                 classId: selectedClass.id,
+                                 subjectId: cs.subjectId,
+                               });
+                             }
+                           }}
+                           disabled={removeSubjectFromClassMutation.isPending}
+                           className="px-3 py-1 text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg text-sm transition-colors disabled:opacity-50 active:scale-95"
+                         >
+                           {removeSubjectFromClassMutation.isPending ? 'Removing...' : 'Remove'}
+                         </button>
+                       </div>
                     </div>
                   ))}
                 </div>
@@ -1387,7 +1413,7 @@ export default function ClassesPage() {
               <label className="block text-sm font-semibold text-indigo-900 mb-2">1. Choose the optional subject</label>
               <select className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm" value={bulkSubjectId} onChange={(event) => { setBulkSubjectId(event.target.value); setBulkSelectedStudentIds([]); }}>
                 <option value="">Select a subject...</option>
-                {(classSubjectsData || []).filter((cs: any) => !cs.subject?.isCore).map((cs: any) => <option key={`bulk-${cs.subject?.id || cs.subjectId}`} value={cs.subject?.id || cs.subjectId}>{cs.subject?.code ? `${cs.subject.code} — ` : ''}{cs.subject?.name || 'Unknown subject'}</option>)}
+                {(classSubjectsData || []).filter((cs: any) => !cs.isCore).map((cs: any) => <option key={`bulk-${cs.subject?.id || cs.subjectId}`} value={cs.subject?.id || cs.subjectId}>{cs.subject?.code ? `${cs.subject.code} — ` : ''}{cs.subject?.name || 'Unknown subject'}</option>)}
               </select>
               <p className="mt-2 text-xs text-indigo-700">2. Tick every student taking this subject, then save once.</p>
             </div>
@@ -1456,7 +1482,7 @@ export default function ClassesPage() {
                     return;
                   }
                   const compulsorySubjectIds = (classSubjectsData || [])
-                    .filter((cs: any) => cs.subject?.isCore)
+                    .filter((cs: any) => cs.isCore)
                     .map((cs: any) => cs.subject?.id || cs.subjectId);
                   if (!compulsorySubjectIds.length) {
                     setMessage({ type: 'error', text: 'Mark the class compulsory subjects in Subjects Management before assigning optional subjects.' });

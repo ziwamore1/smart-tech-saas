@@ -11,7 +11,7 @@ export class SubjectController {
 
   @Post()
   @Roles('Director')
-  async create(@Body() body: { name: string; code?: string; category?: string; description?: string; credits?: string; isCore?: boolean }, @Req() req: any) {
+  async create(@Body() body: { name: string; code?: string; category?: string; description?: string; credits?: string }, @Req() req: any) {
     try {
       console.log('Create subject:', body, 'User:', req.user?.id);
       return await this.service.create(body, req.user.schoolId);
@@ -35,7 +35,7 @@ export class SubjectController {
 
   @Patch(':id')
   @Roles('Director')
-  async update(@Param('id') id: string, @Body() body: { name?: string; code?: string; category?: string; description?: string; credits?: string; isCore?: boolean }, @Req() req: any) {
+  async update(@Param('id') id: string, @Body() body: { name?: string; code?: string; category?: string; description?: string; credits?: string }, @Req() req: any) {
     try {
       return await this.service.update(id, body, req.user.schoolId);
     } catch (error) {

@@ -3036,6 +3036,16 @@ class ApiService {
     return response.data;
   }
 
+  async getStudentSubjectAssignments(classId: string) {
+    const response = await this.client.get(`/student-subjects/class/${classId}`);
+    return response.data;
+  }
+
+  async bulkAssignStudentSubjects(classId: string, assignments: Array<{ studentId: string; subjectIds: string[] }>) {
+    const response = await this.client.post('/student-subjects/bulk-assign', { classId, assignments });
+    return response.data;
+  }
+
   async addClassSubject(data: { classId: string; subjectId: string }) {
     const response = await this.client.post('/class-subjects', data);
     return response.data;
@@ -3043,6 +3053,11 @@ class ApiService {
 
   async removeClassSubject(classId: string, subjectId: string) {
     const response = await this.client.delete(`/class-subjects/${classId}/${subjectId}`);
+    return response.data;
+  }
+
+  async updateClassSubjectType(classId: string, subjectId: string, isCore: boolean) {
+    const response = await this.client.patch(`/class-subjects/${classId}/${subjectId}`, { isCore });
     return response.data;
   }
 

@@ -389,6 +389,7 @@ export const classSubjectApi = {
   getByClass: (classId: string, termId?: string) => api.get(`/class-subjects/class/${classId}${termId ? `?termId=${termId}` : ''}`),
   getBySubject: (subjectId: string) => api.get(`/class-subjects/subject/${subjectId}`),
   add: (data: { classId: string; subjectId: string }) => api.post('/class-subjects', data),
+  updateType: (classId: string, subjectId: string, isCore: boolean) => api.patch(`/class-subjects/${classId}/${subjectId}`, { isCore }),
   remove: (classId: string, subjectId: string) => api.delete(`/class-subjects/${classId}/${subjectId}`),
 };
 

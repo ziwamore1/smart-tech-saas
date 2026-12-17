@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 export class SubjectService {
   constructor(private prisma: PrismaService) {}
 
-  async create(data: { name: string; code?: string; category?: string; description?: string; credits?: string; isCore?: boolean }, schoolId: string) {
+  async create(data: { name: string; code?: string; category?: string; description?: string; credits?: string }, schoolId: string) {
     if (data.code) {
       const existing = await this.prisma.subject.findFirst({
         where: { schoolId, name: data.name, code: data.code },
@@ -24,7 +24,6 @@ export class SubjectService {
           category: data.category || null,
           description: data.description || null,
           credits: data.credits ? parseInt(data.credits) : null,
-          isCore: data.isCore ?? false,
           schoolId,
         },
       });
@@ -54,7 +53,7 @@ export class SubjectService {
     return subject;
   }
 
-  async update(id: string, data: { name?: string; code?: string; category?: string; description?: string; credits?: string; isCore?: boolean }, schoolId: string) {
+  async update(id: string, data: { name?: string; code?: string; category?: string; description?: string; credits?: string }, schoolId: string) {
     const subject = await this.prisma.subject.findUnique({ where: { id } });
     if (!subject) {
       throw new NotFoundException('Subject not found');
@@ -70,7 +69,6 @@ export class SubjectService {
         ...(data.category && { category: data.category }),
         ...(data.description !== undefined && { description: data.description }),
         ...(data.credits !== undefined && { credits: parseInt(data.credits) || null }),
-        ...(data.isCore !== undefined && { isCore: data.isCore }),
       },
     });
   }

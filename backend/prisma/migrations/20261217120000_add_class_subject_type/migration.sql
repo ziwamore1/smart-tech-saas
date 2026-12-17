@@ -1,0 +1,2 @@
+ALTER TABLE "ClassSubject"
+ADD COLUMN "isCore" BOOLEAN NOT NULL DEFAULT true;

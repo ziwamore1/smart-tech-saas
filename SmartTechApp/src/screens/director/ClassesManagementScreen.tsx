@@ -21,7 +21,7 @@ interface ClassItem {
   studentCount?: number;
   classTeacher?: { id: string; firstName: string; lastName: string } | null;
   teachers?: { id: string; firstName: string; lastName: string }[];
-  subjects?: { id: string; name: string }[];
+  subjects?: { id: string; name: string; code?: string }[];
 }
 
 interface TeacherItem {
@@ -63,6 +63,10 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
   const [addingSubject, setAddingSubject] = useState(false);
   const [removingSubjectId, setRemovingSubjectId] = useState<string | null>(null);
   const [removingEnrollmentId, setRemovingEnrollmentId] = useState<string | null>(null);
+  const [selectedOptionalSubjectId, setSelectedOptionalSubjectId] = useState('');
+  const [selectedOptionalStudentIds, setSelectedOptionalStudentIds] = useState<string[]>([]);
+  const [assigningOptionalSubjects, setAssigningOptionalSubjects] = useState(false);
+  const [updatingSubjectTypeId, setUpdatingSubjectTypeId] = useState<string | null>(null);
 
   const loadData = async () => {
     try {
@@ -221,6 +225,8 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
     setDetailEnrollments([]);
     setDetailSubjects([]);
     setSelectedSubjectId('');
+    setSelectedOptionalSubjectId('');
+    setSelectedOptionalStudentIds([]);
     try {
       const [enrollments, subjects, allSubjectsData] = await Promise.all([
         apiService.getEnrollmentsByClass(cls.id).catch(() => []),
@@ -253,7 +259,7 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
     if (!detailClass || !selectedSubjectId) return;
     setAddingSubject(true);
     try {
-      await apiService.addClassSubject(detailClass.id, selectedSubjectId);
+      await apiService.addClassSubject({ classId: detailClass.id, subjectId: selectedSubjectId });
       setSelectedSubjectId('');
       const updated = await apiService.getClassSubjects(detailClass.id).catch(() => []);
       setDetailSubjects(updated || []);
@@ -275,6 +281,47 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
       Alert.alert('Error', err.response?.data?.message || 'Failed to remove subject');
     } finally {
       setRemovingSubjectId(null);
+    }
+  };
+
+  const handleAssignOptionalSubjects = async () => {
+    if (!detailClass || !selectedOptionalSubjectId || selectedOptionalStudentIds.length === 0) {
+      Alert.alert('Select students', 'Choose an optional subject and at least one student.');
+      return;
+    }
+    const compulsorySubjectIds = detailSubjects
+      .filter((item: any) => item.isCore)
+      .map((item: any) => item.subject?.id || item.subjectId || item.id);
+    if (compulsorySubjectIds.length === 0) {
+      Alert.alert('Compulsory subjects required', 'Mark the class compulsory subjects in Subjects Management before assigning optional subjects.');
+      return;
+    }
+    setAssigningOptionalSubjects(true);
+    try {
+      await apiService.bulkAssignStudentSubjects(detailClass.id, selectedOptionalStudentIds.map(studentId => ({
+        studentId,
+        subjectIds: [...new Set([...compulsorySubjectIds, selectedOptionalSubjectId])],
+      })));
+      Alert.alert('Success', `Optional subject assigned to ${selectedOptionalStudentIds.length} student(s).`);
+      setSelectedOptionalStudentIds([]);
+    } catch (err: any) {
+      Alert.alert('Error', err.response?.data?.message || 'Failed to assign optional subject');
+    } finally {
+      setAssigningOptionalSubjects(false);
+    }
+  };
+
+  const handleToggleClassSubjectType = async (subjectId: string, isCore: boolean) => {
+    if (!detailClass) return;
+    setUpdatingSubjectTypeId(subjectId);
+    try {
+      await apiService.updateClassSubjectType(detailClass.id, subjectId, !isCore);
+      const updated = await apiService.getClassSubjects(detailClass.id).catch(() => []);
+      setDetailSubjects(updated || []);
+    } catch (err: any) {
+      Alert.alert('Error', err.response?.data?.message || 'Failed to update subject type');
+    } finally {
+      setUpdatingSubjectTypeId(null);
     }
   };
 
@@ -601,7 +648,7 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
                     style={[styles.subjectPicker, addingSubject && styles.disabledBtn]}
                     activeOpacity={0.7}
                     onPress={() => {
-                      const available = allSubjects.filter((s: any) => !detailSubjects.some((ds: any) => ds.id === s.id));
+                       const available = allSubjects.filter((s: any) => !detailSubjects.some((ds: any) => (ds.subject?.id || ds.subjectId || ds.id) === s.id));
                       if (available.length === 0) {
                         Alert.alert('No Subjects', 'All subjects are already assigned to this class.');
                         return;
@@ -611,7 +658,7 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
                         'Select a subject to add:',
                         [
                           ...available.slice(0, 10).map((s: any) => ({
-                            text: s.name,
+                            text: `${s.code ? `${s.code} — ` : ''}${s.name}`,
                             onPress: () => { setSelectedSubjectId(s.id); setTimeout(() => handleAddSubject(), 50); },
                           })),
                           { text: 'Cancel', style: 'cancel' as const },
@@ -630,33 +677,98 @@ export const ClassesManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
                 {detailLoading ? (
                   <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: spacing.md }} />
                 ) : detailSubjects.length > 0 ? (
-                  detailSubjects.map((sub: any, idx: number) => (
-                    <View key={sub.id || idx} style={styles.subjectRow}>
-                      <View style={styles.subjectInfo}>
-                        <View style={[styles.detailBullet, { backgroundColor: colors.primary }]} />
-                        <Text style={styles.detailListItemText}>{sub.name}</Text>
-                      </View>
-                      <TouchableOpacity
-                        style={[styles.removeSubjectBtn, removingSubjectId === sub.id && styles.disabledBtn]}
+                   detailSubjects.map((sub: any, idx: number) => {
+                     const subject = sub.subject || sub;
+                     const subjectId = subject.id || sub.subjectId || sub.id;
+                     return (
+                     <View key={sub.id || subjectId || idx} style={styles.subjectRow}>
+                       <View style={styles.subjectInfo}>
+                         <View style={[styles.detailBullet, { backgroundColor: colors.primary }]} />
+                         <Text style={styles.detailListItemText}>{subject.code ? `${subject.code} — ` : ''}{subject.name}{sub.isCore ? ' · Compulsory' : ' · Optional'}</Text>
+                       </View>
+                       <TouchableOpacity style={styles.subjectTypeBtn} onPress={() => handleToggleClassSubjectType(subjectId, Boolean(sub.isCore))} disabled={updatingSubjectTypeId === subjectId}>
+                         {updatingSubjectTypeId === subjectId ? <ActivityIndicator size="small" color={colors.primary} /> : <Text style={styles.subjectTypeBtnText}>{sub.isCore ? 'Optional' : 'Compulsory'}</Text>}
+                       </TouchableOpacity>
+                       <TouchableOpacity
+                         style={[styles.removeSubjectBtn, removingSubjectId === subjectId && styles.disabledBtn]}
                         activeOpacity={0.7}
                         onPress={() => {
-                          Alert.alert('Remove Subject', `Remove ${sub.name} from this class?`, [
-                            { text: 'Cancel', style: 'cancel' },
-                            { text: 'Remove', style: 'destructive', onPress: () => handleRemoveSubject(sub.id) },
+                           Alert.alert('Remove Subject', `Remove ${subject.name} from this class?`, [
+                             { text: 'Cancel', style: 'cancel' },
+                             { text: 'Remove', style: 'destructive', onPress: () => handleRemoveSubject(subjectId) },
                           ]);
                         }}
                       >
-                        {removingSubjectId === sub.id ? (
-                          <ActivityIndicator size="small" color={colors.danger} />
+                         {removingSubjectId === subjectId ? (
+                           <ActivityIndicator size="small" color={colors.error} />
                         ) : (
                           <Text style={styles.removeSubjectText}>✕</Text>
                         )}
-                      </TouchableOpacity>
-                    </View>
-                  ))
+                       </TouchableOpacity>
+                     </View>
+                     );
+                   })
                 ) : (
                   <Text style={styles.emptyText}>No subjects assigned — tap "Add Subject" above</Text>
                 )}
+              </View>
+
+              <View style={styles.detailSection}>
+                <Text style={styles.detailSectionTitle}>Optional Subject Assignment</Text>
+                <TouchableOpacity
+                  style={styles.optionalSubjectPicker}
+                  onPress={() => {
+                     const optionalSubjects = detailSubjects.filter((item: any) => !item.isCore);
+                    if (optionalSubjects.length === 0) {
+                      Alert.alert('No optional subjects', 'Add optional subjects to this class first.');
+                      return;
+                    }
+                    Alert.alert('Choose Optional Subject', 'Select one subject:', [
+                      ...optionalSubjects.map((item: any) => {
+                        const subject = item.subject || item;
+                        const id = subject.id || item.subjectId || item.id;
+                        return {
+                          text: `${subject.code ? `${subject.code} — ` : ''}${subject.name}`,
+                          onPress: () => { setSelectedOptionalSubjectId(id); setSelectedOptionalStudentIds([]); },
+                        };
+                      }),
+                      { text: 'Cancel', style: 'cancel' as const },
+                    ]);
+                  }}
+                >
+                  <Text style={styles.optionalSubjectPickerText}>
+                    {selectedOptionalSubjectId
+                      ? (() => {
+                          const selected = detailSubjects.find((item: any) => (item.subject?.id || item.subjectId || item.id) === selectedOptionalSubjectId);
+                          const subject = selected?.subject || selected;
+                          return `${subject?.code ? `${subject.code} — ` : ''}${subject?.name || 'Optional subject selected'}`;
+                        })()
+                      : 'Choose optional subject'}
+                  </Text>
+                </TouchableOpacity>
+                <View style={styles.optionalAssignmentToolbar}>
+                  <Text style={styles.fieldHint}>{selectedOptionalStudentIds.length} student(s) selected</Text>
+                  <TouchableOpacity onPress={() => {
+                    const ids = detailEnrollments.map((enr: any) => enr.student?.id || enr.studentId).filter(Boolean);
+                    setSelectedOptionalStudentIds(selectedOptionalStudentIds.length === ids.length ? [] : ids);
+                  }}>
+                    <Text style={styles.selectAllText}>{selectedOptionalStudentIds.length === detailEnrollments.length && detailEnrollments.length > 0 ? 'Clear all' : 'Select all'}</Text>
+                  </TouchableOpacity>
+                </View>
+                {detailEnrollments.map((enr: any, idx: number) => {
+                  const studentId = enr.student?.id || enr.studentId;
+                  const studentName = `${enr.student?.firstName || enr.firstName || ''} ${enr.student?.lastName || enr.lastName || ''}`.trim();
+                  const selected = selectedOptionalStudentIds.includes(studentId);
+                  return (
+                    <TouchableOpacity key={studentId || idx} style={styles.optionalStudentRow} onPress={() => setSelectedOptionalStudentIds(prev => selected ? prev.filter(id => id !== studentId) : [...prev, studentId])}>
+                      <View style={[styles.checkbox, selected && styles.checkboxSelected]}>{selected && <Text style={styles.checkboxTick}>✓</Text>}</View>
+                      <Text style={styles.detailListItemText}>{studentName || 'Unnamed student'}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                <TouchableOpacity style={[styles.assignOptionalBtn, (!selectedOptionalSubjectId || selectedOptionalStudentIds.length === 0 || assigningOptionalSubjects) && styles.disabledBtn]} disabled={assigningOptionalSubjects} onPress={handleAssignOptionalSubjects}>
+                  {assigningOptionalSubjects ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.assignOptionalBtnText}>Save optional assignment</Text>}
+                </TouchableOpacity>
               </View>
 
               <View style={styles.detailSection}>
@@ -798,7 +910,20 @@ const styles = StyleSheet.create({
   subjectPickerText: { fontSize: 13, fontWeight: '600', color: colors.primaryLight },
   subjectRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   subjectInfo: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  subjectTypeBtn: { paddingHorizontal: spacing.sm, paddingVertical: 5, borderRadius: borderRadius.sm, backgroundColor: colors.infoLight, marginRight: spacing.xs },
+  subjectTypeBtnText: { fontSize: 11, fontWeight: '600', color: colors.primary },
   removeSubjectBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.errorLight, justifyContent: 'center', alignItems: 'center' },
   removeSubjectText: { fontSize: 14, fontWeight: '700', color: colors.error },
+  optionalSubjectPicker: { backgroundColor: colors.infoLight, borderRadius: borderRadius.md, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderWidth: 1, borderColor: colors.primaryLight + '40' },
+  optionalSubjectPickerText: { fontSize: 13, fontWeight: '600', color: colors.primaryLight },
+  optionalAssignmentToolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.sm, marginBottom: spacing.xs },
+  fieldHint: { fontSize: 12, color: colors.textLight },
+  selectAllText: { fontSize: 12, color: colors.primary, fontWeight: '600' },
+  optionalStudentRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  checkbox: { width: 22, height: 22, borderRadius: 5, borderWidth: 1, borderColor: colors.border, marginRight: spacing.sm, alignItems: 'center', justifyContent: 'center' },
+  checkboxSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkboxTick: { color: colors.white, fontSize: 14, fontWeight: '700' },
+  assignOptionalBtn: { backgroundColor: colors.primary, borderRadius: borderRadius.md, paddingVertical: spacing.sm, alignItems: 'center', marginTop: spacing.md },
+  assignOptionalBtnText: { color: colors.white, fontSize: 13, fontWeight: '700' },
   disabledBtn: { opacity: 0.5 },
 });

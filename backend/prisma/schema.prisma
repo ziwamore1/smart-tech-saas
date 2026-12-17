@@ -739,6 +739,7 @@ model ClassSubject {
   classId   String
   subjectId String
   schoolId  String
+  isCore    Boolean @default(true)
   class     Class   @relation(fields: [classId], references: [id])
   school    School  @relation(fields: [schoolId], references: [id])
   subject   Subject @relation(fields: [subjectId], references: [id])

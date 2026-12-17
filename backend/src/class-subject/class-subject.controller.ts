@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Delete, Body, Param, Query, Req, UseGuards, HttpException, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Delete, Body, Param, Query, Req, UseGuards, HttpException, HttpStatus } from '@nestjs/common';
 import { ClassSubjectService } from './class-subject.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -37,6 +37,17 @@ export class ClassSubjectController {
       console.error('Remove subject error:', error);
       throw new HttpException(error.message || 'Failed to remove subject', HttpStatus.BAD_REQUEST);
     }
+  }
+
+  @Patch(':classId/:subjectId')
+  @Roles('Director')
+  async updateSubjectType(
+    @Param('classId') classId: string,
+    @Param('subjectId') subjectId: string,
+    @Body() body: { isCore: boolean },
+    @Req() req: any,
+  ) {
+    return this.service.updateSubjectType(classId, subjectId, Boolean(body.isCore), req.user.schoolId);
   }
 
   @Get('class/:classId')

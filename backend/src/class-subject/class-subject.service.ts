@@ -34,6 +34,18 @@ export class ClassSubjectService {
     return this.prisma.classSubject.delete({ where: { id: classSubject.id } });
   }
 
+  async updateSubjectType(classId: string, subjectId: string, isCore: boolean, schoolId: string) {
+    const classSubject = await this.prisma.classSubject.findFirst({
+      where: { classId, subjectId, schoolId },
+    });
+    if (!classSubject) throw new NotFoundException('Subject not assigned to class');
+    return this.prisma.classSubject.update({
+      where: { id: classSubject.id },
+      data: { isCore },
+      include: { subject: true },
+    });
+  }
+
   async getSubjectsByClass(classId: string, schoolId: string, termId?: string) {
     const classEntity = await this.prisma.class.findUnique({ where: { id: classId } });
     if (!classEntity) throw new NotFoundException('Class not found');
