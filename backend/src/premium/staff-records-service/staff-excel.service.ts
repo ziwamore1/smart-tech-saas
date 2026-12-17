@@ -74,11 +74,18 @@ export class StaffExcelService {
     return columns.filter((column) => String((column.validationRules as any)?.sheetKey || 'main') === sheetKey && column.isVisible !== false).sort((a, b) => (a.columnOrder || 0) - (b.columnOrder || 0));
   }
 
-  private returnHeaderOptions(options: ExportOptions, submission?: any): ExportOptions {
+  private async returnHeaderOptions(options: ExportOptions, schoolId: string, submission?: any): Promise<ExportOptions> {
+    const currentTerm = (!options.term || !options.academicYear) && this.prisma.term?.findFirst
+      ? await this.prisma.term.findFirst({
+        where: { isCurrent: true, academicYear: { schoolId } },
+        include: { academicYear: { select: { name: true } } },
+        orderBy: { startDate: 'desc' },
+      })
+      : null;
     return {
       ...options,
-      academicYear: options.academicYear || submission?.academicYear || submission?.period || String(new Date().getFullYear()),
-      term: options.term || submission?.term,
+      academicYear: options.academicYear || submission?.academicYear || submission?.period || currentTerm?.academicYear?.name || String(new Date().getFullYear()),
+      term: options.term || submission?.term || currentTerm?.name,
     };
   }
 
@@ -109,53 +116,7 @@ export class StaffExcelService {
       include: { template: { include: { columns: { orderBy: { columnOrder: 'asc' } } } } },
     });
     if (!submission || submission.schoolId !== schoolId) throw new Error('Submission not found');
-    const headerOptions = this.returnHeaderOptions(options, submission);
-    const config = (submission.template.config || {}) as any;
-    const asset = config.workbookAsset;
-    if (!asset && !config.sheets?.length) return this.generateStaffReturnExcel(submissionId, schoolId, options);
-    const workbook = new ExcelJS.Workbook();
-    if (asset) await this.loadWorkbookAsset(workbook, config);
-    const rows = (submission.data as any[]) || [];
-    const profileValues = await this.getStaffProfileValues(schoolId, rows);
-    const columns = submission.template.columns;
-    for (const sheetConfig of this.getTemplateSheets(config, submission.template.name)) {
-      const sheetColumns = this.columnsForSheet(columns, sheetConfig.key || 'main');
-      if (!sheetColumns.length) continue;
-      const worksheet = workbook.getWorksheet(sheetConfig.name) || workbook.addWorksheet(sheetConfig.name);
-      const headerRow = Number(sheetConfig.headerRow || 4);
-      let dataStartRow = Number(sheetConfig.dataStartRow || headerRow + 1);
-      worksheet.spliceRows(1, 0, ...Array.from({ length: this.schoolHeaderRows }, () => []));
-      this.shiftWorksheetValidations(workbook, worksheet, this.schoolHeaderRows);
-      dataStartRow += this.schoolHeaderRows;
-       this.writeSchoolHeader(worksheet, headerOptions, sheetConfig.label || submission.template.name, submission.period, sheetColumns.length);
-      const columnOffset = this.resolveHeaderColumnOffset(worksheet, headerRow + this.schoolHeaderRows, sheetColumns);
-      this.setColumnWidths(worksheet, sheetColumns, columnOffset, rows);
-      this.writeColumnHeaders(worksheet, headerRow + this.schoolHeaderRows, sheetColumns, columnOffset);
-      this.configurePrintableWorksheet(worksheet, headerRow + this.schoolHeaderRows, dataStartRow + rows.length - 1, columnOffset, columnOffset + sheetColumns.length - 1);
-      rows.forEach((rowData: any, rowIndex: number) => {
-        const row = rowData?.values || rowData;
-        const target = worksheet.getRow(dataStartRow + rowIndex);
-        let maxLines = 1;
-        sheetColumns.forEach((column: any, columnIndex: number) => {
-          const value = this.exportValue(column, row, rowIndex, options, profileValues, rowData?.staffId);
-          const cell = target.getCell(columnIndex + columnOffset);
-           cell.value = this.coerceExcelValue(value, this.isDateColumn(column) ? 'date' : column.dataType);
-           this.applyDateFormat(cell, this.isDateColumn(column) ? 'date' : column.dataType);
-           if (resolveCanonicalFieldKey(column) === 'return.serialNumber') cell.numFmt = '0';
-          cell.alignment = { ...(cell.alignment || {}), vertical: 'middle', wrapText: true, shrinkToFit: false };
-          maxLines = Math.max(maxLines, this.wrappedLineCount(value, Number(worksheet.getColumn(columnIndex + columnOffset).width || 14)));
-        });
-        target.height = Math.min(180, Math.max(22, maxLines * 16));
-      });
-    }
-    workbook.creator = options.generatedBy || 'SmartTech SaaS';
-    workbook.modified = new Date();
-    const buffer = await workbook.xlsx.writeBuffer();
-    await this.prisma.staffReturnSubmission.update({
-      where: { id: submissionId },
-      data: { status: submission.status === 'APPROVED' ? 'APPROVED' : 'EXPORTED', generatedBy: options.generatedBy, generatedAt: new Date() },
-    });
-    return buffer;
+    return this.generateStaffReturnExcel(submissionId, schoolId, options);
   }
 
   private coerceExcelValue(value: any, dataType?: string) {
@@ -224,7 +185,7 @@ export class StaffExcelService {
     if (!submission || submission.schoolId !== schoolId) {
       throw new Error('Submission not found');
     }
-    const headerOptions = this.returnHeaderOptions(options, submission);
+    const headerOptions = await this.returnHeaderOptions(options, schoolId, submission);
 
     const configuredSheets = this.getTemplateSheets(submission.template.config || {}, submission.template.name);
     if (configuredSheets.length > 1) {
@@ -377,7 +338,8 @@ export class StaffExcelService {
       pageSetup: { orientation: 'landscape', fitToPage: true },
     });
 
-    this.writeSchoolHeader(worksheet, options, `Staff Profiles (${profiles.length})`, undefined, 8);
+    const headerOptions = await this.returnHeaderOptions(options, schoolId);
+    this.writeSchoolHeader(worksheet, headerOptions, `Staff Profiles (${profiles.length})`, undefined, 8);
 
     const headers = [
       'Employee #', 'Name', 'Gender', 'Position', 'Grade', 'Status', 'Phone', 'Email',
@@ -454,7 +416,7 @@ export class StaffExcelService {
 
     const columns = template.columns;
     const workbook = new ExcelJS.Workbook();
-    const headerOptions = this.returnHeaderOptions(options);
+    const headerOptions = await this.returnHeaderOptions(options, schoolId);
     for (const sheetConfig of this.getTemplateSheets(template.config || {}, template.name)) {
       const sheetColumns = this.columnsForSheet(columns, sheetConfig.key || 'main');
       if (!sheetColumns.length) continue;
