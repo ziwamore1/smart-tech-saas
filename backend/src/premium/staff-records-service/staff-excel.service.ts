@@ -199,7 +199,7 @@ export class StaffExcelService {
          this.writeSchoolHeader(worksheet, headerOptions, sheetConfig.label || submission.template.name, submission.period, sheetColumns.length);
         const headerRow = this.schoolHeaderRows + 1;
         this.setColumnWidths(worksheet, sheetColumns, 1, rows);
-        this.writeColumnHeaders(worksheet, headerRow, sheetColumns, 1, { fontColor: 'FFFFFF', fillColor: '1A1A2E', defaultAlignment: 'left' });
+        this.writeColumnHeaders(worksheet, headerRow, sheetColumns, 1, { fontColor: 'FFFFFF', fillColor: '2F75B5', defaultAlignment: 'left' });
         rows.forEach((rowData: any, rowIndex: number) => {
           const sourceRow = rowData?.values || rowData;
           const row = worksheet.getRow(headerRow + rowIndex + 1);
@@ -210,6 +210,7 @@ export class StaffExcelService {
              cell.value = this.coerceExcelValue(value, this.isDateColumn(column) ? 'date' : column.dataType);
              this.applyDateFormat(cell, this.isDateColumn(column) ? 'date' : column.dataType);
              if (resolveCanonicalFieldKey(column) === 'return.serialNumber') cell.numFmt = '0';
+             if (resolveCanonicalFieldKey(column) === 'staff.employeeNumber') cell.numFmt = '@';
             cell.alignment = { vertical: 'middle', wrapText: true, shrinkToFit: false };
             cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
             maxLines = Math.max(maxLines, this.wrappedLineCount(value, Number(worksheet.getColumn(index + 1).width || 14)));
@@ -243,7 +244,7 @@ export class StaffExcelService {
     this.setColumnWidths(worksheet, columns, 1, rows);
 
     // ── Column Headers ──
-    const headerBgColor = '1A1A2E';
+       const headerBgColor = '2F75B5';
     const whiteText = 'FFFFFF';
     const darkText = '1A1A2E';
 
@@ -270,8 +271,9 @@ export class StaffExcelService {
         cell.value = this.coerceExcelValue(value, this.isDateColumn(col) ? 'date' : col.dataType);
         this.applyDateFormat(cell, this.isDateColumn(col) ? 'date' : col.dataType);
         if (resolveCanonicalFieldKey(col) === 'return.serialNumber') cell.numFmt = '0';
+        if (resolveCanonicalFieldKey(col) === 'staff.employeeNumber') cell.numFmt = '@';
 
-        cell.font = { name: 'Calibri', size: 10, color: { argb: darkText } };
+        cell.font = { name: 'Times New Roman', size: 12, color: { argb: darkText } };
         cell.alignment = {
           horizontal: (col.alignment as any) || 'left',
           vertical: 'middle',
@@ -351,8 +353,8 @@ export class StaffExcelService {
     headers.forEach((h, i) => {
       const cell = headerRow.getCell(i + 1);
       cell.value = h;
-      cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1A1A2E' } };
+      cell.font = { name: 'Times New Roman', size: 12, bold: true, color: { argb: 'FFFFFF' } };
+       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '2F75B5' } };
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
       cell.border = {
         top: { style: 'thin' }, left: { style: 'thin' },
@@ -375,7 +377,7 @@ export class StaffExcelService {
 
       for (let i = 1; i <= headers.length; i++) {
         const cell = row.getCell(i);
-        cell.font = { name: 'Calibri', size: 10 };
+        cell.font = { name: 'Times New Roman', size: 12 };
         cell.alignment = { vertical: 'middle', wrapText: true };
         cell.border = {
           top: { style: 'thin' }, left: { style: 'thin' },
@@ -432,7 +434,7 @@ export class StaffExcelService {
         for (let j = 0; j < sheetColumns.length; j++) {
           const cell = row.getCell(j + 1);
           cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
-          cell.font = { name: 'Calibri', size: 10 };
+          cell.font = { name: 'Times New Roman', size: 12 };
           cell.alignment = { wrapText: true, vertical: 'middle' };
         }
         row.height = 20;
@@ -498,28 +500,28 @@ export class StaffExcelService {
 
     const schoolTitleCell = worksheet.getCell(1, 1);
     schoolTitleCell.value = title.toLocaleUpperCase();
-    schoolTitleCell.font = { name: 'Arial', size: 18, bold: true, color: { argb: brandColor } };
+    schoolTitleCell.font = { name: 'Times New Roman', size: 16, bold: true, color: { argb: brandColor } };
     schoolTitleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8E8' } };
     worksheet.getRow(1).height = 34;
 
     const detailsText = detailParts.join('   |   ') || 'School details';
     const detailsCell = worksheet.getCell(2, 1);
     detailsCell.value = detailsText;
-    detailsCell.font = { name: 'Arial', size: 10, color: { argb: '263746' } };
+    detailsCell.font = { name: 'Times New Roman', size: 12, color: { argb: '263746' } };
     detailsCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'EEF3F7' } };
     worksheet.getRow(2).height = Math.min(48, Math.max(24, Math.ceil(detailsText.length / 90) * 16));
 
     const contactCell = worksheet.getCell(3, 1);
     const contactText = [options.motto && `“${options.motto}”`, ...contactParts].filter(Boolean).join('   |   ') || 'School contact and registration details';
     contactCell.value = contactText;
-    contactCell.font = { name: 'Arial', size: 9, color: { argb: '455A64' }, italic: Boolean(options.motto) };
+    contactCell.font = { name: 'Times New Roman', size: 12, color: { argb: '455A64' }, italic: Boolean(options.motto) };
     contactCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F7F9FB' } };
     worksheet.getRow(3).height = Math.min(42, Math.max(22, Math.ceil(contactText.length / 100) * 14));
 
     const reportCell = worksheet.getCell(4, 1);
     const reportParts = [returnName, `Period: ${period || 'Not specified'}`, `Term: ${options.term || 'Not specified'}`, `Academic Year: ${options.academicYear || String(new Date().getFullYear())}`, `Timestamp: ${new Date().toISOString()}`];
     reportCell.value = reportParts.join('   |   ');
-    reportCell.font = { name: 'Arial', size: 10, bold: true, color: { argb: brandColor } };
+    reportCell.font = { name: 'Times New Roman', size: 12, bold: true, color: { argb: brandColor } };
     reportCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8E8' } };
     worksheet.getRow(4).height = 26;
   }
@@ -556,10 +558,10 @@ export class StaffExcelService {
       cell.value = label;
       cell.font = {
         ...(cell.font || {}),
-        name: 'Calibri',
-        size: 11,
+        name: 'Times New Roman',
+        size: 12,
         bold: true,
-        color: { argb: options.fontColor || '1A1A2E' },
+        color: { argb: options.fontColor || '2F75B5' },
       };
       if (options.fillColor) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: options.fillColor } };
@@ -614,14 +616,15 @@ export class StaffExcelService {
     const exactSource = resolveExactCanonicalFieldKey(column.columnLabel);
     const staleMapping = Boolean(exactSource && exactSource !== (column.validationRules as any)?.source);
     const declaredOptions = Array.isArray(column.options) && column.options.length ? column.options : extractHeaderOptions(column.columnLabel);
-    if (sourceKey === 'staff.employeeNumber' && profile?.employeeNumber) return profile.employeeNumber;
+    if (sourceKey === 'staff.employeeNumber' && profile?.employeeNumber !== undefined && profile?.employeeNumber !== null) return String(profile.employeeNumber);
     if (Object.prototype.hasOwnProperty.call(dynamicFields, dynamicKey)) {
       const canonicalValue = dynamicFields[dynamicKey];
       if (!declaredOptions.length || declaredOptions.some((option: any) => String(option).toLowerCase() === String(canonicalValue ?? '').toLowerCase())) return canonicalValue ?? '';
       return '';
     }
     if (staleMapping && (sourceKey === 'staff.staffPresence' || sourceKey === 'staff.reasonForNonAvailability')) return '';
-    return row[column.columnName] ?? '';
+    const rawValue = row[column.columnName] ?? '';
+    return sourceKey === 'staff.employeeNumber' && rawValue !== '' ? String(rawValue) : rawValue;
   }
 
   private configurePrintableWorksheet(worksheet: ExcelJS.Worksheet, headerRow: number, lastRow: number, firstColumn: number, lastColumn: number) {
