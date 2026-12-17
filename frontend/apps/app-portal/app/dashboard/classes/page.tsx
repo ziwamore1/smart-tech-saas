@@ -11,6 +11,16 @@ type LevelCategory = 'FORM' | 'GRADE' | 'OTHER';
 
 const STREAM_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
+const unwrapList = (value: any) => {
+  let current = value;
+  for (let i = 0; i < 3; i += 1) {
+    if (Array.isArray(current)) return current;
+    if (!current || typeof current !== 'object' || current.data === undefined) break;
+    current = current.data;
+  }
+  return Array.isArray(current) ? current : [];
+};
+
 const PRESET_LEVELS: Record<LevelCategory, string[]> = {
   FORM: ['Form 1', 'Form 2', 'Form 3', 'Form 4'],
   GRADE: ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'],
@@ -42,13 +52,8 @@ export default function ClassesPage() {
   const [showClassTeacherModal, setShowClassTeacherModal] = useState(false);
   const [classTeacherForm, setClassTeacherForm] = useState({ teacherId: '', academicYearId: '', isPrimary: true });
   const [showStudentSubjectsModal, setShowStudentSubjectsModal] = useState(false);
-  const [studentSubjectAssignments, setStudentSubjectAssignments] = useState<Record<string, string[]>>({});
-  const [selectedAssignStudentId, setSelectedAssignStudentId] = useState<string | null>(null);
-  const [selectedAssignSubjectIds, setSelectedAssignSubjectIds] = useState<string[]>([]);
   const [bulkSelectedStudentIds, setBulkSelectedStudentIds] = useState<string[]>([]);
-  const [bulkFilterSubjectId, setBulkFilterSubjectId] = useState('');
   const [bulkSubjectId, setBulkSubjectId] = useState('');
-  const [bulkAction, setBulkAction] = useState<'assign' | 'remove'>('remove');
 
   const { data: classesResponse, isLoading: classesLoading } = useQuery({
     queryKey: ['classes'],
@@ -173,8 +178,7 @@ export default function ClassesPage() {
     queryFn: async () => {
       if (!selectedClass?.id) return [];
       const res = await classSubjectApi.getByClass(selectedClass.id);
-      const data = res.data?.data || res.data || [];
-      return Array.isArray(data) ? data : [];
+      return unwrapList(res.data);
     },
     enabled: !!selectedClass?.id,
   });
@@ -184,7 +188,7 @@ export default function ClassesPage() {
     queryFn: async () => {
       if (!selectedClass?.id) return [];
       const res = await enrollmentApi.getByClass(selectedClass.id);
-      return res.data?.data || res.data || [];
+      return unwrapList(res.data);
     },
     enabled: !!selectedClass?.id,
   });
@@ -196,8 +200,7 @@ export default function ClassesPage() {
     queryFn: async () => {
       if (!selectedClass?.id) return [];
       const res = await studentSubjectApi.getByClass(selectedClass.id);
-      const data = res.data?.data || res.data || [];
-      return Array.isArray(data) ? data : [];
+      return unwrapList(res.data);
     },
     enabled: !!selectedClass?.id,
   });
@@ -207,8 +210,7 @@ export default function ClassesPage() {
     queryFn: async () => {
       if (!selectedClass?.id) return [];
       const res = await studentSubjectApi.getMissing(selectedClass.id);
-      const data = res.data?.data || res.data || [];
-      return Array.isArray(data) ? data : [];
+      return unwrapList(res.data);
     },
     enabled: !!selectedClass?.id && showStudentSubjectsModal,
   });
@@ -347,22 +349,6 @@ export default function ClassesPage() {
     },
   });
 
-  const assignStudentSubjectsMutation = useMutation({
-    mutationFn: async (data: { studentId: string; subjectIds: string[]; classId: string }) => {
-      return studentSubjectApi.assign(data);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['student-subjects'] });
-      queryClient.invalidateQueries({ queryKey: ['missing-student-subjects'] });
-      setMessage({ type: 'success', text: 'Subjects assigned to student!' });
-      setTimeout(() => setMessage(null), 3000);
-    },
-    onError: (error: any) => {
-      setMessage({ type: 'error', text: error?.response?.data?.message || 'Failed to assign subjects.' });
-      setTimeout(() => setMessage(null), 5000);
-    },
-  });
-
   const bulkAssignStudentSubjectsMutation = useMutation({
     mutationFn: async (data: { classId: string; assignments: Array<{ studentId: string; subjectIds: string[] }>; successText?: string }) => {
       const { successText: _successText, ...request } = data;
@@ -385,11 +371,7 @@ export default function ClassesPage() {
   if (classesData?.data) classesData = classesData.data;
   if (classesData?.classes) classesData = classesData.classes;
   const classes = Array.isArray(classesData) ? classesData : [];
-  const visibleSubjectStudents = enrollments.filter((enrollment: any) => {
-    if (!bulkFilterSubjectId) return true;
-    const studentId = enrollment.student?.id || enrollment.studentId;
-    return (studentSubjectData || []).some((assignment: any) => assignment.studentId === studentId && assignment.subjectId === bulkFilterSubjectId);
-  });
+  const visibleSubjectStudents = enrollments;
   const filteredClasses = classes.filter((cls: any) => {
     const matchesSearch = searchTerm === '' ||
       cls.name?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -1387,8 +1369,8 @@ export default function ClassesPage() {
                 onClick={() => {
                   setShowStudentSubjectsModal(false);
                   setSelectedClass(null);
-                  setSelectedAssignStudentId(null);
-                  setSelectedAssignSubjectIds([]);
+                  setBulkSelectedStudentIds([]);
+                  setBulkSubjectId('');
                 }}
                 className="text-gray-500 hover:text-gray-700 text-2xl"
               >
@@ -1401,78 +1383,36 @@ export default function ClassesPage() {
               </div>
             )}
 
+            <div className="mb-4 rounded-lg border border-indigo-100 bg-indigo-50 p-3">
+              <label className="block text-sm font-semibold text-indigo-900 mb-2">1. Choose the optional subject</label>
+              <select className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm" value={bulkSubjectId} onChange={(event) => { setBulkSubjectId(event.target.value); setBulkSelectedStudentIds([]); }}>
+                <option value="">Select a subject...</option>
+                {(classSubjectsData || []).map((cs: any) => <option key={`bulk-${cs.subject?.id || cs.subjectId}`} value={cs.subject?.id || cs.subjectId}>{cs.subject?.name || 'Unknown subject'}</option>)}
+              </select>
+              <p className="mt-2 text-xs text-indigo-700">2. Tick every student taking this subject, then save once.</p>
+            </div>
+
             <div className="flex items-center gap-4 mb-4">
               <button
                 onClick={() => {
                   const allStudentIds = enrollments.map((e: any) => e.student?.id || e.studentId).filter(Boolean);
-                  const classSubjectIds = (classSubjectsData || []).map((cs: any) => cs.subject?.id || cs.subjectId).filter(Boolean);
-                  const assignments = allStudentIds.map(studentId => ({
-                    studentId,
-                    subjectIds: classSubjectIds,
-                  }));
-                  if (assignments.length > 0 && confirm(`Assign all ${classSubjectIds.length} subjects to all ${assignments.length} students?`)) {
-                    bulkAssignStudentSubjectsMutation.mutate({ classId: selectedClass.id, assignments });
-                  }
+                  setBulkSelectedStudentIds(bulkSelectedStudentIds.length === allStudentIds.length ? [] : allStudentIds);
                 }}
-                disabled={bulkAssignStudentSubjectsMutation.isPending}
+                disabled={!bulkSubjectId || enrollments.length === 0}
                 className="px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 text-xs font-medium transition-colors disabled:opacity-50"
               >
-                {bulkAssignStudentSubjectsMutation.isPending ? 'Assigning...' : 'Assign All Subjects to All Students'}
+                {bulkSelectedStudentIds.length === enrollments.length && enrollments.length > 0 ? 'Clear all students' : 'Select all students'}
               </button>
               <span className="text-xs text-gray-500">
-                {missingStudentSubjectsData?.length ?? 0} students need subject assignments
+                {bulkSelectedStudentIds.length} of {enrollments.length} students selected
               </span>
             </div>
 
-            <div className="mb-4 rounded-lg border border-indigo-100 bg-indigo-50 p-3">
-              <div className="mb-2 text-sm font-semibold text-indigo-900">Bulk optional-subject update</div>
-              <div className="grid gap-2 md:grid-cols-[1.2fr_1.2fr_auto_auto]">
-                <select className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm" value={bulkFilterSubjectId} onChange={(event) => { setBulkFilterSubjectId(event.target.value); setBulkSelectedStudentIds([]); }}>
-                  <option value="">Select students by current subject...</option>
-                  {(classSubjectsData || []).map((cs: any) => <option key={`filter-${cs.subject?.id || cs.subjectId}`} value={cs.subject?.id || cs.subjectId}>Students taking {cs.subject?.name || 'Unknown'}</option>)}
-                </select>
-                <select className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm" value={bulkSubjectId} onChange={(event) => setBulkSubjectId(event.target.value)}>
-                  <option value="">Subject to change...</option>
-                  {(classSubjectsData || []).map((cs: any) => <option key={`bulk-${cs.subject?.id || cs.subjectId}`} value={cs.subject?.id || cs.subjectId}>{cs.subject?.name || 'Unknown'}</option>)}
-                </select>
-                <select className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm" value={bulkAction} onChange={(event) => setBulkAction(event.target.value as 'assign' | 'remove')}>
-                  <option value="remove">Remove subject</option>
-                  <option value="assign">Assign subject</option>
-                </select>
-                <button
-                  onClick={() => {
-                    if (!bulkSelectedStudentIds.length || !bulkSubjectId) {
-                      setMessage({ type: 'error', text: 'Select students and a subject before applying the bulk update.' });
-                      return;
-                    }
-                    const assignments = bulkSelectedStudentIds.map(studentId => {
-                      const current = (studentSubjectData || []).filter((assignment: any) => assignment.studentId === studentId).map((assignment: any) => assignment.subjectId);
-                      const subjectIds = bulkAction === 'remove'
-                        ? current.filter(subjectId => subjectId !== bulkSubjectId)
-                        : Array.from(new Set([...current, bulkSubjectId]));
-                      return { studentId, subjectIds };
-                    });
-                    bulkAssignStudentSubjectsMutation.mutate({
-                      classId: selectedClass.id,
-                      assignments,
-                      successText: `${bulkAction === 'remove' ? 'Removed' : 'Assigned'} ${bulkSubjectId ? (classSubjectsData || []).find((cs: any) => (cs.subject?.id || cs.subjectId) === bulkSubjectId)?.subject?.name || 'subject' : 'subject'} for ${bulkSelectedStudentIds.length} students.`,
-                    });
-                  }}
-                  disabled={bulkAssignStudentSubjectsMutation.isPending}
-                  className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {bulkAssignStudentSubjectsMutation.isPending ? 'Saving...' : `Apply to ${bulkSelectedStudentIds.length}`}
-                </button>
-              </div>
-              <div className="mt-2 text-xs text-indigo-700">Filter students by a subject, tick the matching students, choose the subject to add or remove, then apply once.</div>
-            </div>
-
-            <div className="flex-1 flex gap-4 min-h-0 overflow-hidden">
-              <div className="w-1/3 border rounded-lg overflow-y-auto">
+            <div className="flex-1 min-h-0 border rounded-lg overflow-y-auto">
                 <div className="sticky top-0 bg-gray-50 px-3 py-2 border-b text-sm text-gray-700">
                   <div className="flex items-center justify-between font-semibold">
                     <span>Students ({visibleSubjectStudents.length})</span>
-                    <button className="text-xs text-indigo-600 hover:text-indigo-800" onClick={() => setBulkSelectedStudentIds(bulkSelectedStudentIds.length === visibleSubjectStudents.length ? [] : visibleSubjectStudents.map((e: any) => e.student?.id || e.studentId))}>
+                    <button className="text-xs text-indigo-600 hover:text-indigo-800" onClick={() => setBulkSelectedStudentIds(bulkSelectedStudentIds.length === enrollments.length ? [] : enrollments.map((e: any) => e.student?.id || e.studentId))}>
                       {bulkSelectedStudentIds.length === visibleSubjectStudents.length && visibleSubjectStudents.length > 0 ? 'Clear all' : 'Select all'}
                     </button>
                   </div>
@@ -1487,132 +1427,52 @@ export default function ClassesPage() {
                       const studentSubjects = studentSubjectData?.filter(
                         (ss: any) => ss.studentId === studentId
                       ) || [];
-                      const isSelected = selectedAssignStudentId === studentId;
                       const isMissing = missingStudentSubjectsData?.includes(studentId);
                       return (
                         <div
                           key={studentId}
-                          className={`flex items-start gap-2 w-full text-left px-3 py-2.5 text-sm transition-colors ${
-                            isSelected ? 'bg-indigo-50 border-l-2 border-indigo-500' : 'hover:bg-gray-50'
-                          }`}
+                          className="flex items-start gap-2 w-full text-left px-3 py-2.5 text-sm transition-colors hover:bg-gray-50"
                         >
                           <input type="checkbox" checked={bulkSelectedStudentIds.includes(studentId)} onChange={(event) => setBulkSelectedStudentIds(prev => event.target.checked ? [...new Set([...prev, studentId])] : prev.filter(id => id !== studentId))} className="mt-1 rounded border-gray-300 text-indigo-600" />
-                          <button
-                            onClick={() => {
-                            setSelectedAssignStudentId(studentId);
-                            setSelectedAssignSubjectIds(studentSubjects.map((ss: any) => ss.subjectId));
-                          }}
-                            className="min-w-0 flex-1 text-left"
-                          >
+                          <div className="min-w-0 flex-1 text-left">
                             <div className="font-medium">{student.firstName} {student.lastName}</div>
-                          <div className="flex items-center gap-1 mt-0.5">
-                            <span className="text-xs text-gray-500">{studentSubjects.length} subjects</span>
-                            {isMissing && (
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-medium">!</span>
-                            )}
+                            <div className="flex items-center gap-1 mt-0.5">
+                              <span className="text-xs text-gray-500">{studentSubjects.length} subjects assigned</span>
+                              {isMissing && <span className="text-xs text-amber-700">Needs subjects</span>}
+                            </div>
                           </div>
-                          </button>
                         </div>
                       );
                     })}
                   </div>
                 )}
-              </div>
+            </div>
 
-              <div className="flex-1 border rounded-lg overflow-y-auto">
-                {!selectedAssignStudentId ? (
-                  <div className="flex items-center justify-center h-full text-gray-400 text-sm">
-                    Select a student to assign subjects
-                  </div>
-                ) : (
-                  <div className="p-4">
-                    <div className="flex items-center justify-between mb-4">
-                      <h3 className="font-semibold text-gray-800">
-                        {enrollments.find((e: any) => (e.student?.id || e.studentId) === selectedAssignStudentId)?.student?.firstName || 'Student'} — Subject Selection
-                      </h3>
-                      <button
-                        onClick={() => {
-                          setSelectedAssignSubjectIds([]);
-                        }}
-                        className="text-xs text-gray-500 hover:text-gray-700"
-                      >
-                        Clear all
-                      </button>
-                    </div>
-
-                    {(classSubjectsData || []).length === 0 ? (
-                      <div className="text-center py-8 text-gray-500 text-sm">
-                        No subjects assigned to this class. Add subjects first.
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {(classSubjectsData || []).map((cs: any) => {
-                          const subjectId = cs.subject?.id || cs.subjectId;
-                          const subjectName = cs.subject?.name || 'Unknown';
-                          const isChecked = selectedAssignSubjectIds.includes(subjectId);
-                          return (
-                            <label
-                              key={cs.id}
-                              className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                                isChecked ? 'bg-indigo-50 border-indigo-200' : 'hover:bg-gray-50 border-gray-200'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={() => {
-                                  setSelectedAssignSubjectIds(prev =>
-                                    prev.includes(subjectId)
-                                      ? prev.filter(id => id !== subjectId)
-                                      : [...prev, subjectId]
-                                  );
-                                }}
-                                className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                              />
-                              <div className="flex items-center gap-2">
-                                <span className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-bold">
-                                  {subjectName[0] || '?'}
-                                </span>
-                                <span className="font-medium text-sm">{subjectName}</span>
-                                {cs.subject?.code && (
-                                  <span className="text-xs text-gray-500">({cs.subject.code})</span>
-                                )}
-                              </div>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    <div className="mt-6 flex justify-end gap-2">
-                      <button
-                        onClick={() => {
-                          setSelectedAssignStudentId(null);
-                          setSelectedAssignSubjectIds([]);
-                        }}
-                        className="px-4 py-2 border rounded-lg hover:bg-gray-50 text-sm"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={() => {
-                          if (selectedAssignStudentId && selectedAssignSubjectIds.length > 0) {
-                            assignStudentSubjectsMutation.mutate({
-                              studentId: selectedAssignStudentId,
-                              subjectIds: selectedAssignSubjectIds,
-                              classId: selectedClass.id,
-                            });
-                          }
-                        }}
-                        disabled={assignStudentSubjectsMutation.isPending || selectedAssignSubjectIds.length === 0}
-                        className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:bg-gray-400 text-sm transition-all active:scale-95"
-                      >
-                        {assignStudentSubjectsMutation.isPending ? 'Saving...' : 'Save'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+            <div className="flex justify-end mt-4">
+              <button
+                onClick={() => {
+                  if (!bulkSubjectId || !bulkSelectedStudentIds.length) {
+                    setMessage({ type: 'error', text: 'Choose a subject and select at least one student.' });
+                    return;
+                  }
+                  const assignments = bulkSelectedStudentIds.map(studentId => {
+                    const current = (studentSubjectData || [])
+                      .filter((assignment: any) => assignment.studentId === studentId)
+                      .map((assignment: any) => assignment.subjectId);
+                    return { studentId, subjectIds: Array.from(new Set([...current, bulkSubjectId])) };
+                  });
+                  const subjectName = (classSubjectsData || []).find((cs: any) => (cs.subject?.id || cs.subjectId) === bulkSubjectId)?.subject?.name || 'subject';
+                  bulkAssignStudentSubjectsMutation.mutate({
+                    classId: selectedClass.id,
+                    assignments,
+                    successText: `Assigned ${subjectName} to ${bulkSelectedStudentIds.length} students.`,
+                  });
+                }}
+                disabled={bulkAssignStudentSubjectsMutation.isPending || !bulkSubjectId || !bulkSelectedStudentIds.length}
+                className="px-5 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:bg-gray-400 text-sm transition-all active:scale-95"
+              >
+                {bulkAssignStudentSubjectsMutation.isPending ? 'Saving...' : `Save assignment for ${bulkSelectedStudentIds.length} students`}
+              </button>
             </div>
 
             <div className="flex justify-end mt-4 pt-4 border-t">
@@ -1620,8 +1480,8 @@ export default function ClassesPage() {
                 onClick={() => {
                   setShowStudentSubjectsModal(false);
                   setSelectedClass(null);
-                  setSelectedAssignStudentId(null);
-                  setSelectedAssignSubjectIds([]);
+                  setBulkSelectedStudentIds([]);
+                  setBulkSubjectId('');
                 }}
                 className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-all active:scale-95"
               >
