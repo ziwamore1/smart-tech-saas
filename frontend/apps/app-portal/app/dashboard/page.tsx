@@ -77,8 +77,9 @@ export default function DashboardPage() {
   const { data: statsData } = useQuery({
     queryKey: ['school-stats'],
     queryFn: () => schoolApi.getStats().then(res => {
-      const data = res.data?.data || res.data;
-      return data;
+       let data = res.data;
+       for (let i = 0; i < 3 && data?.data !== undefined; i += 1) data = data.data;
+       return data;
     }),
     retry: false,
   });

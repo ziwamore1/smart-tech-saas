@@ -1,9 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { schoolApi, termApi, accessApi } from '@/lib/api';
+import { schoolApi, termApi, accessApi, subscriptionApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { SubscriptionTier } from '@/types/subscription';
 import { SchoolLogo } from '@/components/SchoolLogo';
@@ -19,6 +19,15 @@ const PLAN_LIMITS: Record<SubscriptionTier, { label: string; students: number; t
   PREMIUM: { label: 'Premium', students: -1, teachers: -1, classes: -1 },
 };
 
+const unwrapApiData = (value: any) => {
+  let current = value;
+  for (let i = 0; i < 3; i += 1) {
+    if (Array.isArray(current) || !current || typeof current !== 'object' || current.data === undefined) return current;
+    current = current.data;
+  }
+  return current;
+};
+
 export default function SecondaryDashboardPage() {
   const { user, isDirector, allRoles } = useAuth();
   const canViewLive = isDirector || (allRoles || []).some((r: string) => ['Deputy Director', 'Head Teacher'].includes(r));
@@ -27,7 +36,13 @@ export default function SecondaryDashboardPage() {
 
   const { data: schoolProfile } = useQuery({
     queryKey: ['school-profile'],
-    queryFn: () => schoolApi.getCurrentSchool().then(res => res.data?.data || res.data),
+    queryFn: () => schoolApi.getCurrentSchool().then(res => unwrapApiData(res.data)),
+  });
+
+  const { data: subscriptionData } = useQuery({
+    queryKey: ['secondary-subscription-status'],
+    queryFn: () => subscriptionApi.checkStatus().then(res => unwrapApiData(res.data)),
+    retry: false,
   });
 
   const { data: currentTerm } = useQuery({
@@ -66,6 +81,16 @@ export default function SecondaryDashboardPage() {
 
   const currentTier: SubscriptionTier = (schoolProfile?.subscriptionTier || 'BASIC').toUpperCase() as SubscriptionTier;
   const planLimits = PLAN_LIMITS[currentTier];
+  const trialStatus = subscriptionData?.status === 'trial' || schoolProfile?.subscriptionStatus === 'trial' ? 'trial' : (subscriptionData?.status || subscriptionData?.subscriptionStatus || schoolProfile?.subscriptionStatus);
+  const trialExpiresAt = subscriptionData?.expiresAt || subscriptionData?.trialEndsAt || schoolProfile?.trialEndsAt;
+  const [liveTrialDays, setLiveTrialDays] = useState<number | null>(null);
+  useEffect(() => {
+    if (trialStatus !== 'trial' || !trialExpiresAt) { setLiveTrialDays(null); return; }
+    const update = () => setLiveTrialDays(Math.max(0, Math.ceil((new Date(trialExpiresAt).getTime() - Date.now()) / 86400000)));
+    update();
+    const timer = window.setInterval(update, 60000);
+    return () => window.clearInterval(timer);
+  }, [trialStatus, trialExpiresAt]);
 
   const tierActions = {
     BASIC: [
@@ -160,6 +185,13 @@ export default function SecondaryDashboardPage() {
                 {currentTier === 'PREMIUM' ? 'Manage Subscription →' : 'Upgrade Plan →'}
               </Link>
             </div>
+            {trialStatus === 'trial' && (
+              <div style={{ marginTop: 12, padding: '9px 12px', borderRadius: 9, background: 'rgba(15, 23, 42, 0.28)', border: '1px solid rgba(255,255,255,0.25)', textAlign: 'left' }}>
+                <div style={{ fontSize: 11, fontWeight: 800, color: '#bfdbfe', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Live Trial</div>
+                <div style={{ marginTop: 2, fontSize: 15, fontWeight: 800, color: '#fff' }}>{liveTrialDays === null ? 'Expiry not set' : `${liveTrialDays} day${liveTrialDays === 1 ? '' : 's'} remaining`}</div>
+                <Link href="/dashboard/subscription" style={{ display: 'inline-block', marginTop: 3, fontSize: 11, color: '#dbeafe', textDecoration: 'underline' }}>View subscription</Link>
+              </div>
+            )}
           </div>
         </div>
       </div>
