@@ -54,6 +54,7 @@ export default function ClassesPage() {
   const [showStudentSubjectsModal, setShowStudentSubjectsModal] = useState(false);
   const [bulkSelectedStudentIds, setBulkSelectedStudentIds] = useState<string[]>([]);
   const [bulkSubjectId, setBulkSubjectId] = useState('');
+  const [studentSubjectSearch, setStudentSubjectSearch] = useState('');
 
   const { data: classesResponse, isLoading: classesLoading } = useQuery({
     queryKey: ['classes'],
@@ -388,7 +389,13 @@ export default function ClassesPage() {
   if (classesData?.data) classesData = classesData.data;
   if (classesData?.classes) classesData = classesData.classes;
   const classes = Array.isArray(classesData) ? classesData : [];
-  const visibleSubjectStudents = enrollments;
+  const visibleSubjectStudents = enrollments.filter((enrollment: any) => {
+    const student = enrollment.student || {};
+    const search = studentSubjectSearch.trim().toLowerCase();
+    if (!search) return true;
+    return `${student.firstName || ''} ${student.lastName || ''} ${student.admissionNumber || ''}`.toLowerCase().includes(search);
+  });
+  const visibleSubjectStudentIds = visibleSubjectStudents.map((enrollment: any) => enrollment.student?.id || enrollment.studentId).filter(Boolean);
   const filteredClasses = classes.filter((cls: any) => {
     const matchesSearch = searchTerm === '' ||
       cls.name?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -1398,8 +1405,9 @@ export default function ClassesPage() {
                 onClick={() => {
                   setShowStudentSubjectsModal(false);
                   setSelectedClass(null);
-                  setBulkSelectedStudentIds([]);
-                  setBulkSubjectId('');
+                   setBulkSelectedStudentIds([]);
+                   setBulkSubjectId('');
+                   setStudentSubjectSearch('');
                 }}
                 className="text-gray-500 hover:text-gray-700 text-2xl"
               >
@@ -1421,36 +1429,44 @@ export default function ClassesPage() {
               <p className="mt-2 text-xs text-indigo-700">2. Tick every student taking this subject, then save once.</p>
             </div>
 
-            <div className="flex items-center gap-4 mb-4">
-              <button
-                onClick={() => {
-                  const allStudentIds = enrollments.map((e: any) => e.student?.id || e.studentId).filter(Boolean);
-                  setBulkSelectedStudentIds(bulkSelectedStudentIds.length === allStudentIds.length ? [] : allStudentIds);
-                }}
-                disabled={!bulkSubjectId || enrollments.length === 0}
-                className="px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 text-xs font-medium transition-colors disabled:opacity-50"
-              >
-                {bulkSelectedStudentIds.length === enrollments.length && enrollments.length > 0 ? 'Clear all students' : 'Select all students'}
-              </button>
-              <span className="text-xs text-gray-500">
-                {bulkSelectedStudentIds.length} of {enrollments.length} students selected
-              </span>
-            </div>
+             <div className="flex flex-wrap items-center gap-3 mb-4">
+               <input
+                 value={studentSubjectSearch}
+                 onChange={(event) => setStudentSubjectSearch(event.target.value)}
+                 placeholder="Search student name or admission no."
+                 className="min-w-[240px] flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+               />
+               <button
+                 onClick={() => {
+                   setBulkSelectedStudentIds(previous => {
+                     const allVisibleSelected = visibleSubjectStudentIds.length > 0 && visibleSubjectStudentIds.every(id => previous.includes(id));
+                     return allVisibleSelected
+                       ? previous.filter(id => !visibleSubjectStudentIds.includes(id))
+                       : [...new Set([...previous, ...visibleSubjectStudentIds])];
+                   });
+                 }}
+                 disabled={!bulkSubjectId || visibleSubjectStudentIds.length === 0}
+                 className="px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 text-xs font-medium transition-colors disabled:opacity-50"
+               >
+                 {visibleSubjectStudentIds.length > 0 && visibleSubjectStudentIds.every(id => bulkSelectedStudentIds.includes(id)) ? 'Clear visible' : 'Select visible'}
+               </button>
+               <span className="text-xs text-gray-500">
+                 {bulkSelectedStudentIds.length} of {enrollments.length} students selected
+               </span>
+             </div>
 
             <div className="flex-1 min-h-0 border rounded-lg overflow-y-auto">
                 <div className="sticky top-0 bg-gray-50 px-3 py-2 border-b text-sm text-gray-700">
                   <div className="flex items-center justify-between font-semibold">
-                    <span>Students ({visibleSubjectStudents.length})</span>
-                    <button className="text-xs text-indigo-600 hover:text-indigo-800" onClick={() => setBulkSelectedStudentIds(bulkSelectedStudentIds.length === enrollments.length ? [] : enrollments.map((e: any) => e.student?.id || e.studentId))}>
-                      {bulkSelectedStudentIds.length === visibleSubjectStudents.length && visibleSubjectStudents.length > 0 ? 'Clear all' : 'Select all'}
-                    </button>
+                    <span>Students ({visibleSubjectStudents.length}{studentSubjectSearch ? ` of ${enrollments.length}` : ''})</span>
+                    <span className="text-xs font-normal text-gray-500">Select the candidates taking this optional subject</span>
                   </div>
                 </div>
                 {visibleSubjectStudents.length === 0 ? (
                   <div className="p-4 text-center text-sm text-gray-500">No students enrolled</div>
                 ) : (
-                  <div className="divide-y">
-                    {visibleSubjectStudents.map((enrollment: any) => {
+                   <div className="grid grid-cols-1 gap-2 p-2 sm:grid-cols-2 lg:grid-cols-3">
+                     {visibleSubjectStudents.map((enrollment: any) => {
                       const studentId = enrollment.student?.id || enrollment.studentId;
                       const student = enrollment.student || {};
                       const studentSubjects = studentSubjectData?.filter(
@@ -1460,7 +1476,7 @@ export default function ClassesPage() {
                       return (
                         <div
                           key={studentId}
-                          className="flex items-start gap-2 w-full text-left px-3 py-2.5 text-sm transition-colors hover:bg-gray-50"
+                           className={`flex items-start gap-2 w-full text-left rounded-lg border px-3 py-2.5 text-sm transition-colors ${bulkSelectedStudentIds.includes(studentId) ? 'border-indigo-300 bg-indigo-50' : 'border-gray-200 bg-white hover:border-indigo-200 hover:bg-gray-50'}`}
                         >
                           <input type="checkbox" checked={bulkSelectedStudentIds.includes(studentId)} onChange={(event) => setBulkSelectedStudentIds(prev => event.target.checked ? [...new Set([...prev, studentId])] : prev.filter(id => id !== studentId))} className="mt-1 rounded border-gray-300 text-indigo-600" />
                           <div className="min-w-0 flex-1 text-left">
