@@ -236,7 +236,7 @@ export class StaffTemplateService {
         'staff.highestLevelOfEducation': profile.academicQualification, 'staff.highestTeacherQualification': profile.professionalQualification || profile.qualifications?.[0]?.qualificationName,
         'staff.additionalResponsibilities': profile.administration, 'staff.inServiceTraining': profile.dynamicFields?.inServiceTraining,
         'staff.employmentStatus': profile.employmentStatus, 'staff.mainGradeTaught': assignedGrades.length ? assignedGrades.join(', ') : profile.gradeLevel,
-        'staff.staffPresence': profile.dynamicFields?.staffPresence || profile.dynamicFields?.availability, 'staff.staffType': deriveReturnStaffType(teacher, profile), 'staff.employer': profile.dynamicFields?.employer,
+         'staff.staffPresence': profile.dynamicFields?.staffPresence || profile.dynamicFields?.availability, 'staff.reasonForNonAvailability': profile.dynamicFields?.reasonForNonAvailability, 'staff.staffType': deriveReturnStaffType(teacher, profile), 'staff.employer': profile.dynamicFields?.employer,
         'staff.subjectBeingTaughtA': hasAssignedSubjects ? assignedSubjects[0] : profile.dynamicFields?.subjectBeingTaughtA,
         'staff.subjectBeingTaughtB': hasAssignedSubjects ? assignedSubjects[1] || '' : profile.dynamicFields?.subjectBeingTaughtB,
         'staff.subjectQualifiedToTeachA': hasAssignedSubjects ? assignedSubjects[0] : profile.dynamicFields?.subjectQualifiedToTeachA,

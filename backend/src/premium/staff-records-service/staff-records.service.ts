@@ -194,7 +194,8 @@ export class StaffRecordsService {
             const configuredLabel = configuredSheet?.label;
             const sourceKey = resolveCanonicalFieldKey(column);
             const exactSource = resolveExactCanonicalFieldKey(column.columnLabel);
-            const staleSource = Boolean(exactSource && exactSource !== (column.validationRules as any)?.source);
+            const legacyKeyCollision = exactSource && column.columnName !== exactSource && ['staff.employeeNumber', 'staff.staffPresence'].includes(column.columnName);
+            const staleSource = Boolean((exactSource && exactSource !== (column.validationRules as any)?.source) || legacyKeyCollision);
             const canonicalValue = schoolValues[sourceKey] !== undefined
               ? schoolValues[sourceKey]
               : canonicalValues[sourceKey] ?? '';
@@ -265,6 +266,7 @@ export class StaffRecordsService {
       if (!column) continue;
       const sourceKey = resolveCanonicalFieldKey(column);
       if (sourceKey.startsWith('school.')) continue;
+      if (sourceKey === 'return.serialNumber') continue;
       if (sourceKey === 'staff.fullName') profileData.teacherName = value || null;
       else if (sourceKey === 'staff.firstName') firstName = value;
       else if (sourceKey === 'staff.middleName') middleName = value;
@@ -408,6 +410,8 @@ export class StaffRecordsService {
       'staff.department': staff?.department || dynamicFields.department || '',
       'staff.lengthOfStayAtCurrentStation': dynamicFields.lengthOfStayAtCurrentStation || calculateLengthOfStay(profile.dateOfPresentAppointment),
       'staff.staffType': deriveReturnStaffType(staff, profile),
+      'staff.staffPresence': dynamicFields.staffPresence || dynamicFields.availability,
+      'staff.reasonForNonAvailability': dynamicFields.reasonForNonAvailability,
       'staff.currentPosition': profile.currentPosition || profile.actingPosition, 'staff.highestLevelOfEducation': profile.academicQualification,
       'staff.highestTeacherQualification': profile.professionalQualification, 'staff.additionalResponsibilities': profile.administration,
       'staff.employmentStatus': profile.employmentStatus, 'staff.mainGradeTaught': profile.gradeLevel, 'staff.phoneNumber': profile.phoneNumber,

@@ -490,7 +490,7 @@ function AdvancedStaffProfileCard() {
     const dataType = String(field.dataType || '').toLowerCase();
     const isBoolean = dataType === 'boolean';
     const inputType = dataType === 'date' || sourceKey.toLowerCase().includes('date') ? 'date' : dataType === 'number' || dataType === 'currency' ? 'number' : 'text';
-    const disabled = !editable || saving || sourceKey.startsWith('school.');
+    const disabled = !editable || saving || sourceKey.startsWith('school.') || sourceKey === 'return.serialNumber';
     const currentValue = form.returnFields?.[key];
     const booleanValue = currentValue === true || String(currentValue).toLowerCase() === 'true' || String(currentValue).toLowerCase() === 'yes' ? 'true' : currentValue === false || String(currentValue).toLowerCase() === 'false' || String(currentValue).toLowerCase() === 'no' ? 'false' : '';
     const editorValue = inputType === 'date' && currentValue ? String(currentValue).slice(0, 10) : currentValue ?? '';
