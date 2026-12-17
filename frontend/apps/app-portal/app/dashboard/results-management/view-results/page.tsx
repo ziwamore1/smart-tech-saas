@@ -163,8 +163,11 @@ export default function ViewResultsPage() {
         totalPoints: s.ComputedResult?.totalPoints || totalPoints || null,
       };
     });
-    const withAvg = mapped.filter(s => s.average != null && s.grade != null).sort((a, b) => (b.average as number) - (a.average as number));
-    const withoutAvg = mapped.filter(s => s.average == null || s.grade == null);
+    // Grades are returned per subject result by the sheet endpoint, not as a
+    // top-level student field. Rank from the displayed numeric average instead
+    // of incorrectly treating every student as unranked when s.grade is null.
+    const withAvg = mapped.filter(s => s.average != null).sort((a, b) => (b.average as number) - (a.average as number));
+    const withoutAvg = mapped.filter(s => s.average == null);
     let lastAverage: number | null = null;
     let rank = 0;
     withAvg.forEach((s, i) => {
