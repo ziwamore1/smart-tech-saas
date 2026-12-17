@@ -366,8 +366,8 @@ export default function SubjectsPage() {
       )}
 
       {showEditModal && selectedSubject && (
-        <div className="fixed inset-0 bg-gray-600 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
+        <div className="fixed inset-0 bg-gray-600/80 flex items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="bg-white rounded-lg p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
             <h2 className="text-2xl font-bold mb-6">
               Edit Subject: {selectedSubject.name}
             </h2>
