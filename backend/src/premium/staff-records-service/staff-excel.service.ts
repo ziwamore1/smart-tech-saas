@@ -19,6 +19,7 @@ export interface ExportOptions {
   email?: string;
   website?: string;
   motto?: string;
+  period?: string;
   academicYear?: string;
   term?: string;
   generatedBy?: string;
@@ -73,6 +74,14 @@ export class StaffExcelService {
     return columns.filter((column) => String((column.validationRules as any)?.sheetKey || 'main') === sheetKey && column.isVisible !== false).sort((a, b) => (a.columnOrder || 0) - (b.columnOrder || 0));
   }
 
+  private returnHeaderOptions(options: ExportOptions, submission?: any): ExportOptions {
+    return {
+      ...options,
+      academicYear: options.academicYear || submission?.academicYear || submission?.period || String(new Date().getFullYear()),
+      term: options.term || submission?.term,
+    };
+  }
+
   private isDateColumn(column: any) {
     return String(column?.dataType || '').toLowerCase() === 'date' || /date|dob|appointment/i.test(String(column?.columnLabel || column?.columnName || ''));
   }
@@ -99,6 +108,7 @@ export class StaffExcelService {
       include: { template: { include: { columns: { orderBy: { columnOrder: 'asc' } } } } },
     });
     if (!submission || submission.schoolId !== schoolId) throw new Error('Submission not found');
+    const headerOptions = this.returnHeaderOptions(options, submission);
     const config = (submission.template.config || {}) as any;
     const asset = config.workbookAsset;
     if (!asset && !config.sheets?.length) return this.generateStaffReturnExcel(submissionId, schoolId, options);
@@ -116,7 +126,7 @@ export class StaffExcelService {
       worksheet.spliceRows(1, 0, ...Array.from({ length: this.schoolHeaderRows }, () => []));
       this.shiftWorksheetValidations(workbook, worksheet, this.schoolHeaderRows);
       dataStartRow += this.schoolHeaderRows;
-      this.writeSchoolHeader(worksheet, options, sheetConfig.label || submission.template.name, submission.period, sheetColumns.length);
+       this.writeSchoolHeader(worksheet, headerOptions, sheetConfig.label || submission.template.name, submission.period, sheetColumns.length);
       const columnOffset = this.resolveHeaderColumnOffset(worksheet, headerRow + this.schoolHeaderRows, sheetColumns);
       this.setColumnWidths(worksheet, sheetColumns, columnOffset, rows);
       this.writeColumnHeaders(worksheet, headerRow + this.schoolHeaderRows, sheetColumns, columnOffset);
@@ -212,6 +222,7 @@ export class StaffExcelService {
     if (!submission || submission.schoolId !== schoolId) {
       throw new Error('Submission not found');
     }
+    const headerOptions = this.returnHeaderOptions(options, submission);
 
     const configuredSheets = this.getTemplateSheets(submission.template.config || {}, submission.template.name);
     if (configuredSheets.length > 1) {
@@ -222,7 +233,7 @@ export class StaffExcelService {
         const sheetColumns = this.columnsForSheet(submission.template.columns, sheetConfig.key || 'main');
         if (!sheetColumns.length) continue;
         const worksheet = workbook.addWorksheet(sheetConfig.name || sheetConfig.key, { pageSetup: { orientation: 'landscape', fitToPage: true } });
-        this.writeSchoolHeader(worksheet, options, sheetConfig.label || submission.template.name, submission.period, sheetColumns.length);
+         this.writeSchoolHeader(worksheet, headerOptions, sheetConfig.label || submission.template.name, submission.period, sheetColumns.length);
         const headerRow = this.schoolHeaderRows + 1;
         this.setColumnWidths(worksheet, sheetColumns, 1, rows);
         this.writeColumnHeaders(worksheet, headerRow, sheetColumns, 1, { fontColor: 'FFFFFF', fillColor: '1A1A2E', defaultAlignment: 'left' });
@@ -264,7 +275,7 @@ export class StaffExcelService {
       }}}
     );
 
-    this.writeSchoolHeader(worksheet, options, submission.template.name, submission.period, columns.length);
+     this.writeSchoolHeader(worksheet, headerOptions, submission.template.name, submission.period, columns.length);
     this.setColumnWidths(worksheet, columns, 1, rows);
 
     // ── Column Headers ──
@@ -439,11 +450,12 @@ export class StaffExcelService {
 
     const columns = template.columns;
     const workbook = new ExcelJS.Workbook();
+    const headerOptions = this.returnHeaderOptions(options);
     for (const sheetConfig of this.getTemplateSheets(template.config || {}, template.name)) {
       const sheetColumns = this.columnsForSheet(columns, sheetConfig.key || 'main');
       if (!sheetColumns.length) continue;
       const worksheet = workbook.addWorksheet(sheetConfig.name || template.name, { pageSetup: { orientation: 'landscape', fitToPage: true } });
-      this.writeSchoolHeader(worksheet, options, sheetConfig.label || template.name, options.academicYear, sheetColumns.length);
+       this.writeSchoolHeader(worksheet, headerOptions, sheetConfig.label || template.name, headerOptions.period, sheetColumns.length);
       const columnHeaderRowIndex = this.schoolHeaderRows + 1;
       const headerRow = worksheet.getRow(columnHeaderRowIndex);
       headerRow.height = 30;
@@ -539,7 +551,7 @@ export class StaffExcelService {
     worksheet.getRow(3).height = Math.min(42, Math.max(22, Math.ceil(contactText.length / 100) * 14));
 
     const reportCell = worksheet.getCell(4, 1);
-    const reportParts = [returnName, period && `Period: ${period}`, options.academicYear && `Academic Year: ${options.academicYear}`, options.term && `Term: ${options.term}`, `Generated: ${new Date().toLocaleDateString()}`].filter(Boolean);
+    const reportParts = [returnName, `Period: ${period || 'Not specified'}`, `Term: ${options.term || 'Not specified'}`, `Academic Year: ${options.academicYear || String(new Date().getFullYear())}`, `Timestamp: ${new Date().toISOString()}`];
     reportCell.value = reportParts.join('   |   ');
     reportCell.font = { name: 'Arial', size: 10, bold: true, color: { argb: brandColor } };
     reportCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8E8' } };

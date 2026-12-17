@@ -67,6 +67,20 @@ export const CANONICAL_HR_FIELDS = [...schoolFields, ...staffFields];
 const normalize = (label: string) => label.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 const normalizeAlias = (label: string) => normalize(String(label || '').replace(/\([^)]*\)/g, ' '));
 
+export function extractHeaderOptions(label: string): string[] {
+  const groups = [...String(label || '').matchAll(/\(([^()]*)\)/g)].map((match) => match[1].trim()).filter(Boolean);
+  for (const group of groups) {
+    const hasOrSeparator = /\s+or\s+/i.test(group);
+    const hasListPrefix = /^(?:e\.?g\.?|example|options?|select|choose)\b/i.test(group);
+    if (!hasOrSeparator && !hasListPrefix) continue;
+    const cleaned = group.replace(/^(?:e\.?g\.?|example|options?|select|choose)\s*[:.-]?\s*/i, '').replace(/\betc\.?$/i, '').trim();
+    const options = cleaned.split(/\s+or\s+|\s*[,;|]\s*/i).map((option) => option.trim()).filter(Boolean);
+    const unique = [...new Set(options)];
+    if (unique.length > 1) return unique;
+  }
+  return [];
+}
+
 const tokens = (label: string) => new Set(normalize(label).split(/\s+/).filter(Boolean));
 
 const EXACT_ALIASES: Record<string, string> = {

@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CloudinaryService } from '../../cloudinary/cloudinary.service';
-import { CANONICAL_HR_FIELDS, calculateLengthOfStay, deriveReturnStaffType, detectCanonicalField, normalizeReturnStaffType, resolveCanonicalFieldKey, resolveExactCanonicalFieldKey, splitStaffName, MOE_NON_TEACHING_HEADERS, INSTITUTIONAL_LOOKUP_SEEDS, ZAMBIA_GEOGRAPHY_SEEDS } from './institutional-returns.registry';
+import { CANONICAL_HR_FIELDS, calculateLengthOfStay, deriveReturnStaffType, detectCanonicalField, extractHeaderOptions, normalizeReturnStaffType, resolveCanonicalFieldKey, resolveExactCanonicalFieldKey, splitStaffName, MOE_NON_TEACHING_HEADERS, INSTITUTIONAL_LOOKUP_SEEDS, ZAMBIA_GEOGRAPHY_SEEDS } from './institutional-returns.registry';
 import { normalizeStaffReturnSchool } from './school-header.utils';
 import { StaffFieldAiService } from './staff-field-ai.service';
 import * as ExcelJS from 'exceljs';
@@ -382,6 +382,7 @@ export class StaffTemplateService {
           columnLabel: originalLabel,
           columnOrder: index,
           dataType: match?.field.type || 'text',
+          options: extractHeaderOptions(originalLabel),
           isRequired: !/^sn$|^serial( number)?$/i.test(originalLabel),
           validationRules: { sheetKey: key, source, sourceHeader: originalLabel, mappingConfidence: match?.confidence || 0 },
         });
@@ -507,8 +508,9 @@ export class StaffTemplateService {
         updates.push(this.prisma.staffReturnColumn.update({
           where: { id: column.id },
           data: {
-            columnLabel: label,
-            validationRules: {
+              columnLabel: label,
+              options: extractHeaderOptions(label) as any,
+              validationRules: {
               ...((column.validationRules as any) || {}),
               source: match?.field.key || `unmapped.${sheet.key || 'main'}.${Number(column.columnOrder || 0) + 1}`,
               sourceHeader: label,
@@ -833,6 +835,7 @@ export class StaffTemplateService {
         ? { ...((existing.validationRules as any) || {}), source: exactSource, manualSource: false }
         : undefined;
     const resolvedColumnName = exactSource || data.columnName;
+    const headerOptions = data.columnLabel !== undefined ? extractHeaderOptions(data.columnLabel) : undefined;
 
     return this.prisma.staffReturnColumn.update({
       where: { id },
@@ -849,7 +852,7 @@ export class StaffTemplateService {
         fontStyle: data.fontStyle,
         backgroundColor: data.backgroundColor,
         defaultValue: data.defaultValue,
-        options: data.options !== undefined ? (data.options as any) : undefined,
+        options: headerOptions !== undefined ? (headerOptions as any) : data.options !== undefined ? (data.options as any) : undefined,
         validationRules: validationRules as any,
       },
     });

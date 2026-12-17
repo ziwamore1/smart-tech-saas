@@ -3,7 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { normalizeStaffReturnSchool } from './school-header.utils';
 import { StaffSyncEngineService } from '../../shared/staff-sync-engine/staff-sync-engine.service';
 import { v4 as uuidv4 } from 'uuid';
-import { calculateLengthOfStay, deriveReturnStaffType, resolveCanonicalFieldKey, splitStaffName } from './institutional-returns.registry';
+import { calculateLengthOfStay, deriveReturnStaffType, extractHeaderOptions, resolveCanonicalFieldKey, resolveExactCanonicalFieldKey, splitStaffName } from './institutional-returns.registry';
 
 const SELF_PROFILE_UNLOCKED_ROLES = new Set([
   'ACCOUNTANT',
@@ -187,23 +187,35 @@ export class StaffRecordsService {
           name: submission.template.name,
           period: submission.period,
           status: submission.status,
-          fields: submission.template.columns.map((column: any) => ({
-            ...column,
-            sheetKey: (column.validationRules as any)?.sheetKey || 'main',
-            sheetLabel: (() => {
-              const sheetKey = (column.validationRules as any)?.sheetKey || 'main';
-              const configuredLabel = (submission.template.config as any)?.sheets?.find((sheet: any) => sheet.key === sheetKey)?.label;
-              return configuredLabel && (sheetKey === 'main' || !/^main return$/i.test(configuredLabel)) ? configuredLabel : sheetKey === 'main' ? 'Main Return' : 'Additional Return';
-            })(),
-            sourceKey: resolveCanonicalFieldKey(column),
-            value: schoolValues[resolveCanonicalFieldKey(column)] !== undefined
-              ? schoolValues[resolveCanonicalFieldKey(column)]
-              : ['staff.district', 'staff.payrollPoint'].includes(resolveCanonicalFieldKey(column)) && canonicalValues[resolveCanonicalFieldKey(column)]
-                ? canonicalValues[resolveCanonicalFieldKey(column)]
-                : row?.values?.[column.columnName] !== undefined && row?.values?.[column.columnName] !== null && row?.values?.[column.columnName] !== ''
-                  ? row.values[column.columnName]
-                  : returnValues[resolveCanonicalFieldKey(column)] ?? canonicalValues[resolveCanonicalFieldKey(column)] ?? '',
-          })),
+          fields: submission.template.columns.map((column: any) => {
+            const sheetKey = (column.validationRules as any)?.sheetKey || 'main';
+            const configuredSheets = (submission.template.config as any)?.sheets || [];
+            const configuredSheet = configuredSheets.find((sheet: any) => sheet.key === sheetKey);
+            const configuredLabel = configuredSheet?.label;
+            const sourceKey = resolveCanonicalFieldKey(column);
+            const exactSource = resolveExactCanonicalFieldKey(column.columnLabel);
+            const staleSource = Boolean(exactSource && exactSource !== (column.validationRules as any)?.source);
+            const canonicalValue = schoolValues[sourceKey] !== undefined
+              ? schoolValues[sourceKey]
+              : canonicalValues[sourceKey] ?? '';
+            return {
+              ...column,
+              sheetKey,
+              sheetOrder: configuredSheets.findIndex((sheet: any) => sheet.key === sheetKey),
+              options: Array.isArray(column.options) && column.options.length ? column.options : extractHeaderOptions(column.columnLabel),
+              sheetLabel: configuredLabel && (sheetKey === 'main' || !/^main return$/i.test(configuredLabel)) ? configuredLabel : sheetKey === 'main' ? 'Main Return' : 'Additional Return',
+              sourceKey,
+              value: staleSource
+                ? canonicalValue
+                : schoolValues[sourceKey] !== undefined
+                  ? schoolValues[sourceKey]
+                  : ['staff.district', 'staff.payrollPoint'].includes(sourceKey) && canonicalValues[sourceKey]
+                    ? canonicalValues[sourceKey]
+                    : row?.values?.[column.columnName] !== undefined && row?.values?.[column.columnName] !== null && row?.values?.[column.columnName] !== ''
+                      ? row.values[column.columnName]
+                      : returnValues[sourceKey] ?? canonicalValues[sourceKey] ?? '',
+            };
+          }),
         };
       }),
       guidance: {

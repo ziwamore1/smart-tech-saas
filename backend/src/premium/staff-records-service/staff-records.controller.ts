@@ -439,8 +439,11 @@ export class StaffRecordsController {
       phone: school?.phone,
       email: school?.email,
       website: school?.website,
-      motto: school?.motto,
-    });
+       motto: school?.motto,
+       period: req.query.period,
+       academicYear: req.query.academicYear,
+       term: req.query.term,
+     });
     res.setHeader('Content-Disposition', `attachment; filename="template-${id.slice(0, 8)}.xlsx"`);
     res.send(buffer);
   }
