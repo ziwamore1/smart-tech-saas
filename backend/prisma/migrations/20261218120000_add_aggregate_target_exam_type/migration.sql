@@ -1,4 +1,4 @@
-﻿-- Add aggregate-target concept for cross-exam weighting
+-- Add aggregate-target concept for cross-exam weighting
 ALTER TABLE "TermAssessmentConfiguration" ADD COLUMN "aggregateExamType" TEXT;
 CREATE INDEX "TermAssessmentConfiguration_aggregateExamType_idx" ON "TermAssessmentConfiguration"("aggregateExamType");
 
