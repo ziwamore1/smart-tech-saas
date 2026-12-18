@@ -453,6 +453,14 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
     configureMutation.mutate({ classId: selectedClass, subjectId: selectedSubject, termId: selectedTerm, configurations: payload });
   };
 
+  const handleAggregateTargetChange = (target: string) => {
+    const configurations = serialize(configs).map((config: any) => ({
+      ...config,
+      aggregateExamType: target || null,
+    }));
+    configureMutation.mutate({ classId: selectedClass, subjectId: selectedSubject, termId: selectedTerm, configurations });
+  };
+
   if (!selectedTerm) {
     return (
       <div className="bg-white rounded-lg shadow p-6">
@@ -476,6 +484,9 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
           <h2 className="text-xl font-semibold">Assessment Types</h2>
           <p className="text-sm text-gray-500">
             Total Weight: {totalWeight.toFixed(1)}% {isComplete ? '✓ Complete' : '⚠ Must equal 100%'}
+          </p>
+          <p className="text-xs text-gray-500 mt-1">
+            Aggregate Target controls where a cross-exam weighted total is recorded. Component exam sheets remain independent.
           </p>
           {!selectedSubject && (
             <p className="text-xs text-yellow-600 mt-1">Select a subject above to manage its assessment types</p>
@@ -578,6 +589,7 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
               <th className="text-left py-3 px-4 font-medium text-gray-700">Name</th>
               <th className="text-left py-3 px-4 font-medium text-gray-700">Max Score</th>
               <th className="text-left py-3 px-4 font-medium text-gray-700">Weight</th>
+              <th className="text-left py-3 px-4 font-medium text-gray-700">Aggregate Target</th>
               <th className="text-left py-3 px-4 font-medium text-gray-700">Actions</th>
             </tr>
           </thead>
@@ -589,6 +601,19 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
                   <td className="py-3 px-4 font-medium">{def?.name || config.assessmentDefId}</td>
                   <td className="py-3 px-4">{config.maxScore}</td>
                   <td className="py-3 px-4">{(config.weightPercentage || 0).toFixed(1)}%</td>
+                  <td className="py-3 px-4">
+                    <select
+                      value={config.aggregateExamType || ''}
+                      disabled={isLocked || configureMutation.isPending}
+                      onChange={(event) => handleAggregateTargetChange(event.target.value)}
+                      className="border rounded px-2 py-1 text-sm"
+                    >
+                      <option value="">Automatic</option>
+                      {EXAM_TYPE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </td>
                   <td className="py-3 px-4">
                     {!isLocked && (
                       <button
