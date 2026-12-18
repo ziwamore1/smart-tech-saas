@@ -962,6 +962,7 @@ export class ResultService {
     const allEnrollments = await this.prisma.enrollment.findMany({
       where: {
         studentId: { in: uniqueStudentIds },
+        schoolId,
         academicYearId,
         status: 'ACTIVE',
         student: { status: 'ACTIVE' },
@@ -969,6 +970,28 @@ export class ResultService {
       select: { studentId: true, classId: true },
     });
     const enrollmentMap = new Map(allEnrollments.map(e => [e.studentId, e.classId]));
+
+    // Fallback for legacy/mismatched records: some students appear in the
+    // result sheet but have no active enrollment for this academic year.
+    // Use any active school enrollment so their scores/absences can still save.
+    const missingStudentIds = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
+    if (missingStudentIds.length > 0) {
+      const fallbackEnrollments = await this.prisma.enrollment.findMany({
+        where: {
+          studentId: { in: missingStudentIds },
+          schoolId,
+          status: 'ACTIVE',
+          student: { status: 'ACTIVE' },
+        },
+        select: { studentId: true, classId: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      for (const enrollment of fallbackEnrollments) {
+        if (!enrollmentMap.has(enrollment.studentId)) {
+          enrollmentMap.set(enrollment.studentId, enrollment.classId);
+        }
+      }
+    }
 
     // ── Batch 2: Pre-check permissions once for the whole score-entry batch ──
     const accessScopes: Array<{ classId: string; subjectId: string; academicYearId: string }> = [];
