@@ -835,8 +835,11 @@ function ResultEntryContent() {
         const cellKey = `${s.id}::${subjId}`;
         const r = s.results?.find((res: any) => res.subjectId === subjId || res.subject?.id === subjId);
         const pending = scores[s.id]?.[subjId];
-        const isAbsent = absentCells.has(cellKey);
-        if (isAbsent || r?.score != null || r?.isAbsent || pending != null) entered++;
+        const isAbsent = absentCells.has(cellKey)
+          || !!r?.isAbsent
+          || !!r?.absentCode
+          || /ABSENT/i.test(String(r?.remark || r?.finalRemark || ''));
+        if (isAbsent || r?.score != null || pending != null) entered++;
       });
     });
     return { entered, total, missing: total - entered };
@@ -1560,10 +1563,19 @@ function ResultEntryContent() {
                         const cellKey = `${student.id}::${subjId}`;
                         const dbScore = result?.finalPercentage ?? result?.totalRawScore ?? result?.score;
                         const pendingScore = studentScores[subjId];
-                        // Absent when typed locally (not yet saved) OR when the saved
-                        // data marks the student absent (component scores entered as X/A).
-                        const isAbsent = absentCells.has(cellKey) || !!result?.isAbsent;
-                        const savedAbsentCode = String(result?.absentCode || result?.metadata?.absentCode || 'X').toUpperCase();
+                        // Absent when typed locally (not yet saved) OR when saved data
+                        // marks the result absent (flag/code/remark) across result sources.
+                        const isAbsent = absentCells.has(cellKey)
+                          || !!result?.isAbsent
+                          || !!result?.absentCode
+                          || /ABSENT/i.test(String(result?.remark || result?.finalRemark || ''));
+                        const savedAbsentCode = String(
+                          result?.absentCode
+                          || result?.metadata?.absentCode
+                          || result?.remark?.match(/\(([XA])\)/i)?.[1]
+                          || result?.finalRemark?.match(/\(([XA])\)/i)?.[1]
+                          || 'X',
+                        ).toUpperCase();
                         const absentLabel = absentCodes[cellKey] || (savedAbsentCode === 'A' ? 'A' : 'X');
                         const effectiveScore = isAbsent ? null : (pendingScore != null ? pendingScore : dbScore);
                         const isEmpty = effectiveScore == null && !isAbsent && (!editingCell || editingCell.studentId !== student.id || editingCell.subjectId !== subjId);
