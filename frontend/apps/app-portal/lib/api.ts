@@ -1830,7 +1830,7 @@ export const assessmentEngineApi = {
     delete: (id: string) => api.delete(`/assessment-engine/definitions/${id}`),
   },
   configurations: {
-    configure: (data: any) => api.post('/assessment-engine/configure', data),
+     configure: (data: any) => api.post('/assessment-engine/configure', data, { timeout: 180000 }),
     get: (classId: string, subjectId: string, termId: string) =>
       api.get(`/assessment-engine/configurations?classId=${classId}&subjectId=${subjectId}&termId=${termId}`),
   },

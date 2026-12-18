@@ -325,10 +325,18 @@ export class AssessmentEngineService {
     for (const config of results) {
       const examType = normalizeExamType(config.assessmentDef?.examType);
       configuredExamTypes.add(examType);
-      await this.syncComputedResult(classId, subjectId, termId, schoolId, config.assessmentDefId, examType);
+      try {
+        await this.syncComputedResult(classId, subjectId, termId, schoolId, config.assessmentDefId, examType);
+      } catch (error: any) {
+        this.logger.warn(`Configuration resync failed for ${config.assessmentDefId}: ${error.message}`);
+      }
     }
     for (const examType of configuredExamTypes) {
-      await this.syncResultSheet(schoolId, classId, termId, 'SYSTEM', examType);
+      try {
+        await this.syncResultSheet(schoolId, classId, termId, 'SYSTEM', examType);
+      } catch (error: any) {
+        this.logger.warn(`Result sheet count sync failed for ${examType}: ${error.message}`);
+      }
     }
 
     this.logger.log(`Configured ${results.length} assessment types for class ${classId}, subject ${subjectId}, term ${termId}`);

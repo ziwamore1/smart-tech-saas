@@ -454,9 +454,6 @@ function ResultEntryContent() {
       queryClient.invalidateQueries({ queryKey: ['view-results-students'] });
       queryClient.invalidateQueries({ queryKey: ['result-sheet-entry'] });
 
-      setDirtyCells(new Set());
-      setAbsentCells(new Set());
-      setAbsentCodes({});
       setBulkSaving(false);
       const requested = variables?.length || 0;
 
@@ -472,6 +469,12 @@ function ResultEntryContent() {
           duration: 10000,
         });
         return;
+      }
+
+      if (errorCount === 0) {
+        setDirtyCells(new Set());
+        setAbsentCells(new Set());
+        setAbsentCodes({});
       }
 
       setLastSavedCount(confirmed);
@@ -623,10 +626,11 @@ function ResultEntryContent() {
     setSavingComponents(true);
     toast.info(`Saving ${defIds.length} assessment component${defIds.length !== 1 ? 's' : ''}...`);
     try {
+      const saveResponses: any[] = [];
       for (const defId of defIds) {
         const config = subjectConfigs.find((c: any) => c.assessmentDefId === defId);
         const defExamType = normalizeExamType(config?.assessmentDef?.examType) || selectedExamType;
-        await bulkSaveAssessmentScores({
+        const response = await bulkSaveAssessmentScores({
           classId: selectedClass,
           subjectId,
           termId: selectedTerm,
@@ -640,6 +644,7 @@ function ResultEntryContent() {
             absentCode: e.absentCode,
           })),
         }, { timeout: 120000, chunkSize: 2000, maxRetries: 3 });
+        saveResponses.push(response);
       }
 
       // The backend's syncComputedResult (called inside bulkEnterScores) already computes
@@ -654,15 +659,24 @@ function ResultEntryContent() {
       queryClient.invalidateQueries({ queryKey: ['view-results-students'] });
       queryClient.invalidateQueries({ queryKey: ['results'] });
 
-      setLastSavedCount(defIds.length);
-      setDirtyComponentCells(new Set());
-      setLastSavedAt(new Date().toLocaleTimeString());
-      setShowSavedBanner(true);
-      setTimeout(() => setShowSavedBanner(false), 8000);
-      toast.success(`${defIds.length} assessment component${defIds.length !== 1 ? 's' : ''} saved and auto-submitted`, {
-        description: 'Weighted final results computed by the system and synced to the results sheet. Sheet has been submitted for review.',
-        duration: 8000,
-      });
+       const failures = saveResponses.flatMap(response => response?.validationErrors || []);
+       const savedCount = saveResponses.reduce((count, response) => count + (response?.results?.length || 0), 0);
+       setLastSavedCount(savedCount);
+       setLastSavedAt(new Date().toLocaleTimeString());
+       setShowSavedBanner(true);
+       setTimeout(() => setShowSavedBanner(false), 8000);
+       if (failures.length === 0) {
+         setDirtyComponentCells(new Set());
+         toast.success(`${defIds.length} assessment component${defIds.length !== 1 ? 's' : ''} saved and auto-submitted`, {
+           description: 'Weighted final results computed by the system and synced to the results sheet. Sheet has been submitted for review.',
+           duration: 8000,
+         });
+       } else {
+         toast.warning(`${savedCount} component entries saved; ${failures.length} failed and remain staged for retry`, {
+           description: failures[0]?.error || 'Check the failed entries and save again.',
+           duration: 10000,
+         });
+       }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to save component scores');
     } finally {

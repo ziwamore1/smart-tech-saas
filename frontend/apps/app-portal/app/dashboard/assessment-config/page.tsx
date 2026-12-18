@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { assessmentEngineApi, classApi, subjectApi, termApi, classSubjectApi } from '@/lib/api';
+import { assessmentEngineApi, classApi, subjectApi, termApi, classSubjectApi, getApiErrorMessage } from '@/lib/api';
 import { EXAM_TYPE_OPTIONS } from '@/lib/exam-types';
 import { toast } from 'sonner';
 import { ReadOnlyBanner } from '@/components/permissions/ReadOnlyBanner';
@@ -79,7 +79,7 @@ export default function AssessmentConfigPage() {
       queryClient.invalidateQueries({ queryKey: ['assessment-configs'] });
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to save configuration');
+      toast.error(getApiErrorMessage(error, 'Failed to save configuration'));
     },
   });
 
