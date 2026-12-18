@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { assessmentEngineApi, classApi, subjectApi, termApi } from '@/lib/api';
+import { EXAM_TYPE_OPTIONS } from '@/lib/exam-types';
 import { toast } from 'sonner';
 
 export default function AssessmentConfigPage() {
@@ -17,6 +18,7 @@ export default function AssessmentConfigPage() {
     weightPercentage: number;
     mandatory: boolean;
     sequenceOrder: number;
+    aggregateExamType: string;
   }>>([]);
 
   const { data: classes } = useQuery({
@@ -56,6 +58,7 @@ export default function AssessmentConfigPage() {
         weightPercentage: c.weightPercentage,
         mandatory: c.mandatory,
         sequenceOrder: c.sequenceOrder,
+        aggregateExamType: c.aggregateExamType || '',
       })));
     } else {
       setConfigs([]);
@@ -89,7 +92,10 @@ export default function AssessmentConfigPage() {
     // When every component assessment for this subject has been removed, send
     // an empty configuration list so the backend reverts the subject to a
     // single End of Term (or Mid-Term) assessment at 100% weight.
-    let payload = configs;
+    let payload = configs.map(config => ({
+      ...config,
+      aggregateExamType: config.aggregateExamType || null,
+    }));
 
     if (configs.length === 0) {
       const fallback = assessmentDefs?.find((d: any) =>
@@ -103,6 +109,7 @@ export default function AssessmentConfigPage() {
           weightPercentage: 100,
           mandatory: true,
           sequenceOrder: 0,
+          aggregateExamType: '',
         }];
       } else {
         toast.error('All assessments were removed but no End of Term / Mid-Term assessment type exists to revert to. Please add an assessment.');
@@ -130,6 +137,7 @@ export default function AssessmentConfigPage() {
       weightPercentage: 0,
       mandatory: false,
       sequenceOrder: configs.length,
+      aggregateExamType: '',
     }]);
   };
 
@@ -238,6 +246,20 @@ export default function AssessmentConfigPage() {
                       value={config.maxScore}
                       onChange={e => updateConfig(index, 'maxScore', parseFloat(e.target.value) || 0)}
                     />
+                  </div>
+
+                  <div className="w-36">
+                    <label className="block text-xs text-gray-500 mb-1">Aggregate Target</label>
+                    <select
+                      className="w-full border border-gray-300 rounded-md px-2 py-2 text-sm"
+                      value={config.aggregateExamType}
+                      onChange={e => updateConfig(index, 'aggregateExamType', e.target.value)}
+                    >
+                      <option value="">Automatic</option>
+                      {EXAM_TYPE_OPTIONS.map(option => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="w-24">
