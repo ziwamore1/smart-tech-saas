@@ -1854,6 +1854,7 @@ export default function ResultsPage() {
                           const isAbsent = result.isAbsent === true;
                           const score = result.score ?? result.finalPercentage ?? result.totalRawScore ?? null;
                           const grade = result.grade ?? result.finalGrade ?? null;
+                          const absentCode = String(result.absentCode || result.metadata?.absentCode || result.remark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase() === 'A' ? 'A' : 'X';
 
                           if (isEditingThis) {
                             return (
@@ -1892,7 +1893,7 @@ export default function ResultsPage() {
                               <div className="flex flex-col items-center group">
                                 {isAbsent ? (
                                   <span className="px-1.5 py-0.5 bg-gray-100 text-gray-700 rounded text-xs font-medium">
-                                    ABSENT
+                                    {absentCode}
                                   </span>
                                 ) : (
                                   <span className={`font-mono font-semibold ${score >= 75 ? 'text-green-700' : score >= 60 ? 'text-blue-700' : score >= 50 ? 'text-yellow-700' : 'text-red-700'}`}>

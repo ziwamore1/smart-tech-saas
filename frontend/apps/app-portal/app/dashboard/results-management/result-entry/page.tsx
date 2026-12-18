@@ -1392,6 +1392,9 @@ function ResultEntryContent() {
                     // absent, not missing scores.
                     const rowAbsent = !!cell && Object.keys(cell).length > 0 && subjectConfigs.length > 0 &&
                       subjectConfigs.every((c: any) => cell[c.assessmentDefId]?.isAbsent && cell[c.assessmentDefId]?.rawScore == null);
+                    const rowAbsentCode = subjectConfigs
+                      .map((c: any) => componentAbsentCodes[`${student.id}::${selectedSubject}::${c.assessmentDefId}`])
+                      .find(Boolean) || 'X';
                     const gradeColors = getGradeColor(rowAbsent ? -1 : total);
                     const rowClass = idx % 2 === 0 ? '#ffffff' : '#f1f5f9';
                     return (
@@ -1432,11 +1435,11 @@ function ResultEntryContent() {
                           );
                         })}
                         <td style={{ textAlign: 'center', padding: '10px 8px', borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1', fontWeight: 700, fontSize: '14px', color: rowAbsent ? '#92400e' : total != null ? gradeColors.text : '#94a3b8', background: rowAbsent || total != null ? '#fef3c7' : 'transparent' }}>
-                          {rowAbsent ? <span style={{ fontStyle: 'italic', color: '#92400e', fontWeight: 700 }}>ABSENT</span> : total != null ? `${total.toFixed(1)}%` : '-'}
+                          {rowAbsent ? <span style={{ fontStyle: 'italic', color: '#92400e', fontWeight: 700 }}>{rowAbsentCode}</span> : total != null ? `${total.toFixed(1)}%` : '-'}
                         </td>
                         <td style={{ textAlign: 'center', padding: '10px 8px', borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1' }}>
                           {rowAbsent ? (
-                            <span style={{ fontSize: '13px', fontWeight: 700, padding: '4px 12px', borderRadius: '10px', background: gradeColors.bg, color: gradeColors.text }}>X</span>
+                            <span style={{ fontSize: '13px', fontWeight: 700, padding: '4px 12px', borderRadius: '10px', background: gradeColors.bg, color: gradeColors.text }}>{rowAbsentCode}</span>
                           ) : total != null ? (
                             <span style={{ fontSize: '13px', fontWeight: 700, padding: '4px 12px', borderRadius: '10px', background: gradeColors.bg, color: gradeColors.text }}>
                               {getGrade(null, total, gradeScales)}

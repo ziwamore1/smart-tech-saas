@@ -132,6 +132,7 @@ export default function ViewResultsPage() {
         maxScore: r.maxScore || 100,
         points: r.points ?? null,
         isAbsent: r.isAbsent === true || r.status === 'absent',
+        absentCode: String(r.absentCode || r.metadata?.absentCode || r.remark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase() === 'A' ? 'A' : 'X',
       }));
       const validScores = results.filter((r: any) => r.score != null);
       const avg = validScores.length > 0
@@ -480,7 +481,7 @@ export default function ViewResultsPage() {
                         return (
                           <td key={subj} style={{ textAlign: 'center', padding: '6px 8px', borderBottom: '1px solid #e8ddd0' }}>
                             {isAbsent ? (
-                              <span style={{ display: 'inline-block', padding: '1px 8px', borderRadius: '8px', fontSize: '11px', fontWeight: 600, background: '#fef3c7', color: '#92400e' }}>ABSENT</span>
+                              <span style={{ display: 'inline-block', padding: '1px 8px', borderRadius: '8px', fontSize: '11px', fontWeight: 600, background: '#fef3c7', color: '#92400e' }}>{r.absentCode}</span>
                             ) : r == null ? (
                               <span style={{ color: '#d1d5db' }}>—</span>
                             ) : (
