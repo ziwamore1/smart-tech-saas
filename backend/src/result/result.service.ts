@@ -973,24 +973,29 @@ export class ResultService {
 
     // Fallback for legacy/mismatched records: some students appear in the
     // result sheet but have no active enrollment for this academic year.
-    // Use any active school enrollment so their scores/absences can still save.
+    // Use any active enrollment so their scores/absences can still save.
     const missingStudentIds = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
     if (missingStudentIds.length > 0) {
       const fallbackEnrollments = await this.prisma.enrollment.findMany({
         where: {
           studentId: { in: missingStudentIds },
-          schoolId,
           status: 'ACTIVE',
           student: { status: 'ACTIVE' },
         },
-        select: { studentId: true, classId: true },
+        select: { studentId: true, classId: true, schoolId: true, academicYearId: true },
         orderBy: { createdAt: 'desc' },
       });
-      for (const enrollment of fallbackEnrollments) {
-        if (!enrollmentMap.has(enrollment.studentId)) {
-          enrollmentMap.set(enrollment.studentId, enrollment.classId);
+      const pickFallback = (predicate: (e: any) => boolean) => {
+        for (const enrollment of fallbackEnrollments) {
+          if (!enrollmentMap.has(enrollment.studentId) && predicate(enrollment)) {
+            enrollmentMap.set(enrollment.studentId, enrollment.classId);
+          }
         }
-      }
+      };
+      pickFallback((e) => e.schoolId === schoolId && e.academicYearId === academicYearId);
+      pickFallback((e) => e.schoolId === schoolId);
+      pickFallback((e) => e.academicYearId === academicYearId);
+      pickFallback(() => true);
     }
 
     // Last resort: students shown in the sheet may have no enrollment row.
