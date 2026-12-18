@@ -1019,9 +1019,9 @@ export class ResultService {
           studentId: { in: stillMissing },
           schoolId,
           termId: firstTermId,
-          subjectId: { in: [...new Set(results.map(r => r.subjectId))] },
         },
         select: { studentId: true, classId: true },
+        orderBy: { computedAt: 'desc' },
       });
       for (const row of existingRows) {
         if (row.classId && !enrollmentMap.has(row.studentId)) {
@@ -1031,10 +1031,14 @@ export class ResultService {
     }
     const stillMissingAfterRows = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
     if (stillMissingAfterRows.length > 0) {
-      const batchClassIds = [...new Set([...enrollmentMap.values()].filter(Boolean))];
-      if (batchClassIds.length === 1) {
+      const classCounts = new Map<string, number>();
+      for (const classId of enrollmentMap.values()) {
+        if (classId) classCounts.set(classId, (classCounts.get(classId) || 0) + 1);
+      }
+      const dominantClassId = [...classCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+      if (dominantClassId) {
         for (const studentId of stillMissingAfterRows) {
-          enrollmentMap.set(studentId, batchClassIds[0]);
+          enrollmentMap.set(studentId, dominantClassId);
         }
       }
     }
