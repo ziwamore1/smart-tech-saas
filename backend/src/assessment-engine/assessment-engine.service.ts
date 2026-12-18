@@ -339,6 +339,20 @@ export class AssessmentEngineService {
       }
     }
 
+    // Rebuild the selected cross-exam target even when no component itself
+    // uses that exam type (for example, Mid-Term + End of Term components
+    // configured to aggregate into an End-Term target).
+    const aggregateTarget = this.resolveAggregateTarget(results as any[]);
+    if (aggregateTarget) {
+      configuredExamTypes.add(aggregateTarget);
+      try {
+        await this.syncComputedResult(classId, subjectId, termId, schoolId, undefined, aggregateTarget);
+        await this.syncResultSheet(schoolId, classId, termId, 'SYSTEM', aggregateTarget);
+      } catch (error: any) {
+        this.logger.warn(`Aggregate target resync failed for ${aggregateTarget}: ${error.message}`);
+      }
+    }
+
     this.logger.log(`Configured ${results.length} assessment types for class ${classId}, subject ${subjectId}, term ${termId}`);
 
     return results;

@@ -685,7 +685,10 @@ function ResultEntryContent() {
   }, [selectedClass, selectedSubject, selectedTerm, selectedExamType, componentScores, componentAbsentCodes, dirtyComponentCells, enteredComponentKeys, students, subjectConfigs, savingComponents, queryClient]);
 
   const handleBulkSaveAll = useCallback(() => {
-    if (dirtyCells.size === 0) {
+    const pendingEdit = editingCell && editingCell.value.trim() !== ''
+      ? { key: `${editingCell.studentId}::${editingCell.subjectId}`, value: editingCell.value }
+      : null;
+    if (dirtyCells.size === 0 && !pendingEdit) {
       toast.error('No changes to save');
       return;
     }
@@ -695,11 +698,15 @@ function ResultEntryContent() {
     }
     if (bulkSaving || bulkSaveMutation.isPending) return;
     const scoreList: Array<{ studentId: string; subjectId: string; termId: string; score: number; isAbsent?: boolean; absentCode?: 'X' | 'A'; examType?: string }> = [];
-    dirtyCells.forEach(key => {
+    const keys = new Set(dirtyCells);
+    if (pendingEdit) keys.add(pendingEdit.key);
+    keys.forEach(key => {
       const [studentId, subjectId] = key.split('::');
-      const isAbsent = absentCells.has(key);
-      const score = scores[studentId]?.[subjectId];
-      if (isAbsent || (score != null && score >= 0)) {
+      const pendingValue = pendingEdit?.key === key ? pendingEdit.value.trim().toUpperCase() : null;
+      const pendingAbsent = pendingValue === 'X' || pendingValue === 'A';
+      const isAbsent = pendingAbsent || absentCells.has(key);
+      const score = pendingValue && !pendingAbsent ? parseFloat(pendingValue) : scores[studentId]?.[subjectId];
+      if (isAbsent || (score != null && !isNaN(score) && score >= 0)) {
         const scoreToSave = isAbsent ? 0 : score;
         scoreList.push({
           studentId,
@@ -717,7 +724,7 @@ function ResultEntryContent() {
       toast.info(`Saving ${scoreList.length} score${scoreList.length !== 1 ? 's' : ''}...`);
       bulkSaveMutation.mutate(scoreList);
     }
-  }, [dirtyCells, scores, selectedTerm, selectedExamType, bulkSaveMutation, bulkSaving, absentCells, absentCodes]);
+  }, [dirtyCells, scores, selectedTerm, selectedExamType, bulkSaveMutation, bulkSaving, absentCells, absentCodes, editingCell]);
 
   const handlePasteFromExcel = useCallback(async () => {
     try {
