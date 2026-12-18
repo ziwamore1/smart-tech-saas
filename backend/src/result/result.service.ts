@@ -973,9 +973,16 @@ export class ResultService {
 
     // Fallback for legacy/mismatched records: some students appear in the
     // result sheet but have no active enrollment for this academic year.
-    // Use any active enrollment so their scores/absences can still save.
+    // Prefer enrollments matching the dominant class in this batch to avoid
+    // saving results under a wrong class.
     const missingStudentIds = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
     if (missingStudentIds.length > 0) {
+      const classCounts = new Map<string, number>();
+      for (const classId of enrollmentMap.values()) {
+        if (classId) classCounts.set(classId, (classCounts.get(classId) || 0) + 1);
+      }
+      const dominantClassId = [...classCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+
       const fallbackEnrollments = await this.prisma.enrollment.findMany({
         where: {
           studentId: { in: missingStudentIds },
@@ -992,6 +999,11 @@ export class ResultService {
           }
         }
       };
+      if (dominantClassId) {
+        pickFallback((e) => e.classId === dominantClassId && e.schoolId === schoolId && e.academicYearId === academicYearId);
+        pickFallback((e) => e.classId === dominantClassId && e.schoolId === schoolId);
+        pickFallback((e) => e.classId === dominantClassId);
+      }
       pickFallback((e) => e.schoolId === schoolId && e.academicYearId === academicYearId);
       pickFallback((e) => e.schoolId === schoolId);
       pickFallback((e) => e.academicYearId === academicYearId);
