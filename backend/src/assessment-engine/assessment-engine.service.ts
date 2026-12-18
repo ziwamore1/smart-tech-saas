@@ -503,7 +503,9 @@ export class AssessmentEngineService {
       // students who were absent for every component are recognised instead
       // of being treated as having no data at all.
       const allResults = resultsByStudent.get(enrollment.studentId) || [];
-      const results = resolvedExamType
+      const results = crossExamAggregate
+        ? allResults
+        : resolvedExamType
         ? allResults.filter(r => {
             const metadataExamType = (r.metadata as any)?.examType
               ? normalizeExamType((r.metadata as any).examType)
@@ -990,7 +992,7 @@ export class AssessmentEngineService {
     });
     let sheet: any = null;
 
-    void (async () => {
+    await (async () => {
       try {
         await this.syncComputedResult(classId, subjectId, termId, schoolId, assessmentDefId, data.examType);
         // Refresh the configured aggregate after the component save without delaying the save response.
