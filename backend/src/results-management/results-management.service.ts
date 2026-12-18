@@ -477,8 +477,12 @@ export class ResultsManagementService {
       orderBy: [{ studentId: 'asc' }, { subject: { name: 'asc' } }],
     });
 
-    if (computedResults.length === 0 && students.length > 0) {
-      computedResults = await this.prisma.computedResult.findMany({
+    if (students.length > 0) {
+      const foundKeys = new Set(computedResults.map((r) => `${r.studentId}:${r.subjectId}`));
+      const shouldFetchFallback = computedResults.length === 0 || computedResults.some((r) => r.classId !== sheet.classId) || foundKeys.size === 0;
+      // Always merge missing student/subject rows from classId-less records.
+      // This covers legacy rows saved under a mismatched classId.
+      const fallback = await this.prisma.computedResult.findMany({
         where: {
           studentId: { in: students.map((s) => s.id) },
           termId: sheet.termId,
@@ -490,31 +494,15 @@ export class ResultsManagementService {
         },
         orderBy: [{ studentId: 'asc' }, { subject: { name: 'asc' } }],
       });
-    } else if (students.length > 0) {
-      const foundKeys = new Set(computedResults.map((r) => `${r.studentId}:${r.subjectId}`));
-      const missingStudentIds = students
-        .map((s) => s.id)
-        .filter((id) => !computedResults.some((r) => r.studentId === id));
-      if (missingStudentIds.length > 0) {
-        const fallback = await this.prisma.computedResult.findMany({
-          where: {
-            studentId: { in: missingStudentIds },
-            termId: sheet.termId,
-            examType: sheet.examType,
-            student: { status: 'ACTIVE' },
-          },
-          include: {
-            subject: { select: { id: true, name: true, code: true } },
-          },
-          orderBy: [{ studentId: 'asc' }, { subject: { name: 'asc' } }],
-        });
-        for (const row of fallback) {
-          const key = `${row.studentId}:${row.subjectId}`;
-          if (!foundKeys.has(key)) {
-            computedResults.push(row);
-            foundKeys.add(key);
-          }
+      for (const row of fallback) {
+        const key = `${row.studentId}:${row.subjectId}`;
+        if (!foundKeys.has(key)) {
+          computedResults.push(row);
+          foundKeys.add(key);
         }
+      }
+      if (shouldFetchFallback && computedResults.length === 0) {
+        // no-op; fallback already attempted
       }
     }
 
