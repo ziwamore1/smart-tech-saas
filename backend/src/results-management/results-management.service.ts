@@ -490,6 +490,32 @@ export class ResultsManagementService {
         },
         orderBy: [{ studentId: 'asc' }, { subject: { name: 'asc' } }],
       });
+    } else if (students.length > 0) {
+      const foundKeys = new Set(computedResults.map((r) => `${r.studentId}:${r.subjectId}`));
+      const missingStudentIds = students
+        .map((s) => s.id)
+        .filter((id) => !computedResults.some((r) => r.studentId === id));
+      if (missingStudentIds.length > 0) {
+        const fallback = await this.prisma.computedResult.findMany({
+          where: {
+            studentId: { in: missingStudentIds },
+            termId: sheet.termId,
+            examType: sheet.examType,
+            student: { status: 'ACTIVE' },
+          },
+          include: {
+            subject: { select: { id: true, name: true, code: true } },
+          },
+          orderBy: [{ studentId: 'asc' }, { subject: { name: 'asc' } }],
+        });
+        for (const row of fallback) {
+          const key = `${row.studentId}:${row.subjectId}`;
+          if (!foundKeys.has(key)) {
+            computedResults.push(row);
+            foundKeys.add(key);
+          }
+        }
+      }
     }
 
     // Keep old End-Term data visible if its computed mirror was never created.
