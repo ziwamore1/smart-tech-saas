@@ -993,6 +993,35 @@ export class ResultService {
       }
     }
 
+    // Last resort: students shown in the sheet may have no enrollment row.
+    // Infer class from existing computed/component rows, then from the batch.
+    const stillMissing = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
+    if (stillMissing.length > 0) {
+      const existingRows = await this.prisma.computedResult.findMany({
+        where: {
+          studentId: { in: stillMissing },
+          schoolId,
+          termId: firstTermId,
+          subjectId: { in: [...new Set(results.map(r => r.subjectId))] },
+        },
+        select: { studentId: true, classId: true },
+      });
+      for (const row of existingRows) {
+        if (row.classId && !enrollmentMap.has(row.studentId)) {
+          enrollmentMap.set(row.studentId, row.classId);
+        }
+      }
+    }
+    const stillMissingAfterRows = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
+    if (stillMissingAfterRows.length > 0) {
+      const batchClassIds = [...new Set([...enrollmentMap.values()].filter(Boolean))];
+      if (batchClassIds.length === 1) {
+        for (const studentId of stillMissingAfterRows) {
+          enrollmentMap.set(studentId, batchClassIds[0]);
+        }
+      }
+    }
+
     // ── Batch 2: Pre-check permissions once for the whole score-entry batch ──
     const accessScopes: Array<{ classId: string; subjectId: string; academicYearId: string }> = [];
     const missingEnrollment: any[] = [];
