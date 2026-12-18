@@ -318,6 +318,19 @@ export class AssessmentEngineService {
       this.logger.log(`Removed ${deleted.count} deleted assessment configs for class ${classId}, subject ${subjectId}, term ${termId}`);
     }
 
+    // Rebuild computed rows when configuration changes after component scores
+    // already exist. This creates the selected aggregate target immediately
+    // instead of requiring teachers to re-enter the component scores.
+    const configuredExamTypes = new Set<string>();
+    for (const config of results) {
+      const examType = normalizeExamType(config.assessmentDef?.examType);
+      configuredExamTypes.add(examType);
+      await this.syncComputedResult(classId, subjectId, termId, schoolId, config.assessmentDefId, examType);
+    }
+    for (const examType of configuredExamTypes) {
+      await this.syncResultSheet(schoolId, classId, termId, 'SYSTEM', examType);
+    }
+
     this.logger.log(`Configured ${results.length} assessment types for class ${classId}, subject ${subjectId}, term ${termId}`);
 
     return results;
