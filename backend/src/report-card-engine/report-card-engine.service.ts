@@ -168,12 +168,16 @@ let resultSheet = examType
           maxScore: a.maxScore,
           percentage: a.percentage,
           grade: a.grade,
+          isAbsent: a.isAbsent,
+          absentCode: a.isAbsent
+            ? String((a.metadata as any)?.absentCode || a.remarks?.match(/\[Absent-([XA])\]/i)?.[1] || 'X').toUpperCase()
+            : null,
           }));
       const assessmentComponents = allAssessmentResults
         .filter(a => a.subjectId === result.subjectId)
         .map(a => {
           const configuration = configurationByDefinition.get(a.assessmentDefId);
-          const percentage = a.percentage ?? (a.maxScore ? ((a.rawScore ?? 0) / a.maxScore) * 100 : null);
+          const percentage = a.isAbsent ? null : a.percentage ?? (a.maxScore ? ((a.rawScore ?? 0) / a.maxScore) * 100 : null);
           const examType = normalizeExamType(a.assessmentDef.examType);
           return {
             name: a.assessmentDef.name,
@@ -182,6 +186,10 @@ let resultSheet = examType
             rawScore: a.rawScore,
             maxScore: a.maxScore,
             percentage: percentage == null ? null : parseFloat(Number(percentage).toFixed(2)),
+            isAbsent: a.isAbsent,
+            absentCode: a.isAbsent
+              ? String((a.metadata as any)?.absentCode || a.remarks?.match(/\[Absent-([XA])\]/i)?.[1] || 'X').toUpperCase()
+              : null,
             weightPercentage: configuration?.weightPercentage ?? null,
             weightedContribution: percentage != null && configuration?.weightPercentage != null
               ? parseFloat(((percentage * configuration.weightPercentage) / 100).toFixed(2))
@@ -204,14 +212,16 @@ let resultSheet = examType
       };
 
       // If ComputedResult has NULL scores, fall back to Result table
-      let totalRawScore = result.totalRawScore;
-      let finalPercentage = result.finalPercentage ?? result.totalRawScore;
-      let finalGrade = result.finalGrade;
-      let finalRemark = result.finalRemark;
-      let points = result.points;
-      let gpa = result.gpa;
+      const isAbsent = result.isAbsent === true;
+      const absentCode = String((result.metadata as any)?.absentCode || result.finalRemark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase();
+      let totalRawScore = isAbsent ? null : result.totalRawScore;
+      let finalPercentage = isAbsent ? null : result.finalPercentage ?? result.totalRawScore;
+      let finalGrade = isAbsent ? null : result.finalGrade;
+      let finalRemark = isAbsent ? `ABSENT (${absentCode})` : result.finalRemark;
+      let points = isAbsent ? null : result.points;
+      let gpa = isAbsent ? null : result.gpa;
 
-      if (finalPercentage == null) {
+      if (!isAbsent && finalPercentage == null) {
         const legacy = legacyResultMap.get(result.subjectId);
         if (legacy && legacy.score != null) {
           totalRawScore = legacy.score;
@@ -227,7 +237,7 @@ let resultSheet = examType
       // Derive an equal-weight percentage from the assessment results — the
       // same formula the assessment engine uses when no config exists — so a
       // scored subject is never shown as all-dashes (%/Grade/Pts/Remark).
-      if (finalPercentage == null) {
+      if (!isAbsent && finalPercentage == null) {
         const scoredAssessments = assessments.filter(a => a.rawScore != null);
         if (scoredAssessments.length > 0) {
           const rawTotal = scoredAssessments.reduce((sum, a) => sum + (a.rawScore ?? 0), 0);
@@ -244,13 +254,13 @@ let resultSheet = examType
       // This happens for the earliest-enrolled students whose results were
       // entered before per-assessment entry existed. Surface the real score
       // instead of a misleading zero in the report's Score column.
-      if (totalRawScore === 0 && finalPercentage != null && finalPercentage > 0) {
+      if (!isAbsent && totalRawScore === 0 && finalPercentage != null && finalPercentage > 0) {
         const legacy = legacyResultMap.get(result.subjectId);
         totalRawScore = legacy?.score != null ? legacy.score : finalPercentage;
       }
 
       // Compute points from grading engine if not available
-      if (points == null && finalPercentage != null) {
+      if (!isAbsent && points == null && finalPercentage != null) {
         try {
           const gradeResult = await this.gradingEngine.computeGradeFull(
             finalPercentage, enrollment.classId, result.subjectId, termId, schoolId,
@@ -284,6 +294,8 @@ let resultSheet = examType
         finalRemark,
         points,
         gpa,
+        isAbsent,
+        absentCode: isAbsent ? (absentCode === 'A' ? 'A' : 'X') : null,
         classRank: result.classRank,
         subjectRank: result.subjectRank,
         assessments,

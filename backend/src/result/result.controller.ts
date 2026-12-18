@@ -43,6 +43,7 @@ export class ResultController {
     @Query('classId') classId: string,
     @Query('termId') termId: string,
     @Query('subjectId') subjectId: string,
+    @Query('examType') examType: string,
     @Req() req: any,
   ) {
     return this.resultService.findAll(
@@ -50,6 +51,7 @@ export class ResultController {
       classId,
       termId,
       subjectId,
+      examType,
     );
   }
 
@@ -163,6 +165,14 @@ export class ResultController {
       studentId: resolvedId,
       termId,
       results: results.map(r => ({
+        ...(() => {
+          const metadata = (r.metadata as any) || {};
+          const absentCode = String(metadata.absentCode || r.finalRemark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase();
+          return {
+            isAbsent: r.isAbsent,
+            absentCode: r.isAbsent ? (absentCode === 'A' ? 'A' : 'X') : null,
+          };
+        })(),
         id: r.id,
         subjectId: r.subjectId,
         subject: { name: r.subject.name, code: r.subject.code },

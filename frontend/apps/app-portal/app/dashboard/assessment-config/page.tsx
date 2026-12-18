@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { assessmentEngineApi, classApi, subjectApi, termApi, classSubjectApi } from '@/lib/api';
+import { EXAM_TYPE_OPTIONS } from '@/lib/exam-types';
 import { toast } from 'sonner';
 import { ReadOnlyBanner } from '@/components/permissions/ReadOnlyBanner';
 
@@ -18,6 +19,7 @@ export default function AssessmentConfigPage() {
     weightPercentage: number;
     mandatory: boolean;
     sequenceOrder: number;
+    aggregateExamType: string;
   }>>([]);
 
   const { data: classes } = useQuery({
@@ -62,6 +64,7 @@ export default function AssessmentConfigPage() {
         weightPercentage: c.weightPercentage,
         mandatory: c.mandatory,
         sequenceOrder: c.sequenceOrder,
+        aggregateExamType: c.aggregateExamType || '',
       })));
     } else {
       setConfigs([]);
@@ -95,7 +98,10 @@ export default function AssessmentConfigPage() {
     // When every component assessment for this subject has been removed, send
     // an empty configuration list so the backend reverts the subject to a
     // single End of Term (or Mid-Term) assessment at 100% weight.
-    let payload = configs;
+    let payload = configs.map(config => ({
+      ...config,
+      aggregateExamType: config.aggregateExamType || null,
+    }));
 
     if (configs.length === 0) {
       const fallback = assessmentDefs?.find((d: any) =>
@@ -109,6 +115,7 @@ export default function AssessmentConfigPage() {
           weightPercentage: 100,
           mandatory: true,
           sequenceOrder: 0,
+          aggregateExamType: '',
         }];
       } else {
         toast.error('All assessments were removed but no End of Term / Mid-Term assessment type exists to revert to. Please add an assessment.');
@@ -136,6 +143,7 @@ export default function AssessmentConfigPage() {
       weightPercentage: 0,
       mandatory: false,
       sequenceOrder: configs.length,
+      aggregateExamType: '',
     }]);
   };
 
@@ -145,6 +153,10 @@ export default function AssessmentConfigPage() {
 
   const updateConfig = (index: number, field: string, value: any) => {
     setConfigs(configs.map((c, i) => i === index ? { ...c, [field]: value } : c));
+  };
+
+  const updateAggregateTarget = (aggregateExamType: string) => {
+    setConfigs(configs.map(config => ({ ...config, aggregateExamType })));
   };
 
   const totalWeight = configs.reduce((sum, c) => sum + c.weightPercentage, 0);
@@ -220,11 +232,30 @@ export default function AssessmentConfigPage() {
         {selectedClass && selectedSubject && selectedTerm && (
           <>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">Assessment Weightings</h3>
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900">Assessment Weightings</h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Aggregate Target controls where the cross-exam weighted total is recorded. Component exam sheets stay independent.
+                </p>
+              </div>
               <div className="flex items-center gap-4">
                 <span className={`text-sm font-medium ${totalWeight === 100 ? 'text-green-600' : 'text-red-600'}`}>
                   Total: {totalWeight}%
                 </span>
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Aggregate Target</label>
+                  <select
+                    className="border border-gray-300 rounded-md px-2 py-2 text-sm"
+                    value={configs[0]?.aggregateExamType || ''}
+                    disabled={configs.length === 0 || configureMutation.isPending}
+                    onChange={e => updateAggregateTarget(e.target.value)}
+                  >
+                    <option value="">Automatic</option>
+                    {EXAM_TYPE_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </div>
                 <button
                   onClick={addAssessment}
                   className="px-3 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700"

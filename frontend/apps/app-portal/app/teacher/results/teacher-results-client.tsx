@@ -179,9 +179,9 @@ export default function TeacherResultsPage() {
   });
 
   const { data: existingResults } = useQuery({
-    queryKey: ['results', selectedClass, selectedTerm, selectedSubject],
+    queryKey: ['results', selectedClass, selectedTerm, selectedSubject, selectedExamType],
     queryFn: () => selectedClass && selectedTerm && selectedSubject
-      ? resultApi.getAll({ classId: selectedClass, termId: selectedTerm, subjectId: selectedSubject }).then(res => res.data)
+      ? resultApi.getAll({ classId: selectedClass, termId: selectedTerm, subjectId: selectedSubject, examType: selectedExamType }).then(res => res.data)
       : Promise.resolve([]),
     enabled: !!selectedClass && !!selectedTerm && (entryMode === 'single' || selectedSubject !== 'all'),
   }) as any;
@@ -278,6 +278,8 @@ export default function TeacherResultsPage() {
         grade: r.grade || r.finalGrade || null,
         remark: r.remark || r.finalRemark || null,
         points: r.points ?? null,
+        isAbsent: r.isAbsent === true,
+        absentCode: r.absentCode || r.metadata?.absentCode || null,
       });
     }
   }
@@ -574,19 +576,23 @@ export default function TeacherResultsPage() {
                         const subjId = subj.id || subj.subjectId || subj.subject?.id;
                         const existing: any = existingResultsMap.get(`${student.id}-${subjId}`);
                         const scoreKey = `${student.id}|${subjId}`;
-                        const currentScore = scores[scoreKey] ?? existing?.score ?? existing?.finalPercentage ?? existing?.totalRawScore;
+                        const pendingScore = scores[scoreKey];
+                        const currentScore = pendingScore ?? existing?.score ?? existing?.finalPercentage ?? existing?.totalRawScore;
+                        const isSavedAbsent = existing?.isAbsent === true && pendingScore == null;
+                        const isAbsent = absentCells.has(scoreKey) || isSavedAbsent;
+                        const absentCode = absentCodes[scoreKey] || existing?.absentCode || 'X';
                         const isMissing = currentScore == null;
 
                         return (
                           <td key={scoreKey} className={`py-2 px-3 text-center ${isMissing ? 'bg-yellow-50' : ''}`}>
-                            {absentCells.has(scoreKey) && (
+                            {isAbsent && (
                               <div className="mb-1">
                                 <span className="px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">
-                                  Absent ({absentCodes[scoreKey] || existing?.absentCode || 'X'})
+                                  Absent ({absentCode})
                                 </span>
                               </div>
                             )}
-                            {currentScore != null && !isMissing && !absentCells.has(scoreKey) && (
+                            {currentScore != null && !isMissing && !isAbsent && (
                               <div className="mb-1">
                                 <span className={`px-2 py-0.5 rounded text-xs font-medium ${getGradeColor(currentScore)}`}>
                                   {getGrade(existing, currentScore)}
@@ -596,7 +602,7 @@ export default function TeacherResultsPage() {
                             <input
                               type="text"
                               inputMode="text"
-                              value={absentCells.has(scoreKey) ? '' : (scores[scoreKey] ?? (existing?.score ?? ''))}
+                              value={isAbsent ? '' : (scores[scoreKey] ?? (existing?.score ?? ''))}
                               onChange={(e) => {
                                 const val = e.target.value.trim().toUpperCase();
                                 if (val === 'X' || val === 'A') {
@@ -617,13 +623,13 @@ export default function TeacherResultsPage() {
                                 }
                               }}
                               className={`w-16 px-1.5 py-1 border rounded text-center text-sm ${
-                                absentCells.has(scoreKey)
+                                isAbsent
                                   ? 'border-amber-300 bg-amber-50 text-amber-800'
                                   : !isMissing && existing?.score < PASS_THRESHOLD
                                     ? 'border-red-300 bg-red-50'
                                     : isMissing ? 'border-yellow-300 bg-yellow-50' : ''
                               }`}
-                              placeholder={absentCells.has(scoreKey) ? 'X/A' : '0-100 or X/A'}
+                              placeholder={isAbsent ? 'X/A' : '0-100 or X/A'}
                             />
                           </td>
                         );

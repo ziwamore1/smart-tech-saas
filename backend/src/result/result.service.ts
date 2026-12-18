@@ -81,6 +81,7 @@ export class ResultService {
     classId?: string,
     termId?: string,
     subjectId?: string,
+    examType?: string,
   ) {
     const where: any = { schoolId };
 
@@ -142,6 +143,7 @@ export class ResultService {
           studentId: true,
           subjectId: true,
           termId: true,
+          examType: true,
           points: true,
           isAbsent: true,
           finalGrade: true,
@@ -150,12 +152,12 @@ export class ResultService {
         },
       });
       for (const c of computed) {
-        computedMap.set(`${c.studentId}|${c.subjectId}|${c.termId}`, c);
+        computedMap.set(`${c.studentId}|${c.subjectId}|${c.termId}|${normalizeExamType(c.examType)}`, c);
       }
     }
 
     return results.map((r) => {
-      const c = computedMap.get(`${r.studentId}|${r.subjectId}|${r.termId}`);
+      const c = computedMap.get(`${r.studentId}|${r.subjectId}|${r.termId}|${normalizeExamType(examType || 'END_TERM')}`);
       const metadata = (c?.metadata || {}) as any;
       return {
         ...r,

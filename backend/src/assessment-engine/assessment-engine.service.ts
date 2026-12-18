@@ -885,8 +885,7 @@ export class AssessmentEngineService {
     for (let i = 0; i < validScores.length; i += CHUNK_SIZE) {
       const chunk = validScores.slice(i, i + CHUNK_SIZE);
       const chunkResults = await this.prisma.$transaction(async (tx) => {
-        const upserted: any[] = [];
-        for (const { entry, roundedScore, weightedScore, grade } of chunk) {
+        return Promise.all(chunk.map(async ({ entry, roundedScore, weightedScore, grade }) => {
           const isAbsent = entry.isAbsent || entry.absentCode === 'X' || entry.absentCode === 'A';
           const absentRemarks = isAbsent && entry.absentCode
             ? `[Absent-${entry.absentCode}] ${entry.remarks || ''}`.trim()
@@ -933,9 +932,8 @@ export class AssessmentEngineService {
               batchId: batch.id,
             },
           });
-          upserted.push(result);
-        }
-        return upserted;
+          return result;
+        }));
       }, { maxWait: 30000, timeout: 60000 });
 
       results.push(...chunkResults);
@@ -956,21 +954,21 @@ export class AssessmentEngineService {
       select: { examType: true },
     });
     let sheet: any = null;
-    try {
-      await this.syncComputedResult(classId, subjectId, termId, schoolId, assessmentDefId, data.examType);
-      // If this subject has a cross-exam aggregate target, refresh it too (e.g. MID_TERM save must refresh END_TERM/MID_TERM aggregate).
-      await this.refreshCrossExamAggregateIfNeeded(classId, subjectId, termId, schoolId, data.examType);
-      const enteredExamType = normalizeExamType(data.examType || def?.examType);
-      await this.refreshCrossExamAggregateIfNeeded(classId, subjectId, termId, schoolId, enteredExamType);
-      sheet = await this.syncResultSheet(
-        schoolId, classId, termId, enteredBy,
-        (data.examType || def?.examType) as string | undefined,
-      );
-    } catch (error: any) {
-      this.logger.warn(`Post-save result sync failed: ${error.message}`);
-    }
 
     void (async () => {
+      try {
+        await this.syncComputedResult(classId, subjectId, termId, schoolId, assessmentDefId, data.examType);
+        // Refresh the configured aggregate after the component save without delaying the save response.
+        const enteredExamType = normalizeExamType(data.examType || def?.examType);
+        await this.refreshCrossExamAggregateIfNeeded(classId, subjectId, termId, schoolId, enteredExamType);
+        sheet = await this.syncResultSheet(
+          schoolId, classId, termId, enteredBy,
+          (data.examType || def?.examType) as string | undefined,
+        );
+      } catch (error: any) {
+        this.logger.warn(`Post-save result sync failed: ${error.message}`);
+      }
+
       await this.compositeSubjectService.recomputeAllComposites(subjectId, classId, termId, schoolId);
 
       // Emit real-time WebSocket event (safe — server may be null in serverless)

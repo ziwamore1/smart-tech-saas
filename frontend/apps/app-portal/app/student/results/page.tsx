@@ -41,7 +41,8 @@ export default function StudentResultsPage() {
 
   const selectedTerm = terms.find((t: any) => t.id === selectedTermId);
 
-  const getGradeColor = (score: number) => {
+  const getGradeColor = (score: number | null) => {
+    if (score == null) return 'bg-amber-100 text-amber-800 border-amber-200';
     if (score >= 75) return 'bg-green-100 text-green-800 border-green-200';
     if (score >= 60) return 'bg-blue-100 text-blue-800 border-blue-200';
     if (score >= 50) return 'bg-yellow-100 text-yellow-800 border-yellow-200';
@@ -49,6 +50,7 @@ export default function StudentResultsPage() {
   };
 
   const getGrade = (result: any) => {
+    if (result?.isAbsent) return { letter: result.absentCode || 'X', remark: 'Absent' };
     if (result?.grade) {
       return { letter: result.grade, remark: result.remark || '' };
     }
@@ -65,14 +67,16 @@ export default function StudentResultsPage() {
   };
 
   const calculateAverage = () => {
-    if (results.length === 0) return 0;
-    const total = results.reduce((sum: number, r: any) => sum + r.score, 0);
-    return (total / results.length).toFixed(1);
+    const scored = results.filter((r: any) => !r.isAbsent && r.score != null);
+    if (scored.length === 0) return '0.0';
+    const total = scored.reduce((sum: number, r: any) => sum + r.score, 0);
+    return (total / scored.length).toFixed(1);
   };
 
   const calculateTotalPoints = () => {
-    if (results.length === 0) return 0;
-    const eczSubjects = results.map((r: any) => ({
+    const scored = results.filter((r: any) => !r.isAbsent && r.score != null);
+    if (scored.length === 0) return 0;
+    const eczSubjects = scored.map((r: any) => ({
       name: r.subject?.name || 'Subject',
       score: r.score,
       grade: r.grade,
@@ -85,13 +89,14 @@ export default function StudentResultsPage() {
   };
 
   const getGPA = () => {
-    if (results.length === 0) return 0;
+    const scored = results.filter((r: any) => !r.isAbsent);
+    if (scored.length === 0) return '0.00';
     const pointValues: Record<string, number> = { 'A': 4, 'B+': 3.5, 'B': 3, 'B-': 2.75, 'C+': 2.5, 'C': 2, 'D': 1, 'E': 0.5, 'F': 0 };
-    const total = results.reduce((sum: number, r: any) => {
+    const total = scored.reduce((sum: number, r: any) => {
       const letter = getGrade(r).letter;
       return sum + (pointValues[letter] || 0);
     }, 0);
-    return (total / results.length).toFixed(2);
+    return (total / scored.length).toFixed(2);
   };
 
   const getPosition = () => {
@@ -230,7 +235,7 @@ export default function StudentResultsPage() {
                   </div>
 
                   {(() => {
-                    const eczSubjects = results.map((r: any) => ({
+                    const eczSubjects = results.filter((r: any) => !r.isAbsent && r.score != null).map((r: any) => ({
                       name: r.subject?.name || 'Subject',
                       score: r.score,
                       grade: r.grade,
@@ -293,10 +298,12 @@ export default function StudentResultsPage() {
                                 <span className="font-medium text-gray-900">{result.subject?.name || 'Subject'}</span>
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap text-center">
-                                <span className="text-lg font-semibold">{result.score?.toFixed(1)}%</span>
+                                 <span className={`text-lg font-semibold ${result.isAbsent ? 'text-amber-700' : ''}`}>
+                                   {result.isAbsent ? result.absentCode || 'X' : `${result.score?.toFixed(1)}%`}
+                                 </span>
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap text-center">
-                                <span className={`px-3 py-1 rounded-full font-bold ${getGradeColor(result.score)}`}>
+                                 <span className={`px-3 py-1 rounded-full font-bold ${getGradeColor(result.isAbsent ? null : result.score)}`}>
                                   {gradeInfo.letter}
                                 </span>
                               </td>
@@ -304,7 +311,7 @@ export default function StudentResultsPage() {
                                 {gradeInfo.remark}
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap text-center">
-                                {result.gradePoints || '-'}
+                                 {result.isAbsent ? '-' : (result.gradePoints || '-')}
                               </td>
                             </tr>
                           );

@@ -479,7 +479,6 @@ export class ReportCardService {
         termId,
         schoolId,
         status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
-        isAbsent: false,
         student: { status: 'ACTIVE' },
       },
     });
@@ -505,6 +504,7 @@ export class ReportCardService {
     const pointsMap: Record<string, number> = {};
 
     for (const r of allComputed) {
+      if (r.isAbsent) continue;
       const grade = r.points != null
         ? { points: r.points }
         : await this.getGradeFromScore(schoolId, r.finalPercentage ?? r.totalRawScore ?? (r as any).score, enrollment.classId);
@@ -531,7 +531,6 @@ export class ReportCardService {
         termId,
         schoolId,
         status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
-        isAbsent: false,
         student: { status: 'ACTIVE' },
       },
       include: {
@@ -593,33 +592,44 @@ export class ReportCardService {
 
     const subjectsWithGrades: {
       subject: string;
-      score: number;
+      score: number | null;
       grade: string;
       remark: string;
-      points: number;
+      points: number | null;
+      isAbsent?: boolean;
+      absentCode?: string | null;
     }[] = [];
 
     for (const r of results) {
-      const gradeScale = r.finalGrade != null && r.points != null
+      const isAbsent = r.isAbsent === true;
+      const absentCode = String((r.metadata as any)?.absentCode || r.finalRemark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase();
+      const gradeScale = isAbsent
+        ? { grade: absentCode === 'A' ? 'A' : 'X', remark: 'Absent', points: null }
+        : r.finalGrade != null && r.points != null
         ? { grade: r.finalGrade, remark: r.finalRemark ?? '', points: r.points }
         : await this.getGradeFromScore(schoolId, r.finalPercentage ?? r.totalRawScore ?? 0, enrollment.classId);
 
-      totalMarks += r.finalPercentage ?? r.totalRawScore ?? 0;
-      totalPoints += gradeScale.points;
+      if (!isAbsent) {
+        totalMarks += r.finalPercentage ?? r.totalRawScore ?? 0;
+        totalPoints += gradeScale.points ?? 0;
+      }
 
       subjectsWithGrades.push({
         subject: r.subject.name,
-        score: r.finalPercentage ?? r.totalRawScore ?? 0,
+        score: isAbsent ? null : r.finalPercentage ?? r.totalRawScore ?? 0,
         grade: gradeScale.grade,
         remark: gradeScale.remark,
         points: gradeScale.points,
+        isAbsent,
+        absentCode: isAbsent ? (absentCode === 'A' ? 'A' : 'X') : null,
       });
     }
 
-    const average = totalMarks / results.length;
+    const scoredResults = results.filter((r: any) => !r.isAbsent && (r.finalPercentage ?? r.totalRawScore) != null);
+    const average = scoredResults.length > 0 ? totalMarks / scoredResults.length : 0;
 
     const eligibility = checkEczEligibility(
-      subjectsWithGrades.map((s) => ({
+      subjectsWithGrades.filter((s) => !s.isAbsent && s.score != null).map((s) => ({
         name: s.subject,
         score: s.score,
         grade: s.grade,

@@ -444,7 +444,7 @@ export const progressApi = {
 };
 
 export const resultApi = {
-  getAll: (params?: { classId?: string; termId?: string; subjectId?: string }) =>
+  getAll: (params?: { classId?: string; termId?: string; subjectId?: string; examType?: string }) =>
     api.get('/results', { params }),
   getById: (id: string) => api.get(`/results/${id}`),
   getByClass: (classId: string, termId: string) =>

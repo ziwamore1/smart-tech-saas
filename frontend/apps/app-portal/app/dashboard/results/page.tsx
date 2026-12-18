@@ -359,7 +359,7 @@ interface AssessmentTypesTabProps {
 function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLocked, onRefresh }: AssessmentTypesTabProps) {
   const queryClient = useQueryClient();
   const [showAddForm, setShowAddForm] = useState(false);
-  const [newType, setNewType] = useState<{ defId: string; maxScore: number; weight: number }>({ defId: '', maxScore: 100, weight: 0 });
+  const [newType, setNewType] = useState<{ defId: string; maxScore: number; weight: number; aggregateExamType: string }>({ defId: '', maxScore: 100, weight: 0, aggregateExamType: '' });
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const { data: defsData = [] } = useQuery({
@@ -407,6 +407,7 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
       weightPercentage: c.weightPercentage,
       mandatory: c.mandatory ?? true,
       sequenceOrder: c.sequenceOrder ?? 0,
+      aggregateExamType: c.aggregateExamType || null,
     }));
 
   const handleAdd = () => {
@@ -423,6 +424,7 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
         weightPercentage: newType.weight,
         mandatory: true,
         sequenceOrder: configs.length,
+        aggregateExamType: newType.aggregateExamType || null,
       },
     ];
     configureMutation.mutate({ classId: selectedClass, subjectId: selectedSubject, termId: selectedTerm, configurations: next });
@@ -442,6 +444,7 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
           weightPercentage: 100,
           mandatory: true,
           sequenceOrder: 0,
+          aggregateExamType: null,
         }];
       } else {
         setMessage({ type: 'error', text: 'All assessments were removed but no End of Term / Mid-Term type exists to revert to.' });
@@ -450,6 +453,14 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
       }
     }
     configureMutation.mutate({ classId: selectedClass, subjectId: selectedSubject, termId: selectedTerm, configurations: payload });
+  };
+
+  const handleAggregateTargetChange = (target: string) => {
+    const configurations = serialize(configs).map((config: any) => ({
+      ...config,
+      aggregateExamType: target || null,
+    }));
+    configureMutation.mutate({ classId: selectedClass, subjectId: selectedSubject, termId: selectedTerm, configurations });
   };
 
   if (!selectedTerm) {
@@ -476,6 +487,9 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
           <p className="text-sm text-gray-500">
             Total Weight: {totalWeight.toFixed(1)}% {isComplete ? '✓ Complete' : '⚠ Must equal 100%'}
           </p>
+          <p className="text-xs text-gray-500 mt-1">
+            Aggregate Target controls where a cross-exam weighted total is recorded. Component exam sheets remain independent.
+          </p>
           {!selectedSubject && (
             <p className="text-xs text-yellow-600 mt-1">Select a subject above to manage its assessment types</p>
           )}
@@ -492,7 +506,7 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
 
       {showAddForm && (
         <div className="p-4 bg-gray-50 border-b">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">Type *</label>
               <select
@@ -532,6 +546,19 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
                 className="w-full px-3 py-2 border rounded-lg"
               />
             </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Aggregate Target</label>
+              <select
+                value={newType.aggregateExamType}
+                onChange={(e) => setNewType({ ...newType, aggregateExamType: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg"
+              >
+                <option value="">Automatic</option>
+                {EXAM_TYPE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </div>
             <div className="flex items-end gap-2">
               <button
                 onClick={handleAdd}
@@ -564,6 +591,7 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
               <th className="text-left py-3 px-4 font-medium text-gray-700">Name</th>
               <th className="text-left py-3 px-4 font-medium text-gray-700">Max Score</th>
               <th className="text-left py-3 px-4 font-medium text-gray-700">Weight</th>
+              <th className="text-left py-3 px-4 font-medium text-gray-700">Aggregate Target</th>
               <th className="text-left py-3 px-4 font-medium text-gray-700">Actions</th>
             </tr>
           </thead>
@@ -575,6 +603,19 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
                   <td className="py-3 px-4 font-medium">{def?.name || config.assessmentDefId}</td>
                   <td className="py-3 px-4">{config.maxScore}</td>
                   <td className="py-3 px-4">{(config.weightPercentage || 0).toFixed(1)}%</td>
+                  <td className="py-3 px-4">
+                    <select
+                      value={config.aggregateExamType || ''}
+                      disabled={isLocked || configureMutation.isPending}
+                      onChange={(event) => handleAggregateTargetChange(event.target.value)}
+                      className="border rounded px-2 py-1 text-sm"
+                    >
+                      <option value="">Automatic</option>
+                      {EXAM_TYPE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </td>
                   <td className="py-3 px-4">
                     {!isLocked && (
                       <button

@@ -1036,7 +1036,7 @@ case ReportType.RESULTS_ANALYSIS:
     const computedEligibility = engineEligibility && typeof engineEligibility.status === 'string'
       ? engineEligibility
       : checkEczEligibility(
-          (breakdown || []).map((s: any) => ({
+          (breakdown || []).filter((s: any) => !s.isAbsent && (s.finalPercentage ?? s.totalRawScore) != null).map((s: any) => ({
             name: s.subjectName,
             score: s.finalPercentage ?? s.totalRawScore,
             grade: s.finalGrade,
@@ -1054,10 +1054,12 @@ case ReportType.RESULTS_ANALYSIS:
       schoolLogo: school?.logoUrl || school?.logo,
       subjects: breakdown.map((s: any) => ({
         subject: s.subjectName,
-        score: s.finalPercentage ?? s.totalRawScore,
-        grade: s.finalGrade,
-        points: s.points,
-        remark: s.finalRemark,
+        score: s.isAbsent ? null : s.finalPercentage ?? s.totalRawScore,
+        grade: s.isAbsent ? null : s.finalGrade,
+        points: s.isAbsent ? null : s.points,
+        remark: s.isAbsent ? `ABSENT (${s.absentCode || 'X'})` : s.finalRemark,
+        isAbsent: s.isAbsent === true,
+        absentCode: s.isAbsent ? (s.absentCode || 'X') : null,
       })) || [],
       summary: {
         totalMarks: breakdown.reduce((sum: number, s: any) => sum + (s.totalRawScore || 0), 0) || 0,
@@ -1152,9 +1154,9 @@ case ReportType.RESULTS_ANALYSIS:
       `<tr style="background:${i % 2 === 0 ? 'white' : '#f8fafc'};">
         <td style="padding:7px 8px;border:1px solid #e5e7eb;font-size:11px;font-weight:600;">${s.subjectName || ''}</td>
         ${hasWeightedExamComponents ? `<td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.midTermPercentage != null ? `${s.midTermPercentage}%` : '—'}</td><td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.endTermPercentage != null ? `${s.endTermPercentage}%` : '—'}</td><td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;">${s.weightingLabel || 'See configuration'}</td>` : ''}
-        <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;font-weight:bold;">${(() => { const score = s.finalPercentage ?? s.totalRawScore; return score != null ? score.toFixed(1) + '%' : ''; })()}</td>
-        <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.finalGrade || ''}</td>
-        <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.points != null ? s.points : ''}</td>
+         <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;font-weight:bold;color:${s.isAbsent ? '#92400e' : '#111827'};">${s.isAbsent ? `ABSENT (${s.absentCode || 'X'})` : (() => { const score = s.finalPercentage ?? s.totalRawScore; return score != null ? score.toFixed(1) + '%' : ''; })()}</td>
+         <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.finalGrade || ''}</td>
+         <td style="padding:7px 8px;border:1px solid #e5e7eb;text-align:center;font-size:11px;">${s.points != null ? s.points : ''}</td>
         <td style="padding:7px 8px;border:1px solid #e5e7eb;font-size:10px;color:#555;">${s.finalRemark || ''}</td>
       </tr>`
     ).join('');

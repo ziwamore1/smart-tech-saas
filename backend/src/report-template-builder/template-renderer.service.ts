@@ -678,10 +678,10 @@ case 'SIGNATURE': {
     const rows = subjects.map((s: any, i: number) =>
       `<tr style="background:${i % 2 === 0 ? 'white' : altRowBg};">
         <td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:10px;">${s.subject || ''}</td>
-        <td style="padding:6px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;font-weight:bold;">${s.score ?? ''}</td>
-        ${showGrade ? `<td style="padding:6px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;">${s.grade || ''}</td>` : ''}
+        <td style="padding:6px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;font-weight:bold;color:${s.isAbsent ? '#92400e' : '#111827'};">${s.isAbsent ? (s.absentCode || 'X') : (s.score ?? '')}</td>
+        ${showGrade ? `<td style="padding:6px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;">${s.isAbsent ? (s.absentCode || 'X') : (s.grade || '')}</td>` : ''}
         ${showPoints ? `<td style="padding:6px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;">${s.points ?? ''}</td>` : ''}
-        ${showRemarks ? `<td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:9px;color:#666;">${s.remark || ''}</td>` : ''}
+        ${showRemarks ? `<td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:9px;color:${s.isAbsent ? '#92400e' : '#666'};">${s.isAbsent ? `ABSENT (${s.absentCode || 'X'})` : (s.remark || '')}</td>` : ''}
       </tr>`
     ).join('');
 
@@ -732,8 +732,8 @@ case 'SIGNATURE': {
     const rows = subjects.map((s: any) =>
       `<tr>
         <td style="padding:5px 8px;border:1px solid #e5e7eb;font-size:10px;">${s.subject || s.name || ''}</td>
-        <td style="padding:5px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;">${s.score ?? ''}</td>
-        <td style="padding:5px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;">${s.grade || ''}</td>
+        <td style="padding:5px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;color:${s.isAbsent ? '#92400e' : '#111827'};">${s.isAbsent ? (s.absentCode || 'X') : (s.score ?? '')}</td>
+        <td style="padding:5px 8px;border:1px solid #e5e7eb;text-align:center;font-size:10px;">${s.isAbsent ? (s.absentCode || 'X') : (s.grade || '')}</td>
       </tr>`
     ).join('');
 

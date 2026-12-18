@@ -60,7 +60,8 @@ export default function ParentResultsPage() {
   const results = resultsData?.data || resultsData || [];
   const selectedChildData = children.find((c: any) => c.id === selectedChild);
 
-  const getGradeColor = (score: number) => {
+  const getGradeColor = (score: number | null) => {
+    if (score == null) return 'bg-amber-100 text-amber-800';
     if (score >= 75) return 'bg-green-100 text-green-800';
     if (score >= 60) return 'bg-blue-100 text-blue-800';
     if (score >= 50) return 'bg-yellow-100 text-yellow-800';
@@ -68,6 +69,7 @@ export default function ParentResultsPage() {
   };
 
   const getGrade = (result: any) => {
+    if (result?.isAbsent) return result.absentCode || 'X';
     if (result?.grade) return result.grade;
     const score = result?.score ?? 0;
     if (score >= 75) return 'A';
@@ -78,9 +80,10 @@ export default function ParentResultsPage() {
   };
 
   const calculateAverage = () => {
-    if (results.length === 0) return 0;
-    const total = results.reduce((sum: number, r: any) => sum + r.score, 0);
-    return (total / results.length).toFixed(1);
+    const scored = results.filter((r: any) => !r.isAbsent && r.score != null);
+    if (scored.length === 0) return '0.0';
+    const total = scored.reduce((sum: number, r: any) => sum + r.score, 0);
+    return (total / scored.length).toFixed(1);
   };
 
   return (
@@ -202,13 +205,13 @@ export default function ParentResultsPage() {
                     <div className="bg-green-50 rounded-lg p-4 text-center">
                       <p className="text-sm text-gray-500">Highest</p>
                       <p className="text-xl font-bold text-green-600">
-                        {Math.max(...results.map((r: any) => r.score)).toFixed(1)}%
+                        {Math.max(...results.filter((r: any) => !r.isAbsent && r.score != null).map((r: any) => r.score), 0).toFixed(1)}%
                       </p>
                     </div>
                     <div className="bg-red-50 rounded-lg p-4 text-center">
                       <p className="text-sm text-gray-500">Lowest</p>
                       <p className="text-xl font-bold text-red-600">
-                        {Math.min(...results.map((r: any) => r.score)).toFixed(1)}%
+                        {Math.min(...results.filter((r: any) => !r.isAbsent && r.score != null).map((r: any) => r.score), 0).toFixed(1)}%
                       </p>
                     </div>
                     <div className="bg-purple-50 rounded-lg p-4 text-center">
@@ -218,7 +221,7 @@ export default function ParentResultsPage() {
                   </div>
 
                   {(() => {
-                    const eczSubjects = results.map((r: any) => ({
+                    const eczSubjects = results.filter((r: any) => !r.isAbsent && r.score != null).map((r: any) => ({
                       name: r.subject?.name || 'Subject',
                       score: r.score,
                       grade: r.grade,
@@ -279,18 +282,18 @@ export default function ParentResultsPage() {
                           </td>
                           <td className="py-4 px-4 text-center">
                             <span className="inline-flex items-center px-2.5 py-1 rounded-full text-sm font-bold bg-white border border-gray-200 text-gray-800">
-                              {result.score?.toFixed(1)}%
+                               {result.isAbsent ? result.absentCode || 'X' : `${result.score?.toFixed(1)}%`}
                             </span>
                           </td>
                           <td className="py-4 px-4 text-center">
-                            <span className={`px-3 py-1 rounded-full font-bold ${getGradeColor(result.score)}`}>
+                             <span className={`px-3 py-1 rounded-full font-bold ${getGradeColor(result.isAbsent ? null : result.score)}`}>
                               {getGrade(result)}
                             </span>
                           </td>
                           <td className="py-4 px-4 text-center">
-                            <span className={`inline-flex items-center gap-1 text-sm font-medium ${result.score >= 50 ? 'text-emerald-600' : 'text-red-600'}`}>
-                              <span className={`w-2 h-2 rounded-full ${result.score >= 50 ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                              {result.score >= 50 ? 'Passed' : 'Needs Improvement'}
+                             <span className={`inline-flex items-center gap-1 text-sm font-medium ${result.isAbsent ? 'text-amber-700' : result.score >= 50 ? 'text-emerald-600' : 'text-red-600'}`}>
+                               <span className={`w-2 h-2 rounded-full ${result.isAbsent ? 'bg-amber-500' : result.score >= 50 ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                               {result.isAbsent ? 'Absent' : result.score >= 50 ? 'Passed' : 'Needs Improvement'}
                             </span>
                           </td>
                         </tr>
