@@ -4,6 +4,7 @@ import { StudentSubjectService } from '../student-subject/student-subject.servic
 import { Decimal } from 'decimal.js';
 import { mapBounded } from '../common/utils/concurrency.util';
 import { ECZ_MIN_BEST_SIX_POINTS } from '../ecz-eligibility/ecz-eligibility.util';
+import { normalizeExamType } from '../common/utils/exam-type.util';
 
 export interface GradeResult {
   grade: string;
@@ -214,6 +215,19 @@ export class GradingEngineService {
     };
   }
 
+  private resolveAggregateTarget(allConfigs: any[]): string | null {
+    const examTypes = allConfigs.map((c: any) => normalizeExamType(c.assessmentDef?.examType)).filter(Boolean);
+    const unique = new Set(examTypes);
+    const total = allConfigs.reduce((sum: number, c: any) => sum + (Number(c.weightPercentage) || 0), 0);
+    const allWeighted = allConfigs.length > 1 && allConfigs.every((c: any) => Number(c.weightPercentage) > 0) && Math.abs(total - 100) < 0.001;
+    if (unique.size <= 1 || !allWeighted || examTypes.length !== allConfigs.length) return null;
+    const explicit = allConfigs.map((c: any) => c.aggregateExamType ? normalizeExamType(c.aggregateExamType) : null).filter(Boolean);
+    if (explicit.length > 0) return explicit[0];
+    if (unique.has('END_TERM')) return 'END_TERM';
+    if (unique.has('MID_TERM')) return 'MID_TERM';
+    return examTypes[0];
+  }
+
   async computeWeightedTotal(
     studentId: string,
     subjectId: string,
@@ -232,14 +246,22 @@ export class GradingEngineService {
     points: number | null;
     gpa: number | null;
   }> {
-    const configs = await this.memoLookup(
+    const allConfigs: any[] = await this.memoLookup(
       cache,
-      `configs|${classId}|${subjectId}|${termId}|${examType}`,
+      `configs-all|${classId}|${subjectId}|${termId}`,
       () => this.prisma.termAssessmentConfiguration.findMany({
-        where: { classId, subjectId, termId, assessmentDef: { examType } },
+        where: { classId, subjectId, termId },
+        include: { assessmentDef: { select: { examType: true } } },
         orderBy: { sequenceOrder: 'asc' },
       }),
     );
+
+    const resolvedExamType = normalizeExamType(examType);
+    const aggregateTarget = this.resolveAggregateTarget(allConfigs);
+    const isCrossExamTarget = !!(aggregateTarget && resolvedExamType === aggregateTarget);
+    const configs = isCrossExamTarget
+      ? allConfigs
+      : allConfigs.filter((c: any) => normalizeExamType(c.assessmentDef?.examType) === resolvedExamType);
 
     if (configs.length === 0) {
       return allowLegacyFallback
@@ -260,7 +282,7 @@ export class GradingEngineService {
         studentId,
         subjectId,
         termId,
-        assessmentDefId: { in: configs.map(c => c.assessmentDefId) },
+        assessmentDefId: { in: configs.map((c: any) => c.assessmentDefId) },
         status: { not: 'DRAFT' },
       },
     });
@@ -289,6 +311,24 @@ export class GradingEngineService {
         totalRawScore = totalRawScore.add(rawScore);
         totalWeight += config.weightPercentage;
       }
+    }
+
+    const allComponentsPresent = configs.every((config: any) => {
+      const result = results.find((r: any) => r.assessmentDefId === config.assessmentDefId);
+      return !!result && ((result as any).rawScore != null || (result as any).isAbsent);
+    });
+
+    // Cross-exam aggregate must only be final when every component is present.
+    if (isCrossExamTarget && !allComponentsPresent) {
+      return {
+        totalRawScore: totalRawScore.toNumber(),
+        totalWeightedScore: null,
+        finalPercentage: null,
+        finalGrade: null,
+        finalRemark: null,
+        points: null,
+        gpa: null,
+      };
     }
 
     if (totalWeight === 0 || !hasAllMandatory) {

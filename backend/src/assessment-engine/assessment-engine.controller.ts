@@ -109,6 +109,7 @@ export class AssessmentEngineController {
         weightPercentage: body.weightPercentage,
         maxScore: body.maxScore,
         mandatory: body.mandatory,
+        aggregateExamType: body.aggregateExamType,
       },
     );
   }

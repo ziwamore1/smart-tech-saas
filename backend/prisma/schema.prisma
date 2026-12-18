@@ -5053,30 +5053,34 @@ model AssessmentDefinition {
 }
 
 model TermAssessmentConfiguration {
-  id               String               @id @default(uuid())
-  classId          String
-  subjectId        String
-  termId           String
-  assessmentDefId  String
-  maxScore         Float
-  weightPercentage Float
-  mandatory        Boolean              @default(false)
-  sequenceOrder    Int                  @default(0)
-  allowHalfMarks   Boolean              @default(true)
-  allowNegative    Boolean              @default(false)
-  decimalPlaces    Int                  @default(0)
-  createdAt        DateTime             @default(now())
-  updatedAt        DateTime             @updatedAt
-  assessmentDef    AssessmentDefinition @relation(fields: [assessmentDefId], references: [id])
-  class            Class                @relation(fields: [classId], references: [id])
-  subject          Subject              @relation(fields: [subjectId], references: [id])
-  term             Term                 @relation(fields: [termId], references: [id])
+  id                String               @id @default(uuid())
+  classId           String
+  subjectId         String
+  termId            String
+  assessmentDefId   String
+  maxScore          Float
+  weightPercentage  Float
+  mandatory         Boolean              @default(false)
+  sequenceOrder     Int                  @default(0)
+  allowHalfMarks    Boolean              @default(true)
+  allowNegative     Boolean              @default(false)
+  decimalPlaces     Int                  @default(0)
+  /// When set, this component contributes to the named examType aggregate (e.g. MID_TERM or END_TERM).
+  /// Null = legacy (cross-exam weighted group defaults to END_TERM).
+  aggregateExamType String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  assessmentDef     AssessmentDefinition @relation(fields: [assessmentDefId], references: [id])
+  class             Class                @relation(fields: [classId], references: [id])
+  subject           Subject              @relation(fields: [subjectId], references: [id])
+  term              Term                 @relation(fields: [termId], references: [id])
 
   @@unique([classId, subjectId, termId, assessmentDefId])
   @@index([classId])
   @@index([subjectId])
   @@index([termId])
   @@index([assessmentDefId])
+  @@index([aggregateExamType])
 }
 
 model StudentAssessmentResult {

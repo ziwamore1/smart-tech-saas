@@ -358,7 +358,7 @@ interface AssessmentTypesTabProps {
 function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLocked, onRefresh }: AssessmentTypesTabProps) {
   const queryClient = useQueryClient();
   const [showAddForm, setShowAddForm] = useState(false);
-  const [newType, setNewType] = useState<{ defId: string; maxScore: number; weight: number }>({ defId: '', maxScore: 100, weight: 0 });
+  const [newType, setNewType] = useState<{ defId: string; maxScore: number; weight: number; aggregateExamType: string }>({ defId: '', maxScore: 100, weight: 0, aggregateExamType: '' });
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const { data: defsData = [] } = useQuery({
@@ -406,6 +406,7 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
       weightPercentage: c.weightPercentage,
       mandatory: c.mandatory ?? true,
       sequenceOrder: c.sequenceOrder ?? 0,
+      aggregateExamType: c.aggregateExamType || null,
     }));
 
   const handleAdd = () => {
@@ -422,6 +423,7 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
         weightPercentage: newType.weight,
         mandatory: true,
         sequenceOrder: configs.length,
+        aggregateExamType: newType.aggregateExamType || null,
       },
     ];
     configureMutation.mutate({ classId: selectedClass, subjectId: selectedSubject, termId: selectedTerm, configurations: next });
@@ -530,6 +532,19 @@ function AssessmentTypesTab({ selectedClass, selectedSubject, selectedTerm, isLo
                 onChange={(e) => setNewType({ ...newType, weight: e.target.value ? Number(e.target.value) : 0 })}
                 className="w-full px-3 py-2 border rounded-lg"
               />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Aggregate Target</label>
+              <select
+                value={newType.aggregateExamType}
+                onChange={(e) => setNewType({ ...newType, aggregateExamType: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg"
+              >
+                <option value="">Automatic</option>
+                {EXAM_TYPE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
             </div>
             <div className="flex items-end gap-2">
               <button
