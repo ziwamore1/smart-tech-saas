@@ -124,4 +124,40 @@ describe('ResultsManagementService result sheet reads', () => {
     });
     expect(prisma.computedResult.deleteMany).not.toHaveBeenCalled();
   });
+
+  it('does not delete a direct End-of-Term score when a cross-exam weighted config has no component rows', async () => {
+    const prisma = {
+      resultSheet: {
+        findUnique: jest.fn().mockResolvedValue({
+          classId: 'class-1', termId: 'term-1', schoolId: 'school-1', academicYearId: 'year-1', examType: 'END_TERM',
+        }),
+      },
+      term: { findUnique: jest.fn().mockResolvedValue({ academicYearId: 'year-1' }) },
+      enrollment: { findMany: jest.fn().mockResolvedValue([{
+        student: { id: 'student-1', firstName: 'Alice', lastName: 'Mafuleka', admissionNumber: 'ST-2026-048', gender: 'FEMALE' },
+      }]) },
+      termAssessmentConfiguration: { findMany: jest.fn().mockResolvedValue([
+        { subjectId: 'subject-1', assessmentDefId: 'def-mid', weightPercentage: 30, aggregateExamType: 'MID_TERM', assessmentDef: { examType: 'MID_TERM' } },
+        { subjectId: 'subject-1', assessmentDefId: 'def-end', weightPercentage: 70, aggregateExamType: 'MID_TERM', assessmentDef: { examType: 'END_TERM' } },
+      ]) },
+      computedResult: {
+        findMany: jest.fn()
+          .mockResolvedValueOnce([{ id: 'cr-1', studentId: 'student-1', subjectId: 'subject-1', examType: 'END_TERM' }])
+          .mockResolvedValueOnce([{
+            id: 'cr-1', studentId: 'student-1', subjectId: 'subject-1', finalPercentage: 65, totalRawScore: 65,
+            finalGrade: 'C', finalRemark: 'Good', isAbsent: false, metadata: {}, classId: 'class-1',
+            subject: { id: 'subject-1', name: 'Mathematics', code: 'MATH' },
+          }])
+          .mockResolvedValueOnce([]),
+        deleteMany: jest.fn(),
+      },
+      studentAssessmentResult: { findMany: jest.fn().mockResolvedValue([]) },
+      result: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+
+    const data = await createService(prisma).getSheetStudents('sheet-1');
+
+    expect(data.students[0].results[0]).toMatchObject({ subjectId: 'subject-1', score: 65, isAbsent: false });
+    expect(prisma.computedResult.deleteMany).not.toHaveBeenCalled();
+  });
 });

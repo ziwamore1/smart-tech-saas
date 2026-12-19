@@ -466,6 +466,26 @@ export class GradingEngineService {
           return null;
         }
 
+        const existing = await this.prisma.computedResult.findUnique({
+          where: {
+            studentId_subjectId_termId_examType: {
+              studentId: enrollment.studentId,
+              subjectId,
+              termId,
+              examType,
+            },
+          },
+          select: { id: true, finalPercentage: true, totalRawScore: true, isAbsent: true },
+        });
+
+        // Never overwrite an existing entered score with an incomplete/empty
+        // recompute. Direct result-entry rows are authoritative until an
+        // authorized user updates them; cross-exam aggregates should only replace
+        // them when a complete aggregate value is actually computed.
+        if (existing && result.finalPercentage == null && result.totalRawScore == null && result.totalWeightedScore == null && (existing.finalPercentage != null || existing.totalRawScore != null || existing.isAbsent)) {
+          return existing;
+        }
+
         return await this.prisma.computedResult.upsert({
           where: {
             studentId_subjectId_termId_examType: {
@@ -679,7 +699,7 @@ export class GradingEngineService {
         scales: { orderBy: { sortOrder: 'asc' } },
         classPolicies: {
           include: {
-            class: { select: { id: true, name: true, code: true } },
+            class: { select: { id: true, name: true } },
             subject: { select: { id: true, name: true, code: true } },
             term: { select: { id: true, name: true } },
           },
@@ -693,7 +713,7 @@ export class GradingEngineService {
       where: { classId, termId, schoolId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] } },
       include: {
         student: {
-          select: { id: true, firstName: true, lastName: true, studentNumber: true },
+          select: { id: true, firstName: true, lastName: true, admissionNumber: true },
         },
         subject: {
           select: { id: true, name: true, code: true },
@@ -710,10 +730,10 @@ export class GradingEngineService {
     });
 
     const subjectAverages: Record<string, { count: number; total: number; name: string }> = {};
-    for (const r of computedResults) {
+    for (const r of computedResults as any[]) {
       if (r.finalPercentage != null) {
         if (!subjectAverages[r.subjectId]) {
-          subjectAverages[r.subjectId] = { count: 0, total: 0, name: r.subject.name };
+          subjectAverages[r.subjectId] = { count: 0, total: 0, name: r.subject?.name || '' };
         }
         subjectAverages[r.subjectId].count++;
         subjectAverages[r.subjectId].total += r.finalPercentage;
@@ -740,12 +760,12 @@ export class GradingEngineService {
         : 0,
       classAverage,
       subjectSummary,
-      results: computedResults.map(r => ({
+      results: (computedResults as any[]).map(r => ({
         studentId: r.studentId,
-        studentName: `${r.student.firstName} ${r.student.lastName}`,
-        studentNumber: r.student.studentNumber,
+        studentName: `${r.student?.firstName || ''} ${r.student?.lastName || ''}`.trim(),
+        admissionNumber: r.student?.admissionNumber || null,
         subjectId: r.subjectId,
-        subjectName: r.subject.name,
+        subjectName: r.subject?.name || '',
         totalRawScore: r.totalRawScore,
         finalPercentage: r.finalPercentage,
         finalGrade: r.finalGrade,

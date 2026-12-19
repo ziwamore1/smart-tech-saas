@@ -648,9 +648,16 @@ export class ResultsManagementService {
       }),
     ]);
     const resultKeys = new Set(componentResults.map((result) => `${result.studentId}:${result.subjectId}:${result.assessmentDefId}`));
+    const hasAnyComponentForStudentSubject = new Set(componentResults.map((result) => `${result.studentId}:${result.subjectId}`));
     const staleIds = computed.filter((result) => {
       const t = targets.find(x => x.subjectId === result.subjectId && x.target === normalizeExamType(result.examType));
       if (!t) return false;
+      const studentSubjectKey = `${result.studentId}:${result.subjectId}`;
+      // Never delete a direct/manual score when no component assessment rows exist.
+      // Direct result entry (bulk/Excel/single-subject) is authoritative until an
+      // authorized user updates it; component aggregation only applies once
+      // component entry has actually started.
+      if (!hasAnyComponentForStudentSubject.has(studentSubjectKey)) return false;
       return t.configs.some((config: any) => !resultKeys.has(`${result.studentId}:${result.subjectId}:${config.assessmentDefId}`));
     }).map((result) => result.id);
     if (staleIds.length) await this.prisma.computedResult.deleteMany({ where: { id: { in: staleIds } } });
@@ -914,7 +921,7 @@ export class ResultsManagementService {
     try {
       const result = await this.resultsSmsService.autoSendOnPublish(schoolId, classId, termId, userId);
       if (result) {
-        this.logger.log(`[Auto SMS] ${result.message}`);
+        this.logger.log(`[Auto SMS] batch=${result.batchId} status=${result.status} sent=${result.sent} failed=${result.failed} total=${result.total}`);
       }
     } catch (error: any) {
       this.logger.error(`[Auto SMS] Failed: ${error.message}`);

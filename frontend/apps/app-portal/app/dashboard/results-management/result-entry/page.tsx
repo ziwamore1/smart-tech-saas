@@ -260,28 +260,38 @@ function ResultEntryContent() {
     enabled: !!selectedClass && !!selectedSubject && selectedSubject !== 'all' && !!selectedTerm,
     staleTime: 5 * 60 * 1000,
   });
-  const explicitlyWeightedAcrossExams = useMemo(() => {
-    if (!Array.isArray(subjectConfigsData) || subjectConfigsData.length < 2) return false;
-    const examTypes = new Set(subjectConfigsData.map((config: any) => normalizeExamType(config.assessmentDef?.examType)).filter(Boolean));
+  const aggregateTargetExamType = useMemo(() => {
+    if (!Array.isArray(subjectConfigsData) || subjectConfigsData.length < 2) return null;
+    const examTypes = subjectConfigsData.map((config: any) => normalizeExamType(config.assessmentDef?.examType)).filter(Boolean);
+    const unique = new Set(examTypes);
     const totalWeight = subjectConfigsData.reduce((sum: number, config: any) => sum + Number(config.weightPercentage || 0), 0);
-    return examTypes.size > 1
-      && subjectConfigsData.every((config: any) => Number(config.weightPercentage) > 0)
-      && Math.abs(totalWeight - 100) < 0.001;
+    const allWeighted = subjectConfigsData.every((config: any) => Number(config.weightPercentage) > 0) && Math.abs(totalWeight - 100) < 0.001;
+    if (unique.size <= 1 || !allWeighted || examTypes.length !== subjectConfigsData.length) return null;
+    const explicit = subjectConfigsData.map((config: any) => config.aggregateExamType ? normalizeExamType(config.aggregateExamType) : null).filter(Boolean) as string[];
+    if (explicit.length > 0) return explicit[0];
+    if (unique.has('END_TERM')) return 'END_TERM';
+    if (unique.has('MID_TERM')) return 'MID_TERM';
+    return examTypes[0] || null;
   }, [subjectConfigsData]);
+  const explicitlyWeightedAcrossExams = useMemo(() => {
+    if (!Array.isArray(subjectConfigsData) || subjectConfigsData.length < 2 || !selectedExamType) return false;
+    const selected = normalizeExamType(selectedExamType);
+    return !!aggregateTargetExamType && selected === aggregateTargetExamType;
+  }, [subjectConfigsData, selectedExamType, aggregateTargetExamType]);
   const subjectConfigs = useMemo(() => {
     if (!Array.isArray(subjectConfigsData) || !selectedExamType) return [];
     const selected = normalizeExamType(selectedExamType);
     const sameExam = subjectConfigsData.filter((config: any) =>
       normalizeExamType(config.assessmentDef?.examType) === selected,
     );
-    // Components from different exam types stay independent unless the
-    // Assessment Config explicitly weights all of them into one 100% total.
+    // Cross-exam components render only on the configured aggregate target exam.
+    // Other exams (e.g. End-Term when target is Mid-Term) stay as normal entry.
     return explicitlyWeightedAcrossExams ? subjectConfigsData : sameExam;
   }, [subjectConfigsData, selectedExamType, explicitlyWeightedAcrossExams]);
   const componentMode = entryMode === 'single' && selectedSubject !== 'all' && subjectConfigs.length > 0;
 
   const { data: existingComponentsData } = useQuery({
-    queryKey: ['assessment-results-single', selectedClass, selectedSubject, selectedTerm, selectedExamType, explicitlyWeightedAcrossExams],
+    queryKey: ['assessment-results-single', selectedClass, selectedSubject, selectedTerm, selectedExamType, aggregateTargetExamType, explicitlyWeightedAcrossExams],
     queryFn: async () => {
       if (!selectedClass || !selectedSubject || !selectedTerm || selectedSubject === 'all') return [];
        const r = await assessmentEngineApi.results.class(
