@@ -972,10 +972,15 @@ export class ResultService {
     });
     const enrollmentMap = new Map(allEnrollments.map(e => [e.studentId, e.classId]));
 
-    // Fallback for legacy/mismatched records: some students appear in the
-    // result sheet but have no active enrollment for this academic year.
-    // Prefer enrollments matching the dominant class in this batch to avoid
-    // saving results under a wrong class.
+    // Trust the selected class context for this sheet. This prevents stale
+    // enrollments in other classes from hijacking saves/permissions.
+    if (classIdHint) {
+      for (const studentId of uniqueStudentIds) {
+        enrollmentMap.set(studentId, classIdHint);
+      }
+    }
+
+    // Fallback for legacy/mismatched records when no class context was provided.
     const missingStudentIds = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
     if (missingStudentIds.length > 0) {
       const classCounts = new Map<string, number>();
@@ -983,7 +988,6 @@ export class ResultService {
         if (classId) classCounts.set(classId, (classCounts.get(classId) || 0) + 1);
       }
       const dominantClassId = [...classCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-
       const fallbackEnrollments = await this.prisma.enrollment.findMany({
         where: {
           studentId: { in: missingStudentIds },
@@ -1009,58 +1013,6 @@ export class ResultService {
       pickFallback((e) => e.schoolId === schoolId);
       pickFallback((e) => e.academicYearId === academicYearId);
       pickFallback(() => true);
-    }
-
-    // Last resort: students shown in the sheet may have no enrollment row.
-    // Infer class from existing computed/component rows, then from the batch.
-    const stillMissing = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
-    if (stillMissing.length > 0) {
-      const [existingRows, existingAssessmentRows, existingLegacyRows] = await Promise.all([
-        this.prisma.computedResult.findMany({
-          where: { studentId: { in: stillMissing }, termId: firstTermId },
-          select: { studentId: true, classId: true },
-          orderBy: { computedAt: 'desc' },
-        }),
-        this.prisma.studentAssessmentResult.findMany({
-          where: { studentId: { in: stillMissing }, termId: firstTermId },
-          select: { studentId: true, classId: true },
-          orderBy: { createdAt: 'desc' },
-        }),
-        this.prisma.result.findMany({
-          where: { studentId: { in: stillMissing }, termId: firstTermId },
-          select: { studentId: true },
-          orderBy: { createdAt: 'desc' },
-        }),
-      ]);
-      for (const row of existingRows) {
-        if (row.classId && !enrollmentMap.has(row.studentId)) enrollmentMap.set(row.studentId, row.classId);
-      }
-      for (const row of existingAssessmentRows) {
-        if (row.classId && !enrollmentMap.has(row.studentId)) enrollmentMap.set(row.studentId, row.classId);
-      }
-      // legacy Result has no classId; classIdHint fallback below will handle it.
-      void existingLegacyRows;
-    }
-    const stillMissingAfterRows = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
-    if (stillMissingAfterRows.length > 0) {
-      const classCounts = new Map<string, number>();
-      for (const classId of enrollmentMap.values()) {
-        if (classId) classCounts.set(classId, (classCounts.get(classId) || 0) + 1);
-      }
-      const dominantClassId = [...classCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-      const fallbackClassId = classIdHint || dominantClassId;
-      if (fallbackClassId) {
-        for (const studentId of stillMissingAfterRows) {
-          enrollmentMap.set(studentId, fallbackClassId);
-        }
-      }
-    }
-
-    // Absolute fallback: selected sheet class (trusted UI context).
-    if (classIdHint) {
-      for (const studentId of uniqueStudentIds) {
-        if (!enrollmentMap.has(studentId)) enrollmentMap.set(studentId, classIdHint);
-      }
     }
 
     // ── Batch 2: Pre-check permissions once for the whole score-entry batch ──
