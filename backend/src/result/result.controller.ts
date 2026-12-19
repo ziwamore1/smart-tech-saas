@@ -238,6 +238,7 @@ export class ResultController {
   async createBulk(
     @Body()
     body: {
+      classId?: string;
       results: Array<{
         studentId: string;
         subjectId: string;
@@ -278,6 +279,7 @@ export class ResultController {
       req.user.roles || [],
       req.user.isSuperAdmin === true,
       body.examType || body.results?.[0]?.examType,
+      body.classId,
     );
   }
 

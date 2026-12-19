@@ -440,6 +440,7 @@ function ResultEntryContent() {
   const bulkSaveMutation = useMutation({
     mutationFn: (scoreList: Array<{ studentId: string; subjectId: string; termId: string; score: number; isAbsent?: boolean; absentCode?: 'X' | 'A' }>) =>
       bulkSaveResults(scoreList, {
+        classId: selectedClass || undefined,
         chunkSize: 50,
         maxRetries: 3,
         timeout: 120000,

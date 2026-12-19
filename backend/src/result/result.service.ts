@@ -940,6 +940,7 @@ export class ResultService {
     roles: string[] = [],
     isSuperAdmin = false,
     examType?: string,
+    classIdHint?: string,
   ) {
     if (results.length === 0) return { created: 0, errors: 0, details: [] };
 
@@ -1036,10 +1037,18 @@ export class ResultService {
         if (classId) classCounts.set(classId, (classCounts.get(classId) || 0) + 1);
       }
       const dominantClassId = [...classCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-      if (dominantClassId) {
+      const fallbackClassId = classIdHint || dominantClassId;
+      if (fallbackClassId) {
         for (const studentId of stillMissingAfterRows) {
-          enrollmentMap.set(studentId, dominantClassId);
+          enrollmentMap.set(studentId, fallbackClassId);
         }
+      }
+    }
+
+    // Absolute fallback: selected sheet class (trusted UI context).
+    if (classIdHint) {
+      for (const studentId of uniqueStudentIds) {
+        if (!enrollmentMap.has(studentId)) enrollmentMap.set(studentId, classIdHint);
       }
     }
 

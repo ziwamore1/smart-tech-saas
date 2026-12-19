@@ -2804,6 +2804,7 @@ generatePdf: (data: { type: string; studentId?: string; classId?: string; termId
 export async function bulkSaveResults(
   results: Array<{ studentId: string; subjectId: string; termId: string; score: number; isAbsent?: boolean; absentCode?: 'X' | 'A'; examType?: string }>,
   options?: {
+    classId?: string;
     chunkSize?: number;
     maxRetries?: number;
     timeout?: number;
@@ -2829,7 +2830,7 @@ export async function bulkSaveResults(
       let lastError: any = null;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          const res = await api.post('/results/bulk', { results: chunk, examType: chunk[0]?.examType }, { timeout });
+          const res = await api.post('/results/bulk', { results: chunk, examType: chunk[0]?.examType, classId: options?.classId }, { timeout });
           const data = res.data;
           totalCreated.created += data?.created ?? chunk.length;
           totalCreated.errors += data?.errors ?? 0;

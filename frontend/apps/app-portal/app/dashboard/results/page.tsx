@@ -1449,7 +1449,7 @@ export default function ResultsPage() {
 
   const bulkSaveMutation = useMutation({
     mutationFn: (scores: Array<{ studentId: string; subjectId: string; termId: string; score: number; isAbsent?: boolean; absentCode?: 'X' | 'A' }>) =>
-      bulkSaveResults(scores, { chunkSize: 50, maxRetries: 3, timeout: 120000 }),
+      bulkSaveResults(scores, { classId: selectedClass || undefined, chunkSize: 50, maxRetries: 3, timeout: 120000 }),
     onSuccess: () => {
       // The save endpoint commits the scores before returning. Refresh the
       // visible sheet in the background instead of making the user wait for
