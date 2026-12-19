@@ -1015,20 +1015,31 @@ export class ResultService {
     // Infer class from existing computed/component rows, then from the batch.
     const stillMissing = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
     if (stillMissing.length > 0) {
-      const existingRows = await this.prisma.computedResult.findMany({
-        where: {
-          studentId: { in: stillMissing },
-          schoolId,
-          termId: firstTermId,
-        },
-        select: { studentId: true, classId: true },
-        orderBy: { computedAt: 'desc' },
-      });
+      const [existingRows, existingAssessmentRows, existingLegacyRows] = await Promise.all([
+        this.prisma.computedResult.findMany({
+          where: { studentId: { in: stillMissing }, termId: firstTermId },
+          select: { studentId: true, classId: true },
+          orderBy: { computedAt: 'desc' },
+        }),
+        this.prisma.studentAssessmentResult.findMany({
+          where: { studentId: { in: stillMissing }, termId: firstTermId },
+          select: { studentId: true, classId: true },
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.prisma.result.findMany({
+          where: { studentId: { in: stillMissing }, termId: firstTermId },
+          select: { studentId: true },
+          orderBy: { createdAt: 'desc' },
+        }),
+      ]);
       for (const row of existingRows) {
-        if (row.classId && !enrollmentMap.has(row.studentId)) {
-          enrollmentMap.set(row.studentId, row.classId);
-        }
+        if (row.classId && !enrollmentMap.has(row.studentId)) enrollmentMap.set(row.studentId, row.classId);
       }
+      for (const row of existingAssessmentRows) {
+        if (row.classId && !enrollmentMap.has(row.studentId)) enrollmentMap.set(row.studentId, row.classId);
+      }
+      // legacy Result has no classId; classIdHint fallback below will handle it.
+      void existingLegacyRows;
     }
     const stillMissingAfterRows = uniqueStudentIds.filter(id => !enrollmentMap.has(id));
     if (stillMissingAfterRows.length > 0) {
