@@ -522,9 +522,10 @@ export class ResultsManagementService {
             termId: sheet.termId,
             studentId: { in: studentIds },
             examType: 'MID_TERM',
-            OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
+            isAbsent: false,
+            OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }],
           },
-          select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true, isAbsent: true },
+          select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true },
         }),
         this.prisma.studentAssessmentResult.findMany({
           where: {
@@ -540,32 +541,39 @@ export class ResultsManagementService {
       const existingKeys = new Set(computedResults.map((r) => `${r.studentId}:${r.subjectId}`));
       const genuineEndTermKeys = new Set(genuineEndTermRows.map((r) => `${r.studentId}:${r.subjectId}`));
       const midTermValueKeys = new Set(midTermRows.map((r) =>
-        `${r.studentId}:${r.subjectId}:${r.isAbsent ? 'ABSENT' : (r.finalPercentage ?? r.totalRawScore)}`,
+        `${r.studentId}:${r.subjectId}:${r.finalPercentage ?? r.totalRawScore}`,
       ));
       computedResults.push(...legacyResults
         .filter((r) => {
           const key = `${r.studentId}:${r.subjectId}`;
-          const legacyValue = /ABSENT/i.test(r.remark || '') ? 'ABSENT' : r.score;
+          // Absence is a status rather than an exam-specific score. A mid-term
+          // absence must not hide an end-term absence with the same code, and
+          // the absence does not need a component row to be genuine.
+          if (/ABSENT/i.test(r.remark || '')) return !existingKeys.has(key);
           return !existingKeys.has(key)
             && !genuineEndTermKeys.has(key)
-            && !midTermValueKeys.has(`${key}:${legacyValue}`);
+            && !midTermValueKeys.has(`${key}:${r.score}`);
         })
-        .map((r) => ({
-          id: r.id,
-          studentId: r.studentId,
-          subjectId: r.subjectId,
-          termId: r.termId,
-          examType: 'END_TERM',
-          totalRawScore: r.score,
-          finalPercentage: r.score,
-          finalGrade: r.grade,
-          finalRemark: r.remark,
-          totalWeightedScore: r.score,
-          points: null,
-          isAbsent: false,
-          metadata: {},
-          subject: r.subject,
-        })));
+        .map((r) => {
+          const legacyAbsent = /ABSENT/i.test(r.remark || '');
+          const absentCode = String(r.remark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase();
+          return {
+            id: r.id,
+            studentId: r.studentId,
+            subjectId: r.subjectId,
+            termId: r.termId,
+            examType: 'END_TERM',
+            totalRawScore: legacyAbsent ? 0 : r.score,
+            finalPercentage: legacyAbsent ? null : r.score,
+            finalGrade: r.grade,
+            finalRemark: r.remark,
+            totalWeightedScore: legacyAbsent ? null : r.score,
+            points: null,
+            isAbsent: legacyAbsent,
+            metadata: legacyAbsent ? { absentCode: absentCode === 'A' ? 'A' : 'X' } : {},
+            subject: r.subject,
+          };
+        }));
     }
 
     // Clean up phantom ComputedResult records that have null finalPercentage
@@ -656,7 +664,8 @@ export class ResultsManagementService {
           termId,
           studentId: { in: studentIds },
           examType: 'END_TERM',
-          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
+          isAbsent: false,
+          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }],
         },
         select: { id: true, studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true, isAbsent: true },
       }),
@@ -666,7 +675,8 @@ export class ResultsManagementService {
           termId,
           studentId: { in: studentIds },
           examType: 'MID_TERM',
-          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
+          isAbsent: false,
+          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }],
         },
         select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true, isAbsent: true },
       }),
@@ -683,13 +693,17 @@ export class ResultsManagementService {
     ]);
     const genuineEndTermKeys = new Set(genuineEndTermRows.map((r) => `${r.studentId}:${r.subjectId}`));
     const midTermValueKeys = new Set(midTermRows.map((r) =>
-      `${r.studentId}:${r.subjectId}:${r.isAbsent ? 'ABSENT' : (r.finalPercentage ?? r.totalRawScore)}`,
+      `${r.studentId}:${r.subjectId}:${r.finalPercentage ?? r.totalRawScore}`,
     ));
     const contaminatedIds = endTermRows
       .filter((r) => {
         const key = `${r.studentId}:${r.subjectId}`;
-        const value = r.isAbsent ? 'ABSENT' : (r.finalPercentage ?? r.totalRawScore);
-        return !genuineEndTermKeys.has(key) && midTermValueKeys.has(`${key}:${value}`);
+        // Absent rows are excluded from the queries above. The guard keeps an
+        // absence safe even if a stale record reaches this cleanup by another
+        // path: a mid-term absence must never hide an end-term absence.
+        if (r.isAbsent) return false;
+        return !genuineEndTermKeys.has(key)
+          && midTermValueKeys.has(`${key}:${r.finalPercentage ?? r.totalRawScore}`);
       })
       .map((r) => r.id);
     if (contaminatedIds.length) {

@@ -131,7 +131,9 @@ export default function ViewResultsPage() {
         remark: r.remark || null,
         maxScore: r.maxScore || 100,
         points: r.points ?? null,
-        isAbsent: r.isAbsent === true || r.status === 'absent',
+        isAbsent: r.isAbsent === true
+          || r.status === 'absent'
+          || /ABSENT/i.test(String(r.remark || r.finalRemark || '')),
         absentCode: String(r.absentCode || r.metadata?.absentCode || r.remark?.match(/\(([XA])\)/i)?.[1] || 'X').toUpperCase() === 'A' ? 'A' : 'X',
       }));
       const validScores = results.filter((r: any) => r.score != null);
