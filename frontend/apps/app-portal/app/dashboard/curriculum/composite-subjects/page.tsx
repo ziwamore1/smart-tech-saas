@@ -225,7 +225,8 @@ export default function CompositeSubjectsPage() {
                     <tbody>
                       {c.components.map((comp: any) => {
                         const sub = subjectMap.get(comp.subjectId);
-                        const pct = totalWeight > 0 ? ((comp.weight / totalWeight) * 100).toFixed(0) : '0';
+                        const compositeWeight = c.components.reduce((sum: number, item: any) => sum + (Number(item.weight) || 0), 0);
+                        const pct = compositeWeight > 0 ? ((Number(comp.weight) / compositeWeight) * 100).toFixed(0) : '0';
                         return (
                           <tr key={comp.id || comp.subjectId} className="border-t border-gray-100">
                             <td className="py-1.5 pr-4 text-gray-700">{sub?.name || comp.subjectId}</td>
