@@ -1175,13 +1175,37 @@ export class StudentSubjectService {
       throw new BadRequestException('One or more selected students do not belong to this school');
     }
 
+    const enrolledRows = await this.prisma.enrollment.findMany({
+      where: {
+        studentId: { in: studentIds },
+        classId,
+        schoolId,
+        status: 'ACTIVE',
+        ...(resolvedYearId ? { academicYearId: resolvedYearId } : {}),
+      },
+      select: { studentId: true },
+    });
+    const enrolledStudentIds = new Set(enrolledRows.map((row) => row.studentId));
+    const existingRows = await this.prisma.studentSubject.findMany({
+      where: {
+        schoolId,
+        classId,
+        studentId: { in: studentIds },
+        academicYearKey: resolvedYearId ?? '',
+      },
+      include: { subject: { select: { name: true, code: true } } },
+    });
+    const existingRowsByStudent = new Map<string, any[]>();
+    for (const row of existingRows) {
+      const rows = existingRowsByStudent.get(row.studentId) || [];
+      rows.push(row);
+      existingRowsByStudent.set(row.studentId, rows);
+    }
+
     const bulkOperationId = this.generateOperationId();
     const previews: any[] = [];
     for (const student of students) {
-      const inClass = student.classId === classId || Boolean(await this.prisma.enrollment.findFirst({
-        where: { studentId: student.id, classId, schoolId, status: 'ACTIVE', ...(resolvedYearId ? { academicYearId: resolvedYearId } : {}) },
-        select: { id: true },
-      }));
+      const inClass = student.classId === classId || enrolledStudentIds.has(student.id);
       if (!inClass) {
         previews.push({
           studentId: student.id,
@@ -1193,10 +1217,7 @@ export class StudentSubjectService {
         });
         continue;
       }
-      const existingRows = await this.prisma.studentSubject.findMany({
-        where: { schoolId, studentId: student.id, classId, academicYearKey: resolvedYearId ?? '' },
-        include: { subject: { select: { name: true, code: true } } },
-      });
+      const studentRows = existingRowsByStudent.get(student.id) || [];
 
       const operation = payload.operation;
       const optionalMode: OptionalMode =
@@ -1211,7 +1232,7 @@ export class StudentSubjectService {
       const source = 'OPTIONAL';
 
       const plan = this.buildPlan({
-        existingRows,
+        existingRows: studentRows,
         configs: config.items,
         optionalMode,
         optionalSubjectIds,
@@ -1221,11 +1242,11 @@ export class StudentSubjectService {
         studentId: student.id,
         studentName: `${student.firstName} ${student.lastName}`,
         admissionNumber: student.admissionNumber,
-        before: existingRows.filter((r) => r.isActive).map((r) => ({ subjectId: r.subjectId, name: r.subject?.name, isCompulsory: r.isCompulsory })),
+         before: studentRows.filter((r) => r.isActive).map((r) => ({ subjectId: r.subjectId, name: r.subject?.name, isCompulsory: r.isCompulsory })),
         after: Array.from(plan.desired.entries()).map(([subjectId, meta]) => ({
           subjectId,
           name: config.items.find((c) => c.subjectId === subjectId)?.subject?.name
-            ?? existingRows.find((r) => r.subjectId === subjectId)?.subject?.name,
+             ?? studentRows.find((r) => r.subjectId === subjectId)?.subject?.name,
           isCompulsory: meta.isCompulsory,
         })),
         changes: plan.changes,
@@ -1244,15 +1265,27 @@ export class StudentSubjectService {
       };
     }
 
-    const affected = previews.filter((p) => !p.skipped);
+    const affected = previews.filter((p) => !p.skipped && p.changes?.length > 0);
     const chunkSize = 40;
     for (let i = 0; i < affected.length; i += chunkSize) {
       const chunk = affected.slice(i, i + chunkSize);
       await this.prisma.$transaction(async (tx) => {
+        const currentRows = await tx.studentSubject.findMany({
+          where: {
+            schoolId,
+            classId,
+            studentId: { in: chunk.map((item) => item.studentId) },
+            academicYearKey: resolvedYearId ?? '',
+          },
+        });
+        const currentRowsByStudent = new Map<string, any[]>();
+        for (const row of currentRows) {
+          const rows = currentRowsByStudent.get(row.studentId) || [];
+          rows.push(row);
+          currentRowsByStudent.set(row.studentId, rows);
+        }
         for (const item of chunk) {
-          const existingRows = await tx.studentSubject.findMany({
-            where: { schoolId, studentId: item.studentId, classId, academicYearKey: resolvedYearId ?? '' },
-          });
+          const existingRows = currentRowsByStudent.get(item.studentId) || [];
           const operation = payload.operation;
           const optionalMode: OptionalMode =
             operation === 'ADD_OPTIONAL' ? 'ADD'
@@ -1283,7 +1316,7 @@ export class StudentSubjectService {
             bulkOperationId,
           });
         }
-      }, { timeout: 120000 });
+      }, { maxWait: 60000, timeout: 180000 });
     }
 
     return {

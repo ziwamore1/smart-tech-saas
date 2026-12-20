@@ -444,7 +444,7 @@ export const studentSubjectApi = {
       reason?: string;
       dryRun?: boolean;
     },
-  ) => api.post('/student-subjects/bulk-operation', { classId, ...data }, { timeout: 180000 }),
+  ) => api.post('/student-subjects/bulk-operation', { classId, ...data }, { timeout: 300000 }),
   reconcile: (
     classId: string,
     data: {
