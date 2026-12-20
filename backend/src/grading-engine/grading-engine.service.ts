@@ -482,7 +482,7 @@ export class GradingEngineService {
         // recompute. Direct result-entry rows are authoritative until an
         // authorized user updates them; cross-exam aggregates should only replace
         // them when a complete aggregate value is actually computed.
-        if (existing && result.finalPercentage == null && result.totalRawScore == null && result.totalWeightedScore == null && (existing.finalPercentage != null || existing.totalRawScore != null || existing.isAbsent)) {
+        if (existing && result.finalPercentage == null && (existing.finalPercentage != null || existing.totalRawScore != null || existing.isAbsent)) {
           return existing;
         }
 

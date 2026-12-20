@@ -39,7 +39,8 @@ describe('ResultsManagementService result sheet reads', () => {
             isAbsent: false,
             metadata: {},
             subject: { id: 'subject-1', name: 'Mathematics', code: 'MATH' },
-          }]),
+          }])
+          .mockResolvedValue([]),
         deleteMany: jest.fn(),
       },
       student: {
@@ -142,12 +143,12 @@ describe('ResultsManagementService result sheet reads', () => {
       ]) },
       computedResult: {
         findMany: jest.fn()
-          .mockResolvedValueOnce([{ id: 'cr-1', studentId: 'student-1', subjectId: 'subject-1', examType: 'END_TERM' }])
           .mockResolvedValueOnce([{
             id: 'cr-1', studentId: 'student-1', subjectId: 'subject-1', finalPercentage: 65, totalRawScore: 65,
             finalGrade: 'C', finalRemark: 'Good', isAbsent: false, metadata: {}, classId: 'class-1',
             subject: { id: 'subject-1', name: 'Mathematics', code: 'MATH' },
           }])
+          .mockResolvedValueOnce([])
           .mockResolvedValueOnce([]),
         deleteMany: jest.fn(),
       },

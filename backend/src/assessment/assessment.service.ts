@@ -396,10 +396,9 @@ export class AssessmentService {
     });
 
     if (assessments.length === 0) {
-      await this.prisma.result.deleteMany({
-        where: { studentId, subjectId, termId },
-      });
-      return { message: 'No assessments found, result cleared' };
+      // Never delete an entered result just because legacy assessment scores
+      // are absent. Results remain permanent until an authorized update.
+      return { message: 'No assessments found' };
     }
 
     const allTypes = await this.prisma.assessmentType.findMany({

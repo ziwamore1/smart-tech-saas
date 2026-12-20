@@ -496,6 +496,15 @@ export class AssessmentEngineService {
       list.push(result);
       resultsByStudent.set(result.studentId, list);
     }
+    // Entered scores must survive a component sync triggered by another
+    // student. Load the current target rows so a sync for a student with no
+    // component data can never delete or blank an existing result.
+    const syncExamType = resolvedExamType || 'END_TERM';
+    const existingComputed = await this.prisma.computedResult.findMany({
+      where: { classId, subjectId, termId, examType: syncExamType },
+      select: { id: true, studentId: true, finalPercentage: true, totalRawScore: true, isAbsent: true },
+    });
+    const existingComputedByStudent = new Map(existingComputed.map((row) => [row.studentId, row]));
     const gradeCache = new Map<string, any>();
 
     await mapBounded(enrollments, async (enrollment) => {
@@ -611,6 +620,10 @@ export class AssessmentEngineService {
       // A cross-exam aggregate result is final, not a partial score normalized by
       // only the components entered so far. Keep it empty until all components are filled.
       if (crossExamAggregate && !allFilled) {
+        const existing = existingComputedByStudent.get(enrollment.studentId);
+        // This student has no component data at all. Leave any directly entered
+        // score untouched instead of blanking it on behalf of other students.
+        if (results.length === 0 && existing) return;
         await this.prisma.computedResult.upsert({
           where: {
             studentId_subjectId_termId_examType: {
@@ -627,6 +640,10 @@ export class AssessmentEngineService {
       }
 
       if (totalWeight > 0) {
+        const existing = existingComputedByStudent.get(enrollment.studentId);
+        // Incomplete component data must never replace a directly entered score.
+        // Only a complete aggregate (all components filled) is authoritative.
+        if (!allFilled && existing && (existing.finalPercentage != null || existing.isAbsent)) return;
         await this.prisma.computedResult.upsert({
           where: {
             studentId_subjectId_termId_examType: {
@@ -701,16 +718,13 @@ export class AssessmentEngineService {
           },
         });
       } else {
-        // No components entered yet — remove any stale ComputedResult so
-        // getSheetStudents falls back to StudentAssessmentResult data.
-        await this.prisma.computedResult.deleteMany({
-          where: {
-            studentId: enrollment.studentId,
-            subjectId,
-            termId,
-            examType: resolvedExamType || 'END_TERM',
-          },
-        });
+        // No components entered for this student. Only remove an empty phantom
+        // row; never delete an entered score or absence because another
+        // student's component save triggered this sync.
+        const existing = existingComputedByStudent.get(enrollment.studentId);
+        if (existing && existing.finalPercentage == null && existing.totalRawScore == null && !existing.isAbsent) {
+          await this.prisma.computedResult.deleteMany({ where: { id: existing.id } });
+        }
       }
     }, 10);
   }
