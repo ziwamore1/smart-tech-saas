@@ -2964,7 +2964,10 @@ export async function bulkSaveResults(
       options?.onProgress?.(Math.min(completed, results.length), results.length);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(3, chunks.length) }, runChunk));
+  // Keep result chunks sequential. Each server request uses an interactive
+  // transaction with legacy and computed-result upserts; concurrent chunks
+  // contend for the same connection pool and can time out on large classes.
+  await runChunk();
 
   return totalCreated;
 }

@@ -810,7 +810,7 @@ export class ResultService {
             },
           });
         }));
-      }, { maxWait: 30000, timeout: 60000 });
+      }, { maxWait: 60000, timeout: 120000 });
     }
   }
 

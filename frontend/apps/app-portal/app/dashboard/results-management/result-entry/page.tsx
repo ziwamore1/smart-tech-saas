@@ -490,7 +490,7 @@ function ResultEntryContent() {
     mutationFn: (scoreList: Array<{ studentId: string; subjectId: string; termId: string; score: number; isAbsent?: boolean; absentCode?: 'X' | 'A' }>) =>
       bulkSaveResults(scoreList, {
         classId: selectedClass || undefined,
-        chunkSize: 50,
+        chunkSize: 25,
         maxRetries: 3,
         timeout: 120000,
         onProgress: (sent, total) => {
