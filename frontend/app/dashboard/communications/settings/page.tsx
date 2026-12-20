@@ -16,11 +16,6 @@ const providerOptions = {
   sms: [
     { value: 'zamtel', label: 'Zamtel (Standard API)' },
     { value: 'zamtel-bulk', label: 'Zamtel Bulk SMS (bulksms.zamtel.co.zm)' },
-    { value: 'beem', label: 'Beem Africa' },
-    { value: 'airtel', label: 'Airtel' },
-    { value: 'mtn', label: 'MTN' },
-    { value: 'twilio', label: 'Twilio' },
-    { value: 'custom_sms', label: 'Custom SMS Gateway' },
   ],
   whatsapp: [
     { value: 'beem_whatsapp', label: 'Beem WhatsApp' },
@@ -52,7 +47,7 @@ export default function SchoolCommunicationSettingsPage() {
   useEffect(() => {
     if (settings) {
       setForm({
-        smsProvider: settings.smsProvider || 'beem',
+        smsProvider: ['zamtel', 'zamtel-bulk'].includes(settings.smsProvider) ? settings.smsProvider : 'zamtel',
         smsApiKey: settings.smsApiKey || '',
         smsApiSecret: settings.smsApiSecret || '',
         smsSenderId: settings.smsSenderId || '',
@@ -153,8 +148,6 @@ export default function SchoolCommunicationSettingsPage() {
                 <p style={{ fontSize: '12px', color: '#9ca3af', marginTop: '4px' }}>
                   {form.smsProvider === 'zamtel-bulk' && 'Uses bulksms.zamtel.co.zm bulk SMS API'}
                   {form.smsProvider === 'zamtel' && 'Uses api.zamtel.zm standard SMS API'}
-                  {form.smsProvider === 'beem' && 'Uses Beem Africa SMS gateway'}
-                  {form.smsProvider === 'twilio' && 'Uses Twilio Programmable Messaging'}
                 </p>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: '4px' }}>
@@ -198,7 +191,7 @@ export default function SchoolCommunicationSettingsPage() {
               <div style={{ marginTop: '16px', padding: '12px 16px', background: '#fffbeb', borderRadius: '8px', border: '1px solid #fde68a' }}>
                 <p style={{ margin: 0, fontSize: '13px', color: '#92400e' }}>
                   <i className="fa fa-info-circle" style={{ marginRight: '6px' }}></i>
-                  School SMS is <strong>disabled</strong>. SMS will fall back to the platform default provider.
+                  School SMS is <strong>disabled</strong>. Configure and enable Zamtel before sending SMS.
                 </p>
               </div>
             )}
@@ -308,7 +301,7 @@ export default function SchoolCommunicationSettingsPage() {
       <div style={{ marginTop: '24px', padding: '16px', background: '#fdfaf7', borderRadius: '8px', border: '1px solid #e8ddd0' }}>
         <p style={{ margin: 0, fontSize: '13px', color: '#92400e' }}>
           <i className="fa fa-info-circle" style={{ marginRight: '6px' }}></i>
-          <strong>Provider Resolution Order:</strong> School credentials (above) &rarr; System default provider (SuperAdmin) &rarr; Env-configured fallback (Twilio/Beem).
+          <strong>Provider Resolution:</strong> Only the school&apos;s configured Zamtel provider is used for SMS. Other SMS providers are currently disabled.
           Your school communication settings are isolated from other schools.
         </p>
       </div>

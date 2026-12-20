@@ -2052,7 +2052,7 @@ export const syncEngineApi = {
 
 export const identityApi = {
   // Password Hub
-  getPasswordHub: (params?: { role?: string; search?: string; accountStatus?: string; schoolId?: string }) =>
+  getPasswordHub: (params?: { role?: string; search?: string; accountStatus?: string; schoolId?: string; page?: number; limit?: number }) =>
     api.get('/identity/password-hub', { params }),
 
   // Credential Management
@@ -2060,7 +2060,7 @@ export const identityApi = {
     api.post(`/identity/credentials/generate/${userId}`, { channel }),
 
   bulkGenerateCredentials: (userIds: string[], channel: 'SMS' | 'EMAIL' | 'WHATSAPP' = 'EMAIL') =>
-    api.post('/identity/credentials/bulk-generate', { userIds, channel }),
+    api.post('/identity/credentials/bulk-generate', { userIds, channel }, { timeout: 300000 }),
 
   resendCredentials: (userId: string, channel: 'SMS' | 'EMAIL' | 'WHATSAPP' = 'EMAIL') =>
     api.post(`/identity/credentials/resend/${userId}`, { channel }),

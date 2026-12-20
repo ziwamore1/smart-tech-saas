@@ -15,6 +15,7 @@ import { MtnAdapter } from './adapters/mtn.adapter';
 import { AirtelAdapter } from './adapters/airtel.adapter';
 
 type AdapterConstructor = new (...args: any[]) => SmsProvider;
+const ALLOWED_SMS_PROVIDERS = new Set(['zamtel', 'zamtel-bulk']);
 
 @Injectable()
 export class SmsProviderFactory {
@@ -41,11 +42,23 @@ export class SmsProviderFactory {
   async getProvider(providerId: string): Promise<SmsProvider> {
     if (providerId.startsWith('env:')) {
       const type = providerId.slice(4);
+      if (!ALLOWED_SMS_PROVIDERS.has(type)) {
+        throw new Error(`SMS provider "${type}" is disabled. Only Zamtel providers are allowed.`);
+      }
       if (type === 'twilio') {
         return new TwilioAdapter(this.twilioService) as SmsProvider;
       }
       if (type === 'beem') {
         return new BeemAdapter(this.beemService) as SmsProvider;
+      }
+      if (type === 'zamtel' || type === 'zamtel-bulk') {
+        const Ctor = this.registry.get(type)!;
+        return new Ctor({
+          apiKey: this.configService.get<string>('ZAMTEL_API_KEY'),
+          apiSecret: this.configService.get<string>('ZAMTEL_API_SECRET'),
+          senderId: this.configService.get<string>('ZAMTEL_SENDER_ID', 'SMARTTECH'),
+          baseUrl: this.configService.get<string>('ZAMTEL_BASE_URL'),
+        }) as SmsProvider;
       }
       throw new Error(`Unsupported env-configured provider type: "${type}"`);
     }
@@ -58,20 +71,24 @@ export class SmsProviderFactory {
       throw new Error(`CommCloudProvider with id "${providerId}" not found`);
     }
 
+    if (!ALLOWED_SMS_PROVIDERS.has(record.providerType.toLowerCase().trim())) {
+      throw new Error(`SMS provider "${record.providerType}" is disabled. Only Zamtel providers are allowed.`);
+    }
+
     if (!record.isActive) {
       throw new Error(`CommCloudProvider "${record.name}" is inactive`);
     }
 
-    return this.buildAdapter(record);
+    return this.buildAdapter(record as any);
   }
 
   async getAllProviders(): Promise<SmsProvider[]> {
     const records = await this.prisma.commCloudProvider.findMany({
-      where: { channel: 'SMS', isActive: true },
+      where: { channel: 'SMS', isActive: true, providerType: { in: [...ALLOWED_SMS_PROVIDERS] } },
       orderBy: { priority: 'asc' },
     });
 
-    return Promise.all(records.map((r) => this.buildAdapter(r)));
+    return Promise.all(records.map((r) => this.buildAdapter(r as any)));
   }
 
   /**
@@ -96,6 +113,11 @@ export class SmsProviderFactory {
 
     const providerType = settings.smsProvider.toLowerCase().trim();
     this.logger.debug(`Resolving school ${schoolId} SMS provider: ${providerType}`);
+
+    if (!ALLOWED_SMS_PROVIDERS.has(providerType)) {
+      this.logger.warn(`SMS provider ${providerType} is disabled. Only Zamtel providers are allowed.`);
+      return null;
+    }
 
     try {
       if (providerType === 'twilio') {
@@ -127,6 +149,10 @@ export class SmsProviderFactory {
 
   getProviderByType(type: string): SmsProvider | null {
     const normalized = type.toLowerCase().trim();
+    if (!ALLOWED_SMS_PROVIDERS.has(normalized)) {
+      this.logger.warn(`SMS provider ${normalized} is disabled. Only Zamtel providers are allowed.`);
+      return null;
+    }
     const Ctor = this.registry.get(normalized);
 
     if (!Ctor) {
@@ -162,6 +188,9 @@ export class SmsProviderFactory {
     config?: Record<string, any> | null;
   }): SmsProvider {
     const type = record.providerType.toLowerCase().trim();
+    if (!ALLOWED_SMS_PROVIDERS.has(type)) {
+      throw new Error(`SMS provider "${record.providerType}" is disabled. Only Zamtel providers are allowed.`);
+    }
     const Ctor = this.registry.get(type);
 
     if (!Ctor) {

@@ -638,7 +638,7 @@ export class CommunicationsCloudService {
     });
 
     const cloudProviders = await this.prisma.commCloudProvider.findMany({
-      where: { channel: 'SMS', isActive: true },
+      where: { channel: 'SMS', isActive: true, providerType: { in: ['zamtel', 'zamtel-bulk'] } },
       orderBy: { priority: 'asc' },
       select: { id: true, name: true, providerType: true, channel: true, isActive: true, priority: true, costPerMessage: true, currency: true },
     });
@@ -651,7 +651,13 @@ export class CommunicationsCloudService {
 
   async updateSchoolCommSettings(schoolId: string, dto: any) {
     const data: any = {};
-    if (dto.smsProvider) data.smsProvider = dto.smsProvider;
+    if (dto.smsProvider) {
+      const smsProvider = String(dto.smsProvider).toLowerCase().trim();
+      if (!['zamtel', 'zamtel-bulk'].includes(smsProvider)) {
+        throw new BadRequestException('Only Zamtel SMS providers are currently supported.');
+      }
+      data.smsProvider = smsProvider;
+    }
     if (dto.smsApiKey) data.smsApiKey = dto.smsApiKey;
     if (dto.smsApiSecret) data.smsApiSecret = dto.smsApiSecret;
     if (dto.smsSenderId) data.smsSenderId = dto.smsSenderId;

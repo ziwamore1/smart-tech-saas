@@ -11,9 +11,10 @@ import { SecurityAuditService } from './security-audit.service';
 import { PrismaModule } from '../prisma/prisma.module';
 import { EmailModule } from '../email/email.module';
 import { MessagingModule } from '../messaging/messaging.module';
+import { CommunicationsCloudModule } from '../communications-cloud/communications-cloud.module';
 
 @Module({
-  imports: [PrismaModule, EmailModule, MessagingModule],
+  imports: [PrismaModule, EmailModule, MessagingModule, CommunicationsCloudModule],
   controllers: [IdentityController],
   providers: [
     IdentityService,

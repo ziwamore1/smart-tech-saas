@@ -27,10 +27,15 @@ export default function PasswordHubPage() {
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [showUserDetail, setShowUserDetail] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 1 });
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deliveryChannel, setDeliveryChannel] = useState<'SMS' | 'EMAIL'>('SMS');
+  const [bulkLoading, setBulkLoading] = useState(false);
 
   useEffect(() => {
     loadUsers();
-  }, [roleFilter, statusFilter]);
+  }, [roleFilter, statusFilter, page]);
 
   const loadUsers = async () => {
     setLoading(true);
@@ -39,12 +44,43 @@ export default function PasswordHubPage() {
       if (roleFilter !== 'all') params.role = roleFilter;
       if (statusFilter !== 'all') params.accountStatus = statusFilter;
       if (search) params.search = search;
+      params.page = page;
+      params.limit = 25;
       const res = await identityApi.getPasswordHub(params);
-      setUsers(res.data?.data || res.data || []);
+      const rawPayload = res.data?.data ?? res.data ?? {};
+      const payload = Array.isArray(rawPayload)
+        ? { data: rawPayload, pagination: res.data?.pagination }
+        : rawPayload;
+      setUsers(payload.data || []);
+      if (payload.pagination) setPagination(payload.pagination);
+      setSelectedIds([]);
     } catch (error: any) {
       toast.error('Failed to load users');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const toggleSelected = (id: string, checked: boolean) => {
+    setSelectedIds((current) => checked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id));
+  };
+
+  const togglePageSelection = (checked: boolean) => {
+    setSelectedIds(checked ? users.map((row) => row.id) : []);
+  };
+
+  const handleBulkDelivery = async () => {
+    if (!selectedIds.length) return;
+    setBulkLoading(true);
+    try {
+      const response = await identityApi.bulkGenerateCredentials(selectedIds, deliveryChannel);
+      const result = response.data?.data || response.data || {};
+      toast.success(`Credentials processed: ${result.succeeded ?? 0} succeeded, ${result.failed ?? 0} failed`);
+      await loadUsers();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Bulk credential delivery failed');
+    } finally {
+      setBulkLoading(false);
     }
   };
 
@@ -224,6 +260,26 @@ export default function PasswordHubPage() {
       </Card>
 
       <Card>
+        <CardContent className="py-4 flex flex-wrap items-center gap-3">
+          <div className="font-medium text-sm">{selectedIds.length} selected</div>
+          <Select value={deliveryChannel} onValueChange={(value: 'SMS' | 'EMAIL') => setDeliveryChannel(value)}>
+            <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="SMS">Send by SMS</SelectItem>
+              <SelectItem value="EMAIL">Send by Email</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button onClick={handleBulkDelivery} disabled={!selectedIds.length || bulkLoading}>
+            {bulkLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
+            Send credentials
+          </Button>
+          <Button variant="outline" onClick={() => togglePageSelection(selectedIds.length !== users.length)} disabled={!users.length}>
+            {selectedIds.length === users.length ? 'Clear page' : 'Select page'}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader>
           <CardTitle>Account Overview</CardTitle>
           <CardDescription>{users.length} user(s) found</CardDescription>
@@ -233,6 +289,7 @@ export default function PasswordHubPage() {
             <table className="w-full min-w-[800px]">
               <thead>
                 <tr className="border-b text-left text-sm font-medium text-muted-foreground">
+                    <th className="pb-3 pr-4 whitespace-nowrap"><input type="checkbox" checked={users.length > 0 && selectedIds.length === users.length} onChange={(event) => togglePageSelection(event.target.checked)} /></th>
                     <th className="pb-3 pr-4 whitespace-nowrap">User</th>
                     <th className="pb-3 pr-4 whitespace-nowrap">Phone / Linked Children</th>
                   <th className="pb-3 pr-4 whitespace-nowrap">Roles</th>
@@ -259,6 +316,7 @@ export default function PasswordHubPage() {
                 ) : (
                   users.map((u) => (
                     <tr key={u.id} className="border-b hover:bg-muted/50 cursor-pointer" onClick={() => { setSelectedUser(u); setShowUserDetail(true); }}>
+                      <td className="py-3 pr-4" onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(u.id)} onChange={(event) => toggleSelected(u.id, event.target.checked)} /></td>
                       <td className="py-3 pr-4 whitespace-nowrap">
                         <div>
                           <div className="font-medium">{u.firstName} {u.lastName}</div>
@@ -379,6 +437,15 @@ export default function PasswordHubPage() {
           </div>
         </CardContent>
       </Card>
+
+      <div className="flex items-center justify-between text-sm text-muted-foreground">
+        <span>Showing {users.length} of {pagination.total} accounts</span>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)}>Previous</Button>
+          <span className="px-2 py-1">Page {page} of {pagination.totalPages}</span>
+          <Button variant="outline" size="sm" disabled={page >= pagination.totalPages || loading} onClick={() => setPage((current) => current + 1)}>Next</Button>
+        </div>
+      </div>
 
       <Dialog open={showUserDetail} onOpenChange={setShowUserDetail}>
         <DialogContent className="max-w-3xl">

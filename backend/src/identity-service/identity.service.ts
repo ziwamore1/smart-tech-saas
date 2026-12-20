@@ -10,6 +10,7 @@ import { SecurityAuditService } from './security-audit.service';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { normalizeZambianPhone, validateZambianPhone } from '../common/utils/phone.util';
+import { mapBounded } from '../common/utils/concurrency.util';
 
 @Injectable()
 export class IdentityService {
@@ -27,7 +28,7 @@ export class IdentityService {
   ) {}
 
   async getPasswordHubData(adminId: string, schoolId?: string, filters?: {
-    role?: string; search?: string; accountStatus?: string; schoolId?: string;
+    role?: string; search?: string; accountStatus?: string; schoolId?: string; page?: number; limit?: number;
   }) {
     const effectiveSchoolId = schoolId || filters?.schoolId || null;
 
@@ -61,23 +62,30 @@ export class IdentityService {
       });
     }
 
-    const users = await this.prisma.user.findMany({
-      where,
-      include: {
-        userRoles: { include: { role: true } },
-        schoolUsers: {
-          where: effectiveSchoolId ? { schoolId: effectiveSchoolId } : undefined,
-          include: {
-            SchoolRoleAssignment: { where: { isActive: true }, select: { role: true } },
+    const page = Math.max(1, Number(filters?.page) || 1);
+    const limit = Math.min(100, Math.max(10, Number(filters?.limit) || 25));
+    const [users, userTotal] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          userRoles: { include: { role: true } },
+          schoolUsers: {
+            where: effectiveSchoolId ? { schoolId: effectiveSchoolId } : undefined,
+            include: {
+              SchoolRoleAssignment: { where: { isActive: true }, select: { role: true } },
+            },
           },
+          userCredentials: { orderBy: { generatedAt: 'desc' }, take: 1 },
+          credentialDeliveries: { orderBy: { createdAt: 'desc' }, take: 1 },
+          loginSessions: { where: { isActive: true }, select: { id: true, lastActivity: true, deviceType: true } },
+          deviceSessions: { where: { isActive: true }, select: { id: true, deviceName: true, lastUsedAt: true, deviceType: true } },
         },
-        userCredentials: { orderBy: { generatedAt: 'desc' }, take: 1 },
-        credentialDeliveries: { orderBy: { createdAt: 'desc' }, take: 1 },
-        loginSessions: { where: { isActive: true }, select: { id: true, lastActivity: true, deviceType: true } },
-        deviceSessions: { where: { isActive: true }, select: { id: true, deviceName: true, lastUsedAt: true, deviceType: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.user.count({ where }),
+    ]);
 
     const parentRecords = await this.prisma.parent.findMany({
       where: effectiveSchoolId ? { schoolId: effectiveSchoolId } : undefined,
@@ -196,7 +204,16 @@ export class IdentityService {
         };
       });
 
-    return [...mappedUsers, ...parentOnly];
+    const data = page === 1 ? [...mappedUsers, ...parentOnly] : mappedUsers;
+    return {
+      data,
+      pagination: {
+        page,
+        limit,
+        total: userTotal + parentOnly.length,
+        totalPages: Math.max(1, Math.ceil((userTotal + parentOnly.length) / limit)),
+      },
+    };
   }
 
   async generateAndDeliverCredentials(
@@ -220,7 +237,7 @@ export class IdentityService {
     });
     if (normalizedRole === 'parent' || parentRecord) {
       if (!parentRecord) throw new BadRequestException('This parent login is not linked to a parent record. Link it to the parent and children before sending credentials.');
-      return this.deliverParentCredentialsBySms(parentRecord.id, adminId, user.schoolId || undefined);
+      return this.deliverParentCredentialsBySms(parentRecord.id, adminId, user.schoolId || undefined, channel === 'EMAIL' ? 'EMAIL' : 'SMS');
     }
     if (channel === 'SMS' && !normalizeZambianPhone(user.phone)) {
       const reason = 'The account has no valid mobile number. Update the phone number before sending SMS credentials. No SMS was sent.';
@@ -310,6 +327,7 @@ export class IdentityService {
       schoolUrl,
       channel,
       email: user.email || undefined,
+      schoolId: user.schoolId || undefined,
     });
 
     await this.prisma.user.update({
@@ -415,7 +433,7 @@ export class IdentityService {
     for (const parent of validParents) {
       const phone = normalizeZambianPhone(parent.phone)!;
       const parentUser = await this.ensureParentUser(parent);
-      const sendResult = await this.credentialDeliveryService.sendSmsMessage(phone, message);
+       const sendResult = await this.credentialDeliveryService.sendSmsMessage(phone, message, student.schoolId);
       const status = sendResult.success ? 'STUDENT_CREDENTIALS_DELIVERED' : 'STUDENT_CREDENTIALS_FAILED';
       const errorMessage = sendResult.error || null;
       await this.prisma.parentCredentialDelivery.create({
@@ -453,7 +471,7 @@ export class IdentityService {
     });
   }
 
-  async deliverParentCredentialsBySms(parentId: string, requestedById: string, schoolId?: string) {
+  async deliverParentCredentialsBySms(parentId: string, requestedById: string, schoolId?: string, channel: 'SMS' | 'EMAIL' = 'SMS') {
     const parent = await this.prisma.parent.findFirst({
       where: { id: parentId, ...(schoolId ? { schoolId } : {}) },
       include: {
@@ -464,7 +482,7 @@ export class IdentityService {
     if (!parent) throw new NotFoundException('Parent record not found');
 
     const phoneCheck = validateZambianPhone(parent.phone || parent.user?.phone);
-    if (!phoneCheck.normalized) {
+    if (channel === 'SMS' && !phoneCheck.normalized) {
       const guidance = phoneCheck.status === 'MISSING'
         ? 'No SMS was sent because the parent has no phone number. Request a correct mobile number through the linked child.'
         : 'No SMS was sent because the parent phone number is invalid. Request the correct mobile number through the linked child.';
@@ -473,6 +491,9 @@ export class IdentityService {
         data: { parentId, requestedById: await this.getCredentialActorUserId(requestedById), recipientPhone: parent.phone, status: 'BLOCKED_INVALID_PHONE', errorMessage: guidance, childCount: parent.children.length },
       });
       return { success: false, blocked: true, deliveryStatus: 'BLOCKED_INVALID_PHONE', parentId, phoneStatus: phoneCheck.status, guidance };
+    }
+    if (channel === 'EMAIL' && (!parent.email || parent.email.endsWith('@internal.smarttech.edu'))) {
+      return { success: false, blocked: true, deliveryStatus: 'BLOCKED_INVALID_EMAIL', parentId, guidance: 'No valid parent email address is available for email delivery.' };
     }
 
     const parentUser = await this.ensureParentUser(parent);
@@ -532,20 +553,58 @@ export class IdentityService {
       `Login: ${loginUrl}`,
       'Change each password after first login. Keep this message private.',
     ].join('\n');
-    const delivered = await this.credentialDeliveryService.sendParentBundleSms({
-      parentUserId: parentUpdated.id,
-      parentId: parent.id,
-      requestedById: await this.getCredentialActorUserId(requestedById),
-      to: phoneCheck.normalized,
-      message,
-      childCount: generatedChildren.length,
-      parentCredentialId: parentCredential.id,
-    });
+    const delivered = channel === 'EMAIL'
+      ? await this.credentialDeliveryService.sendParentBundleEmail({
+          parentUserId: parentUpdated.id,
+          parentEmail: parent.email,
+          parentName: `${parent.firstName} ${parent.lastName}`,
+          parentUsername,
+          parentPassword: parentGenerated.password,
+          children: generatedChildren.map(({ student, username, password }) => ({
+            name: `${student.firstName} ${student.lastName}`,
+            username,
+            password,
+          })),
+          schoolName: school?.name,
+          loginUrl,
+        })
+      : await this.credentialDeliveryService.sendParentBundleSms({
+          parentUserId: parentUpdated.id,
+          parentId: parent.id,
+          requestedById: await this.getCredentialActorUserId(requestedById),
+          to: phoneCheck.normalized,
+          message,
+          childCount: generatedChildren.length,
+          parentCredentialId: parentCredential.id,
+          schoolId: parent.schoolId,
+        });
+    if (channel === 'EMAIL') {
+      await this.prisma.parentCredentialDelivery.create({
+        data: {
+          parentId: parent.id,
+          requestedById: await this.getCredentialActorUserId(requestedById),
+          channel: 'EMAIL',
+          status: delivered.success ? 'DELIVERED' : 'FAILED',
+          errorMessage: delivered.error,
+          messageId: delivered.messageId,
+          childCount: generatedChildren.length,
+          deliveredAt: delivered.success ? new Date() : undefined,
+        },
+      });
+      await this.prisma.parent.update({
+        where: { id: parent.id },
+        data: {
+          credentialDeliveryStatus: delivered.success ? 'DELIVERED' : 'FAILED',
+          credentialDeliveryError: delivered.error || null,
+          credentialDeliveryUpdatedAt: new Date(),
+        },
+      });
+    }
     const deliveryStatus = delivered.success ? 'DELIVERED' : 'FAILED';
     await this.prisma.userCredential.updateMany({ where: { id: { in: [parentCredential.id, ...generatedChildren.map(child => child.credentialId)] } }, data: { deliveryStatus, ...(delivered.success ? { deliveredAt: new Date() } : {}) } });
     for (const child of generatedChildren) {
       await this.prisma.credentialDeliveryLog.create({
-        data: { userId: child.user.id, userCredentialId: child.credentialId, channel: 'SMS', recipient: phoneCheck.normalized, status: deliveryStatus, messageId: delivered.messageId, errorMessage: delivered.error },
+        data: { userId: child.user.id, userCredentialId: child.credentialId, channel, recipient: channel === 'EMAIL' ? parent.email : phoneCheck.normalized, status: deliveryStatus, messageId: delivered.messageId, errorMessage: delivered.error },
       });
     }
     await this.securityAuditService.log({ userId: parentUpdated.id, action: 'PARENT_BUNDLED_CREDENTIALS_SENT', details: `Parent and ${generatedChildren.length} linked child credential(s) ${deliveryStatus.toLowerCase()} by ${requestedById}` });
@@ -600,15 +659,16 @@ export class IdentityService {
     adminId: string,
     channel: 'SMS' | 'EMAIL' | 'WHATSAPP' = 'EMAIL',
   ) {
-    const results = [];
-    for (const userId of userIds) {
+    const results = await mapBounded(userIds, async (userId) => {
       try {
-        const result = await this.generateAndDeliverCredentials(userId, adminId, channel);
-        results.push({ userId, success: true, ...result });
+        const result = userId.startsWith('parent:')
+          ? await this.deliverParentCredentialsBySms(userId.slice('parent:'.length), adminId, undefined, channel === 'EMAIL' ? 'EMAIL' : 'SMS')
+          : await this.generateAndDeliverCredentials(userId, adminId, channel);
+        return { userId, success: true, ...result };
       } catch (error: any) {
-        results.push({ userId, success: false, error: error.message });
+        return { userId, success: false, error: error.message };
       }
-    }
+    }, 3);
     return { total: userIds.length, succeeded: results.filter(r => r.success).length, failed: results.filter(r => !r.success).length, results };
   }
 
@@ -629,7 +689,7 @@ export class IdentityService {
     if (role.toLowerCase() === 'parent') {
       const parent = await this.prisma.parent.findFirst({ where: { OR: [{ userId }, { email: user.email }], ...(user.schoolId ? { schoolId: user.schoolId } : {}) } });
       if (!parent) throw new BadRequestException('Parent account is not linked to a parent contact record.');
-      return this.deliverParentCredentialsBySms(parent.id, adminId, user.schoolId || undefined);
+      return this.deliverParentCredentialsBySms(parent.id, adminId, user.schoolId || undefined, 'SMS');
     }
     const generatedPassword = this.passwordGenService.generateRoleBasedPassword(role);
     const hashedPassword = await bcrypt.hash(generatedPassword.password, 10);

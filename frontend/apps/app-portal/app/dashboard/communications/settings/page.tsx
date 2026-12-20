@@ -16,11 +16,6 @@ const providerOptions = {
   sms: [
     { value: 'zamtel', label: 'Zamtel (Standard API)' },
     { value: 'zamtel-bulk', label: 'Zamtel Bulk SMS (zamtel-smsjs)' },
-    { value: 'beem', label: 'Beem Africa' },
-    { value: 'airtel', label: 'Airtel' },
-    { value: 'mtn', label: 'MTN' },
-    { value: 'twilio', label: 'Twilio' },
-    { value: 'custom_sms', label: 'Custom SMS Gateway' },
   ],
   whatsapp: [
     { value: 'beem_whatsapp', label: 'Beem WhatsApp' },
@@ -62,7 +57,7 @@ export default function SchoolCommunicationSettingsPage() {
   useEffect(() => {
     if (settings) {
       setForm({
-        smsProvider: settings.smsProvider || 'beem',
+        smsProvider: ['zamtel', 'zamtel-bulk'].includes(settings.smsProvider) ? settings.smsProvider : 'zamtel',
         smsApiKey: settings.smsApiKey || '',
         smsApiSecret: settings.smsApiSecret || '',
         smsSenderId: settings.smsSenderId || '',

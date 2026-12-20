@@ -90,14 +90,9 @@ export class RoutingEngineService {
 
     const providerType = settings.smsProvider.toLowerCase().trim();
 
-    if (providerType === 'twilio' || providerType === 'beem') {
-      return {
-        providerId: `env:${providerType}`,
-        providerName: providerType.charAt(0).toUpperCase() + providerType.slice(1),
-        strategy: RoutingStrategy.SCHOOL_PREFERRED,
-        reason: `School ${schoolId} SMS provider: ${providerType} (credentials from CommunicationSettings)`,
-        confidence: 1.0,
-      };
+    if (providerType !== 'zamtel' && providerType !== 'zamtel-bulk') {
+      this.logger.warn(`Ignoring disabled SMS provider ${providerType} for school ${schoolId}; only Zamtel is enabled.`);
+      return null;
     }
 
     const cloudProvider = await this.prisma.commCloudProvider.findFirst({
@@ -264,24 +259,13 @@ export class RoutingEngineService {
       throw new Error(`No active providers found for channel: ${channel}`);
     }
 
-    const twilioSid = this.configService.get<string>('TWILIO_ACCOUNT_SID');
-    if (twilioSid) {
+    const zamtelKey = this.configService.get<string>('ZAMTEL_API_KEY');
+    if (zamtelKey) {
       return {
-        providerId: 'env:twilio',
-        providerName: 'Twilio',
+        providerId: 'env:zamtel',
+        providerName: 'Zamtel',
         strategy: RoutingStrategy.PRIORITY_BASED,
-        reason: 'Env-configured fallback (Twilio)',
-        confidence: 0.7,
-      };
-    }
-
-    const beemKey = this.configService.get<string>('BEEM_API_KEY');
-    if (beemKey) {
-      return {
-        providerId: 'env:beem',
-        providerName: 'Beem',
-        strategy: RoutingStrategy.PRIORITY_BASED,
-        reason: 'Env-configured fallback (Beem)',
+        reason: 'Env-configured fallback (Zamtel)',
         confidence: 0.7,
       };
     }

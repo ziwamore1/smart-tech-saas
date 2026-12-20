@@ -29,9 +29,11 @@ export class IdentityController {
     @Query('search') search?: string,
     @Query('accountStatus') accountStatus?: string,
     @Query('schoolId') schoolId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
     const adminSchoolId = req.user.type === 'super_admin' ? schoolId : req.user.schoolId;
-    return this.identityService.getPasswordHubData(req.user.id, adminSchoolId, { role, search, accountStatus, schoolId });
+    return this.identityService.getPasswordHubData(req.user.id, adminSchoolId, { role, search, accountStatus, schoolId, page: Number(page) || 1, limit: Number(limit) || 25 });
   }
 
   // ============ CREDENTIAL MANAGEMENT ============

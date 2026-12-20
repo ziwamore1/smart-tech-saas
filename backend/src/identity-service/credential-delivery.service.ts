@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
 import { UnifiedMessagingService } from '../messaging/unified-messaging.service';
+import { SmsProviderFactory } from '../communications-cloud/providers/sms/sms-provider.factory';
 import { normalizeZambianPhone } from '../common/utils/phone.util';
 
 export interface DeliveryOptions {
@@ -17,6 +18,7 @@ export interface DeliveryOptions {
   schoolUrl?: string;
   channel: 'SMS' | 'EMAIL' | 'WHATSAPP';
   email?: string;
+  schoolId?: string;
 }
 
 export interface BundledCredentialOptions {
@@ -34,6 +36,7 @@ export interface BundledCredentialOptions {
   schoolUrl?: string;
   channel: 'SMS' | 'EMAIL' | 'WHATSAPP' | 'BUNDLED';
   parentUserEmail?: string;
+  schoolId?: string;
 }
 
 @Injectable()
@@ -44,6 +47,7 @@ export class CredentialDeliveryService {
     private prisma: PrismaService,
     private emailService: EmailService,
     private unifiedMessaging: UnifiedMessagingService,
+    private smsProviderFactory: SmsProviderFactory,
   ) {}
 
   private getLoginUrl(schoolUrl?: string): string {
@@ -83,6 +87,7 @@ export class CredentialDeliveryService {
             recipientName,
             schoolUrl,
             email: email || recipientEmail,
+            schoolId: options.schoolId,
           });
           break;
 
@@ -158,11 +163,14 @@ export class CredentialDeliveryService {
     }
   }
 
-  async sendSmsMessage(to: string, message: string) {
+  async sendSmsMessage(to: string, message: string, schoolId?: string) {
     const recipient = normalizeZambianPhone(to);
     if (!recipient) return { success: false, error: 'Phone number is missing or invalid. No SMS was sent.' };
-    const result = await this.unifiedMessaging.sendSMS(recipient, message);
-    if (!result.success) return { success: false, error: result.error || 'SMS provider failed to deliver the message.' };
+    if (!schoolId) return { success: false, error: 'No school context is available for Zamtel SMS delivery.' };
+    const provider = await this.smsProviderFactory.getSchoolSmsProvider(schoolId);
+    if (!provider) return { success: false, error: 'Zamtel SMS is not configured or enabled for this school.' };
+    const result = await provider.send({ to: recipient, body: message });
+    if (!result.success) return { success: false, error: result.error || 'Zamtel SMS failed to deliver the message.' };
     return { success: true, messageId: result.messageId };
   }
 
@@ -174,11 +182,12 @@ export class CredentialDeliveryService {
     message: string;
     childCount: number;
     parentCredentialId?: string;
+    schoolId?: string;
   }) {
     const recipient = normalizeZambianPhone(input.to);
     if (!recipient) return { success: false, error: 'Parent phone number is missing or invalid. No SMS was sent.' };
     try {
-      const result = await this.unifiedMessaging.sendSMS(recipient, input.message);
+      const result = await this.sendSmsMessage(recipient, input.message, input.schoolId);
       const success = Boolean(result.success);
       const errorMessage = success ? null : result.error || 'SMS provider failed to deliver the message.';
       await this.prisma.parentCredentialDelivery.create({
@@ -221,6 +230,48 @@ export class CredentialDeliveryService {
     } catch (error: any) {
       await this.recordParentDeliveryFailure(input.parentUserId, recipient, 'FAILED', error?.message || String(error), input.parentId, input.requestedById, input.childCount);
       return { success: false, error: error?.message || 'SMS delivery failed.' };
+    }
+  }
+
+  async sendParentBundleEmail(input: {
+    parentUserId: string;
+    parentEmail: string;
+    parentName: string;
+    parentUsername: string;
+    parentPassword: string;
+    children: Array<{ name: string; username: string; password: string }>;
+    schoolName?: string;
+    loginUrl: string;
+  }) {
+    if (!input.parentEmail || input.parentEmail.endsWith('@internal.smarttech.edu')) {
+      return { success: false, error: 'A valid parent email address is required for email delivery.' };
+    }
+    const childRows = input.children.length
+      ? input.children.map((child) => `<li><strong>${child.name}</strong>: ${child.username} / ${child.password}</li>`).join('')
+      : '<li>No linked children are currently available.</li>';
+    const html = `
+      <div style="font-family:Arial,sans-serif;color:#172033;max-width:640px">
+        <h2 style="color:#1d4ed8">Smart Tech login credentials</h2>
+        <p>Hello ${input.parentName},</p>
+        <p>Your parent portal credentials and the credentials for your linked children are below.</p>
+        <p><strong>Parent username:</strong> ${input.parentUsername}<br/><strong>Parent password:</strong> ${input.parentPassword}</p>
+        <p><strong>Linked children</strong></p><ul>${childRows}</ul>
+        <p><a href="${input.loginUrl}">Open the portal</a></p>
+        <p><strong>Security:</strong> change the passwords after first login and do not share them.</p>
+      </div>`;
+    try {
+      const messageId = `credential-email-${Date.now()}`;
+      await this.emailService.sendMail(input.parentEmail, `Smart Tech portal credentials${input.schoolName ? ` - ${input.schoolName}` : ''}`, html);
+      await this.prisma.credentialDeliveryLog.create({
+        data: { userId: input.parentUserId, channel: 'EMAIL', recipient: input.parentEmail, status: 'DELIVERED', messageId, deliveredAt: new Date() },
+      });
+      return { success: true, messageId };
+    } catch (error: any) {
+      const errorMessage = error?.message || 'Email delivery failed.';
+      await this.prisma.credentialDeliveryLog.create({
+        data: { userId: input.parentUserId, channel: 'EMAIL', recipient: input.parentEmail, status: 'FAILED', errorMessage },
+      });
+      return { success: false, error: errorMessage };
     }
   }
 
@@ -431,6 +482,7 @@ export class CredentialDeliveryService {
     studentPassword: string;
     loginUrl: string;
     parentUserEmail?: string;
+    schoolId?: string;
   }): Promise<string> {
     const message =
       `Hello ${data.parentName},\n\n` +
@@ -438,7 +490,7 @@ export class CredentialDeliveryService {
       (data.parentUserEmail ? `You can also login with email: ${data.parentUserEmail}\n\n` : '\n') +
       `Student (${data.studentName}) account: User: ${data.studentUsername}, Pass: ${data.studentPassword}\n\n` +
       `Login: ${data.loginUrl}\n\nChange passwords on first login. - SmartTech`;
-    const result = await this.sendSmsMessage(data.to, message);
+    const result = await this.sendSmsMessage(data.to, message, data.schoolId);
     if (!result.success) throw new Error(result.error || 'SMS delivery failed');
     if (!result.messageId) throw new Error('SMS provider did not return a delivery reference.');
     return result.messageId;
@@ -448,7 +500,7 @@ export class CredentialDeliveryService {
     void options;
     return { success: false, error: 'Student credentials cannot be sent directly to students. Deliver them to linked parents with validated mobile numbers through Password Hub.' };
 
-    const { channel, recipientEmail, username, password, recipientName, role, schoolName, schoolUrl, email } = options;
+    const { channel, recipientEmail, recipientPhone, username, password, recipientName, role, schoolName, schoolUrl, email } = options;
     const loginUrl = this.getLoginUrl(schoolUrl);
 
     try {
@@ -774,11 +826,12 @@ export class CredentialDeliveryService {
     recipientName: string;
     schoolUrl?: string;
     email?: string;
+    schoolId?: string;
   }): Promise<string> {
     const loginUrl = this.getLoginUrl(data.schoolUrl);
     const emailNote = data.email ? ` You can also login with email: ${data.email}.` : '';
     const message = `Welcome ${data.recipientName}! Your SmartTech account has been created. Username: ${data.username}, Password: ${data.password}.${emailNote} Login at: ${loginUrl}. Please change your password on first login.`;
-    const result = await this.sendSmsMessage(data.to, message);
+    const result = await this.sendSmsMessage(data.to, message, data.schoolId);
     if (!result.success) throw new Error(result.error || 'SMS delivery failed');
     if (!result.messageId) throw new Error('SMS provider did not return a delivery reference.');
     return result.messageId;
