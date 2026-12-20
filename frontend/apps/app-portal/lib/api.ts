@@ -388,21 +388,125 @@ export const classSubjectApi = {
   getAll: () => api.get('/class-subjects'),
   getByClass: (classId: string, termId?: string) => api.get(`/class-subjects/class/${classId}${termId ? `?termId=${termId}` : ''}`),
   getBySubject: (subjectId: string) => api.get(`/class-subjects/subject/${subjectId}`),
-  add: (data: { classId: string; subjectId: string }) => api.post('/class-subjects', data),
+  add: (data: { classId: string; subjectId: string; isCore?: boolean; isActive?: boolean; sortOrder?: number; academicYearId?: string | null }) => api.post('/class-subjects', data),
   updateType: (classSubjectId: string, isCore: boolean) => api.patch(`/class-subjects/record/${classSubjectId}/type`, { isCore }),
+  updateConfig: (classSubjectId: string, data: { isCore?: boolean; isActive?: boolean; sortOrder?: number; academicYearId?: string | null }) =>
+    api.patch(`/class-subjects/record/${classSubjectId}/config`, data),
   remove: (classId: string, subjectId: string) => api.delete(`/class-subjects/${classId}/${subjectId}`),
 };
 
 export const studentSubjectApi = {
   getByStudent: (studentId: string) => api.get(`/student-subjects/student/${studentId}`),
-  getByClass: (classId: string) => api.get(`/student-subjects/class/${classId}`),
-  getMissing: (classId: string) => api.get(`/student-subjects/class/${classId}/missing`),
+  getByClass: (classId: string, academicYearId?: string) =>
+    api.get(`/student-subjects/class/${classId}`, { params: academicYearId ? { academicYearId } : undefined }),
+  getMissing: (classId: string, academicYearId?: string) =>
+    api.get(`/student-subjects/class/${classId}/missing`, { params: academicYearId ? { academicYearId } : undefined }),
+  getConfig: (classId: string, academicYearId?: string) =>
+    api.get(`/student-subjects/config/${classId}`, { params: academicYearId ? { academicYearId } : undefined }),
+  getOverview: (classId: string, params?: { academicYearId?: string; search?: string; status?: string }) =>
+    api.get(`/student-subjects/overview/${classId}`, { params }),
+  getDetail: (studentId: string, classId: string, academicYearId?: string) =>
+    api.get(`/student-subjects/detail/${studentId}`, {
+      params: { classId, ...(academicYearId ? { academicYearId } : {}) },
+    }),
+  getHistory: (studentId: string, classId?: string) =>
+    api.get(`/student-subjects/history/${studentId}`, { params: classId ? { classId } : undefined }),
   assign: (data: { studentId: string; subjectIds: string[]; classId: string; academicYearId?: string }) =>
     api.post('/student-subjects/assign', data),
   bulkAssign: (data: { classId: string; assignments: Array<{ studentId: string; subjectIds: string[] }>; academicYearId?: string }) =>
-    api.post('/student-subjects/bulk-assign', data),
-  unassign: (studentId: string, subjectId: string, classId: string) =>
-    api.delete(`/student-subjects?studentId=${studentId}&subjectId=${subjectId}&classId=${classId}`),
+    api.post('/student-subjects/bulk-assign', data, { timeout: 180000 }),
+  editDetail: (
+    studentId: string,
+    data: {
+      classId: string;
+      optionalSubjectIds: string[];
+      academicYearId?: string;
+      reason?: string;
+      overrideCompulsoryRemoval?: boolean;
+      removeCompulsorySubjectId?: string;
+    },
+  ) => api.patch(`/student-subjects/detail/${studentId}`, data),
+  bulkOperation: (
+    classId: string,
+    data: {
+      operation:
+        | 'SET_OPTIONAL'
+        | 'ADD_OPTIONAL'
+        | 'REMOVE_OPTIONAL'
+        | 'CLEAR_OPTIONAL'
+        | 'COPY_FROM_STUDENT'
+        | 'RECONCILE_COMPULSORY';
+      studentIds?: string[];
+      subjectIds?: string[];
+      sourceStudentId?: string;
+      academicYearId?: string;
+      reason?: string;
+      dryRun?: boolean;
+    },
+  ) => api.post('/student-subjects/bulk-operation', { classId, ...data }, { timeout: 180000 }),
+  reconcile: (
+    classId: string,
+    data: {
+      academicYearId?: string;
+      addMissingCompulsory?: boolean;
+      resolveDuplicates?: boolean;
+      removeNotOffered?: boolean;
+      studentIds?: string[];
+      dryRun?: boolean;
+      reason?: string;
+    },
+  ) => api.post(`/student-subjects/reconcile/${classId}`, data, { timeout: 180000 }),
+  diagnose: (classId: string, academicYearId?: string) =>
+    api.get(`/student-subjects/diagnostics/${classId}`, { params: academicYearId ? { academicYearId } : undefined }),
+  unassign: (
+    studentId: string,
+    subjectId: string,
+    classId: string,
+    options?: { academicYearId?: string; reason?: string; override?: boolean },
+  ) =>
+    api.delete('/student-subjects', {
+      params: {
+        studentId,
+        subjectId,
+        classId,
+        ...(options?.academicYearId ? { academicYearId: options.academicYearId } : {}),
+        ...(options?.reason ? { reason: options.reason } : {}),
+        ...(options?.override ? { override: 'true' } : {}),
+      },
+    }),
+};
+
+export const academicTransitionApi = {
+  preview: (data: {
+    fromAcademicYearId: string;
+    toAcademicYearId: string;
+    options?: Record<string, any>;
+    [key: string]: any;
+  }) => api.post('/academic-transition/preview', data, { timeout: 180000 }),
+  execute: (batchId: string, data?: { wait?: boolean }) =>
+    api.post(`/academic-transition/${batchId}/execute`, data || {}, { timeout: 180000 }),
+  retry: (batchId: string, data?: { wait?: boolean }) =>
+    api.post(`/academic-transition/${batchId}/retry`, data || {}, { timeout: 180000 }),
+  cancel: (batchId: string) => api.post(`/academic-transition/${batchId}/cancel`),
+  getBatches: (params?: { fromAcademicYearId?: string; toAcademicYearId?: string }) =>
+    api.get('/academic-transition/batches', { params }),
+  getBatch: (batchId: string) => api.get(`/academic-transition/batches/${batchId}`),
+  getReport: (batchId: string) => api.get(`/academic-transition/batches/${batchId}/report`),
+  manualPreview: (data: Record<string, any>) =>
+    api.post('/academic-transition/manual/preview', data, { timeout: 180000 }),
+  manualExecute: (batchId: string) =>
+    api.post(`/academic-transition/manual/${batchId}/execute`, {}, { timeout: 180000 }),
+  getStudentHistory: (studentId: string) => api.get(`/academic-transition/students/${studentId}/history`),
+  updateStudentFlags: (
+    studentId: string,
+    data: { promotionRequiresReview?: boolean; repeatRequested?: boolean },
+  ) => api.patch(`/academic-transition/students/${studentId}/flags`, data),
+  getGraduated: (academicYearId?: string) =>
+    api.get('/academic-transition/graduated', { params: academicYearId ? { academicYearId } : undefined }),
+  getClassProgression: () => api.get('/academic-transition/class-progression'),
+  updateClassProgression: (
+    items: Array<{ classId: string; nextClassId?: string | null; isFinalClass?: boolean; progressionGroup?: string | null }>,
+  ) => api.patch('/academic-transition/class-progression', { items }),
 };
 
 export const termApi = {

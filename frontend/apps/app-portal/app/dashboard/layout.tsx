@@ -290,6 +290,22 @@ const regularNav: NavItem[] = [
     typeRoles: ROLE_MAP.teaching,
     institutionTypes: ['PRIMARY_SCHOOL', 'SECONDARY_SCHOOL', 'ADVANCED_SECONDARY']
   },
+  {
+    name: 'Student Subjects',
+    href: '/dashboard/student-subjects',
+    icon: 'fa-table',
+    color: '#6366f1',
+    typeRoles: ROLE_MAP.teaching,
+    institutionTypes: ['PRIMARY_SCHOOL', 'SECONDARY_SCHOOL', 'ADVANCED_SECONDARY', 'COLLEGE', 'UNIVERSITY']
+  },
+  {
+    name: 'Academic Transition',
+    href: '/dashboard/academic-transitions',
+    icon: 'fa-graduation-cap',
+    color: '#ea6645',
+    typeRoles: ROLE_MAP.supervision,
+    institutionTypes: ['PRIMARY_SCHOOL', 'SECONDARY_SCHOOL', 'ADVANCED_SECONDARY', 'COLLEGE', 'UNIVERSITY']
+  },
   { 
     name: 'Class List', 
     href: '/dashboard/class-list', 

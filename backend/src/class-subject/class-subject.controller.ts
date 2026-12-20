@@ -12,12 +12,25 @@ export class ClassSubjectController {
   @Post()
   @Roles('Director')
   async addSubject(
-    @Body() body: { classId: string; subjectId: string },
+    @Body()
+    body: {
+      classId: string;
+      subjectId: string;
+      isCore?: boolean;
+      isActive?: boolean;
+      sortOrder?: number;
+      academicYearId?: string | null;
+    },
     @Req() req: any,
   ) {
     try {
       console.log('Add subject to class:', body, 'User:', req.user?.id);
-      return await this.service.addSubjectToClass(body.classId, body.subjectId, req.user.schoolId);
+      return await this.service.addSubjectToClass(body.classId, body.subjectId, req.user.schoolId, {
+        isCore: body.isCore,
+        isActive: body.isActive,
+        sortOrder: body.sortOrder,
+        academicYearId: body.academicYearId,
+      });
     } catch (error) {
       console.error('Add subject error:', error);
       throw new HttpException(error.message || 'Failed to add subject', HttpStatus.BAD_REQUEST);
@@ -48,6 +61,22 @@ export class ClassSubjectController {
     @Req() req: any,
   ) {
     return this.service.updateSubjectType(classId, subjectId, Boolean(body.isCore), req.user.schoolId);
+  }
+
+  @Patch('record/:id/config')
+  @Roles('Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'Deputy', 'HOD')
+  async updateConfig(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      isCore?: boolean;
+      isActive?: boolean;
+      sortOrder?: number;
+      academicYearId?: string | null;
+    },
+    @Req() req: any,
+  ) {
+    return this.service.updateClassSubjectConfig(id, req.user.schoolId, body ?? {});
   }
 
   @Patch('record/:id/type')

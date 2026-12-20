@@ -99,6 +99,7 @@ import { ResultsSmsModule } from './results-sms/results-sms.module';
 import { HolidayModule } from './holiday/holiday.module';
 import { ReportEngineModule } from './report-engine/report-engine.module';
 import { StudentSubjectModule } from './student-subject/student-subject.module';
+import { AcademicTransitionModule } from './academic-transition/academic-transition.module';
 import { StampEngineModule } from './stamp-engine/stamp-engine.module';
 import { TeacherAnalyticsModule } from './teacher-analytics/teacher-analytics.module';
 import { BusinessCalendarModule } from './business-calendar/business-calendar.module';
@@ -208,6 +209,7 @@ import { getRedisConnectionOptions } from './queues/redis.config';
     HolidayModule,
     ReportEngineModule,
     StudentSubjectModule,
+    AcademicTransitionModule,
     StampEngineModule,
     TeacherAnalyticsModule,
     BusinessCalendarModule,

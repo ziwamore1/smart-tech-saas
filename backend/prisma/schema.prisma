@@ -354,6 +354,9 @@ model School {
   reportRequestTargets            ReportRequestTarget[]
   reportSubmissions               ReportSubmission[]
   reportApprovalSnapshots         ReportApprovalSnapshot[]
+  academicYearTransitions         AcademicYearTransition[]
+  studentPromotions               StudentPromotion[]
+  studentSubjectHistory           StudentSubjectHistory[]
 
   @@index([institutionTypeId])
   @@index([isActive])
@@ -423,6 +426,12 @@ model AcademicYear {
   resultEntryPermissions  ResultEntryPermission[]
   businessCalendars       SchoolBusinessCalendar[]
   calendarActivities      CalendarActivity[]
+  transitionsFrom         AcademicYearTransition[] @relation("TransitionFromYear")
+  transitionsTo           AcademicYearTransition[] @relation("TransitionToYear")
+  promotionsFrom          StudentPromotion[] @relation("PromotionFromYear")
+  promotionsTo            StudentPromotion[] @relation("PromotionToYear")
+  subjectHistory          StudentSubjectHistory[]
+  classSubjects           ClassSubject[]
 
   @@index([schoolId])
   @@index([isCurrent])
@@ -582,6 +591,9 @@ model User {
   calendarNotificationRecipients CalendarNotificationDelivery[]
   calendarGoalsResponsible       CalendarGoal[]
   calendarActivityTimelines      CalendarActivityTimeline[]
+  academicTransitionsInitiated   AcademicYearTransition[] @relation("AcademicTransitionInitiatedBy")
+  studentPromotionsProcessed     StudentPromotion[] @relation("StudentPromotionProcessedBy")
+  subjectHistoryChanges          StudentSubjectHistory[] @relation("StudentSubjectHistoryChangedBy")
 
   @@index([schoolId])
   @@index([isActive])
@@ -644,6 +656,14 @@ model Class {
   classTeacherId                String?
   includeDigitalStamp           Boolean?
   includeDigitalSignature       Boolean?
+  progressionGroup              String?
+  nextClassId                   String?
+  isFinalClass                  Boolean                        @default(false)
+  nextClass                     Class?                         @relation("ClassProgression", fields: [nextClassId], references: [id], onDelete: SetNull)
+  previousClasses               Class[]                        @relation("ClassProgression")
+  promotionsFrom                StudentPromotion[]             @relation("PromotionFromClass")
+  promotionsTo                  StudentPromotion[]             @relation("PromotionToClass")
+  subjectHistory                StudentSubjectHistory[]
   levelType                     LevelType                      @relation(fields: [levelTypeId], references: [id])
   gradingSystem                 GradingSystem?                 @relation(fields: [gradingSystemId], references: [id])
   reportTemplate                ReportTemplate?                @relation(fields: [reportTemplateId], references: [id], onDelete: SetNull)
@@ -677,6 +697,8 @@ model Class {
   studentLeadershipAppointments StudentLeadershipAppointment[]
 
   @@index([reportTemplateId])
+  @@index([schoolId, progressionGroup])
+  @@index([nextClassId])
 }
 
 model Subject {
@@ -728,6 +750,7 @@ model Subject {
   CurriculumCoverage         CurriculumCoverage[]
   compositeSubjectComponents CompositeSubjectComponent[]
   studentSubjects            StudentSubject[]
+  subjectHistory             StudentSubjectHistory[]
   resultEntryPermissions     ResultEntryPermission[]
 
   @@unique([name, code, schoolId])
@@ -735,18 +758,55 @@ model Subject {
 }
 
 model ClassSubject {
-  id        String  @id @default(uuid())
-  classId   String
-  subjectId String
-  schoolId  String
-  isCore    Boolean @default(true)
-  class     Class   @relation(fields: [classId], references: [id])
-  school    School  @relation(fields: [schoolId], references: [id])
-  subject   Subject @relation(fields: [subjectId], references: [id])
+  id             String        @id @default(uuid())
+  classId        String
+  subjectId      String
+  schoolId       String
+  isCore         Boolean       @default(true)
+  isActive       Boolean       @default(true)
+  sortOrder      Int           @default(0)
+  academicYearId String?
+  class          Class         @relation(fields: [classId], references: [id])
+  school         School        @relation(fields: [schoolId], references: [id])
+  subject        Subject       @relation(fields: [subjectId], references: [id])
+  academicYear   AcademicYear? @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
 
   @@unique([classId, subjectId])
   @@index([classId])
   @@index([subjectId])
+  @@index([schoolId, classId, isActive])
+  @@index([academicYearId])
+}
+
+enum AcademicTransitionStatus {
+  NOT_STARTED
+  PREVIEW_READY
+  PROCESSING
+  COMPLETED
+  COMPLETED_WITH_EXCEPTIONS
+  FAILED
+  CANCELLED
+}
+
+enum AcademicTransitionMode {
+  AUTOMATIC
+  MANUAL
+}
+
+enum PromotionType {
+  AUTOMATIC
+  MANUAL
+  GRADUATION
+  REPETITION
+  CORRECTION
+}
+
+enum PromotionOutcome {
+  PROMOTED
+  REPEATED
+  GRADUATED
+  EXCLUDED
+  REVIEW
 }
 
 model StudentSubject {
@@ -756,7 +816,10 @@ model StudentSubject {
   classId        String
   schoolId       String
   academicYearId String?
+  academicYearKey String  @default("")
   isActive       Boolean  @default(true)
+  isCompulsory   Boolean  @default(false)
+  source         String   @default("LEGACY")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -766,12 +829,129 @@ model StudentSubject {
   school       School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   academicYear AcademicYear? @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
 
-  @@unique([studentId, subjectId, classId, academicYearId])
+  @@unique([studentId, subjectId, classId, academicYearKey])
   @@index([studentId])
   @@index([subjectId])
   @@index([classId])
   @@index([schoolId])
   @@index([academicYearId])
+  @@index([schoolId, classId, academicYearId, isActive])
+}
+
+model StudentSubjectHistory {
+  id               String       @id @default(uuid())
+  schoolId         String
+  studentId        String
+  subjectId        String
+  classId          String?
+  academicYearId   String?
+  previousState    String?
+  newState         String
+  changeType       String
+  source           String?
+  reason           String?
+  changedById      String?
+  changedByEmail   String?
+  bulkOperationId  String?
+  metadata         Json?
+  createdAt        DateTime     @default(now())
+
+  school       School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student      Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subject      Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  class        Class?        @relation(fields: [classId], references: [id], onDelete: SetNull)
+  academicYear AcademicYear? @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  changedBy    User?         @relation("StudentSubjectHistoryChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([schoolId, createdAt])
+  @@index([bulkOperationId])
+  @@index([subjectId])
+  @@index([classId])
+  @@index([academicYearId])
+}
+
+model AcademicYearTransition {
+  id                 String                   @id @default(uuid())
+  schoolId           String
+  fromAcademicYearId String
+  toAcademicYearId   String
+  mode               AcademicTransitionMode   @default(AUTOMATIC)
+  status             AcademicTransitionStatus @default(NOT_STARTED)
+  initiatedById      String?
+  initiatedByEmail   String?
+  options            Json?
+  preview            Json?
+  report             Json?
+  errors             Json?
+  totalStudents      Int                      @default(0)
+  eligibleCount      Int                      @default(0)
+  promotedCount      Int                      @default(0)
+  repeatedCount      Int                      @default(0)
+  graduatedCount     Int                      @default(0)
+  excludedCount      Int                      @default(0)
+  reviewCount        Int                      @default(0)
+  failedCount        Int                      @default(0)
+  processedCount     Int                      @default(0)
+  lastError          String?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  school           School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  fromAcademicYear AcademicYear           @relation("TransitionFromYear", fields: [fromAcademicYearId], references: [id])
+  toAcademicYear   AcademicYear           @relation("TransitionToYear", fields: [toAcademicYearId], references: [id])
+  initiatedBy      User?                  @relation("AcademicTransitionInitiatedBy", fields: [initiatedById], references: [id], onDelete: SetNull)
+  promotions       StudentPromotion[]
+
+  @@index([schoolId, fromAcademicYearId, toAcademicYearId])
+  @@index([schoolId, status])
+  @@index([toAcademicYearId])
+  @@index([initiatedById])
+}
+
+model StudentPromotion {
+  id                 String          @id @default(uuid())
+  schoolId           String
+  batchId            String
+  studentId          String
+  studentName        String?
+  fromAcademicYearId String
+  toAcademicYearId   String
+  fromClassId        String?
+  fromClassName      String?
+  toClassId          String?
+  toClassName        String?
+  fromStatus         StudentStatus
+  toStatus           StudentStatus
+  outcome            PromotionOutcome
+  promotionType      PromotionType
+  reason             String?
+  notes              String?
+  effectiveDate      DateTime        @default(now())
+  graduationDate     DateTime?
+  curriculumPathway  String?
+  processedById      String?
+  processedByEmail   String?
+  createdAt          DateTime        @default(now())
+
+  school           School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  batch            AcademicYearTransition @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  student          Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromAcademicYear AcademicYear         @relation("PromotionFromYear", fields: [fromAcademicYearId], references: [id])
+  toAcademicYear   AcademicYear         @relation("PromotionToYear", fields: [toAcademicYearId], references: [id])
+  fromClass        Class?               @relation("PromotionFromClass", fields: [fromClassId], references: [id], onDelete: SetNull)
+  toClass          Class?               @relation("PromotionToClass", fields: [toClassId], references: [id], onDelete: SetNull)
+  processedBy      User?                @relation("StudentPromotionProcessedBy", fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@unique([batchId, studentId])
+  @@index([studentId, createdAt])
+  @@index([schoolId, toAcademicYearId, outcome])
+  @@index([batchId])
+  @@index([fromClassId])
+  @@index([toClassId])
+  @@index([processedById])
 }
 
 model TeachingAssignment {
@@ -1285,6 +1465,10 @@ model Student {
   adaptiveTestSessions   AdaptiveTestSession[]
   aiTutorSessions        AiTutorSession[]
   assessmentScores       AssessmentScore[]
+  promotionRequiresReview Boolean                      @default(false)
+  repeatRequested        Boolean                      @default(false)
+  promotions             StudentPromotion[]
+  subjectHistory         StudentSubjectHistory[]
   attendances            Attendance[]
   behavioralRecords      BehavioralRecord[]
   competencyScores       CompetencyScore[]
@@ -1319,6 +1503,7 @@ model Student {
   @@index([classId])
   @@index([status])
   @@index([gender])
+  @@index([promotionRequiresReview])
 }
 
 model StudentPhoto {

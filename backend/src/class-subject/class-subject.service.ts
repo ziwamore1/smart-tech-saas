@@ -5,7 +5,19 @@ import { PrismaService } from '../prisma/prisma.service';
 export class ClassSubjectService {
   constructor(private prisma: PrismaService) {}
 
-  async addSubjectToClass(classId: string, subjectId: string, schoolId: string) {
+  private async assertAcademicYearInSchool(academicYearId: string | null | undefined, schoolId: string) {
+    if (!academicYearId) return null;
+    const year = await this.prisma.academicYear.findUnique({ where: { id: academicYearId } });
+    if (!year || year.schoolId !== schoolId) throw new NotFoundException('Academic year not found');
+    return year.id;
+  }
+
+  async addSubjectToClass(
+    classId: string,
+    subjectId: string,
+    schoolId: string,
+    config: { isCore?: boolean; isActive?: boolean; sortOrder?: number; academicYearId?: string | null } = {},
+  ) {
     const classEntity = await this.prisma.class.findUnique({ where: { id: classId } });
     if (!classEntity) throw new NotFoundException('Class not found');
     if (classEntity.schoolId !== schoolId) throw new NotFoundException('Class not found');
@@ -13,6 +25,7 @@ export class ClassSubjectService {
     const subject = await this.prisma.subject.findUnique({ where: { id: subjectId } });
     if (!subject) throw new NotFoundException('Subject not found');
     if (subject.schoolId !== schoolId) throw new NotFoundException('Subject not found');
+    const academicYearId = await this.assertAcademicYearInSchool(config.academicYearId, schoolId);
 
     const existing = await this.prisma.classSubject.findFirst({
       where: { classId, subjectId },
@@ -20,7 +33,15 @@ export class ClassSubjectService {
     if (existing) throw new ConflictException('Subject already assigned to this class');
 
     return this.prisma.classSubject.create({
-      data: { classId, subjectId, schoolId },
+      data: {
+        classId,
+        subjectId,
+        schoolId,
+        isCore: config.isCore !== false,
+        isActive: config.isActive !== false,
+        sortOrder: Number.isFinite(config.sortOrder) ? Number(config.sortOrder) : 0,
+        academicYearId,
+      },
       include: { subject: true, class: true },
     });
   }
@@ -58,12 +79,39 @@ export class ClassSubjectService {
     });
   }
 
+  async updateClassSubjectConfig(
+    id: string,
+    schoolId: string,
+    config: { isCore?: boolean; isActive?: boolean; sortOrder?: number; academicYearId?: string | null },
+  ) {
+    const classSubject = await this.prisma.classSubject.findFirst({
+      where: { id, schoolId },
+    });
+    if (!classSubject) throw new NotFoundException('Subject not assigned to class');
+    const academicYearId =
+      config.academicYearId !== undefined
+        ? await this.assertAcademicYearInSchool(config.academicYearId, schoolId)
+        : undefined;
+    return this.prisma.classSubject.update({
+      where: { id: classSubject.id },
+      data: {
+        ...(config.isCore !== undefined ? { isCore: config.isCore === true } : {}),
+        ...(config.isActive !== undefined ? { isActive: config.isActive !== false } : {}),
+        ...(config.sortOrder !== undefined && Number.isFinite(Number(config.sortOrder))
+          ? { sortOrder: Number(config.sortOrder) }
+          : {}),
+        ...(config.academicYearId !== undefined ? { academicYearId } : {}),
+      },
+      include: { subject: true, class: true },
+    });
+  }
+
   async getSubjectsByClass(classId: string, schoolId: string, termId?: string) {
     const classEntity = await this.prisma.class.findUnique({ where: { id: classId } });
     if (!classEntity) throw new NotFoundException('Class not found');
     if (classEntity.schoolId !== schoolId) throw new NotFoundException('Class not found');
 
-    const where: any = { classId };
+    const where: any = { classId, isActive: true };
     if (termId) {
       where.subject = {
         assessmentConfigs: {
@@ -75,7 +123,7 @@ export class ClassSubjectService {
     return this.prisma.classSubject.findMany({
       where,
       include: { subject: true },
-      orderBy: { subject: { name: 'asc' } },
+      orderBy: [{ sortOrder: 'asc' }, { subject: { name: 'asc' } }],
     });
   }
 
