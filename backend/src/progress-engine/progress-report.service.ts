@@ -65,12 +65,37 @@ export class ProgressReportService {
     const academicYearIds = [...new Set(assignments.map(item => item.academicYearId))];
     const terms = await this.prisma.term.findMany({ where: { academicYearId: { in: academicYearIds }, ...(filters.termId ? { id: filters.termId } : {}) }, include: { academicYear: { select: { id: true, name: true } } }, orderBy: { startDate: 'asc' } });
     const termIds = terms.map(term => term.id);
-    const [students, results, finalResults, configurations] = await Promise.all([
+    let [students, results, finalResults, configurations] = await Promise.all([
       this.prisma.enrollment.findMany({ where: { schoolId, classId: { in: classIds }, academicYearId: { in: academicYearIds }, status: 'ACTIVE' }, include: { student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } }, class: { select: { id: true, name: true } }, academicYear: { select: { id: true, name: true } } }, orderBy: [{ class: { name: 'asc' } }, { student: { lastName: 'asc' } }, { student: { firstName: 'asc' } }] }),
       this.prisma.studentAssessmentResult.findMany({ where: { subjectId, classId: { in: classIds }, termId: { in: termIds } }, include: { assessmentDef: { select: { id: true, name: true, code: true, category: true, defaultWeight: true, defaultMaxScore: true } }, term: { include: { academicYear: { select: { id: true, name: true } } } }, student: { select: { id: true } } } }),
       this.prisma.computedResult.findMany({ where: { schoolId, subjectId, classId: { in: classIds }, termId: { in: termIds }, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] as any } }, include: { term: { include: { academicYear: { select: { id: true, name: true } } } } } }),
       this.prisma.termAssessmentConfiguration.findMany({ where: { subjectId, classId: { in: classIds }, termId: { in: termIds } }, include: { assessmentDef: { select: { id: true, name: true, code: true, category: true, defaultWeight: true, defaultMaxScore: true } }, term: { include: { academicYear: { select: { id: true, name: true } } } } }, orderBy: { sequenceOrder: 'asc' } }),
     ]);
+    const assignmentRows = await this.prisma.studentSubject.findMany({
+      where: {
+        schoolId,
+        classId: { in: classIds },
+        subjectId,
+        isActive: true,
+        ...(academicYearIds.length > 0
+          ? { OR: [{ academicYearId: { in: academicYearIds } }, { academicYearKey: { in: academicYearIds } }] }
+          : {}),
+      },
+      select: { studentId: true, classId: true, academicYearId: true, academicYearKey: true },
+    });
+    const assignedScopes = new Set(assignmentRows.map((row) => `${row.studentId}:${row.classId}:${row.academicYearId || row.academicYearKey}`));
+    const scopeHasAssignments = new Set(assignmentRows.map((row) => `${row.classId}:${row.academicYearId || row.academicYearKey}`));
+    const eligibleStudentIds = new Set(
+      students
+        .filter((enrollment) =>
+          !scopeHasAssignments.has(`${enrollment.classId}:${enrollment.academicYearId}`)
+          || assignedScopes.has(`${enrollment.studentId}:${enrollment.classId}:${enrollment.academicYearId}`),
+        )
+        .map((enrollment) => enrollment.studentId),
+    );
+    students = students.filter((enrollment) => eligibleStudentIds.has(enrollment.studentId));
+    results = results.filter((result) => eligibleStudentIds.has(result.studentId));
+    finalResults = finalResults.filter((result) => eligibleStudentIds.has(result.studentId));
     const studentIds = [...new Set(students.map(item => item.studentId))];
     const supplementalResults = await this.prisma.studentAssessmentResult.findMany({ where: { studentId: { in: studentIds }, subjectId, termId: { in: termIds } }, include: { assessmentDef: { select: { id: true, name: true, code: true, category: true, defaultWeight: true, defaultMaxScore: true } }, term: { include: { academicYear: { select: { id: true, name: true } } } }, student: { select: { id: true } } } });
     const allResults = [...new Map([...results, ...supplementalResults].map(result => [result.id, result])).values()];

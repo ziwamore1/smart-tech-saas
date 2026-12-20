@@ -191,6 +191,23 @@ export class ResultAnalyticsService {
         whereClause.termId = termId;
       }
 
+      const assignedStudents = await this.prisma.studentSubject.findMany({
+        where: {
+          classId: assignment.classId,
+          subjectId: assignment.subjectId,
+          schoolId,
+          isActive: true,
+          ...(assignment.academicYearId
+            ? { OR: [{ academicYearKey: assignment.academicYearId }, { academicYearId: assignment.academicYearId }] }
+            : {}),
+        },
+        select: { studentId: true },
+        distinct: ['studentId'],
+      });
+      if (assignedStudents.length > 0) {
+        whereClause.studentId = { in: assignedStudents.map((student) => student.studentId) };
+      }
+
       const results = await this.prisma.computedResult.findMany({
         where: { ...whereClause, isAbsent: false },
       });

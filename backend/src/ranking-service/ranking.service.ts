@@ -1,12 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ECZ_MIN_BEST_SIX_POINTS } from '../ecz-eligibility/ecz-eligibility.util';
+import { StudentSubjectService } from '../student-subject/student-subject.service';
 
 @Injectable()
 export class RankingService {
   private readonly logger = new Logger(RankingService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private studentSubjectService: StudentSubjectService,
+  ) {}
 
   async computeClassRankings(classId: string, termId: string, schoolId: string) {
     let computedResults = await this.prisma.computedResult.findMany({
@@ -43,6 +47,11 @@ export class RankingService {
     }
 
     const studentIds = [...new Set(computedResults.map(r => r.studentId))];
+    const subjectMap = await this.studentSubjectService.getClassSubjectsForStudents(studentIds, classId);
+    computedResults = computedResults.filter((result) =>
+      subjectMap.get(result.studentId)?.includes(result.subjectId) ?? true,
+    );
+    if (computedResults.length === 0) return [];
     const subjectIds = [...new Set(computedResults.map(r => r.subjectId).filter(Boolean))];
 
     const rawResults = await this.prisma.result.findMany({
@@ -212,6 +221,11 @@ export class RankingService {
     }
 
     const studentIds = [...new Set(computedResults.map(r => r.studentId))];
+    const subjectMap = await this.studentSubjectService.getClassSubjectsForStudents(studentIds, classId);
+    computedResults = computedResults.filter((result) =>
+      subjectMap.get(result.studentId)?.includes(subjectId) ?? true,
+    );
+    if (computedResults.length === 0) return [];
 
     const rawResults = await this.prisma.result.findMany({
       where: {
@@ -306,7 +320,16 @@ export class RankingService {
       },
     });
 
-    const subjectIds = [...new Set(computedResults.map(r => r.subjectId).filter(Boolean))];
+    const classIds = [...new Set(computedResults.map((result) => result.classId).filter(Boolean))] as string[];
+    const subjectMaps = new Map<string, Map<string, string[]>>();
+    for (const classId of classIds) {
+      const studentsInClass = [...new Set(computedResults.filter((result) => result.classId === classId).map((result) => result.studentId))];
+      subjectMaps.set(classId, await this.studentSubjectService.getClassSubjectsForStudents(studentsInClass, classId));
+    }
+    const filteredComputedResults = computedResults.filter((result) =>
+      subjectMaps.get(result.classId)?.get(result.studentId)?.includes(result.subjectId) ?? true,
+    );
+    const subjectIds = [...new Set(filteredComputedResults.map(r => r.subjectId).filter(Boolean))];
 
     const rawResults = await this.prisma.result.findMany({
       where: {
@@ -328,7 +351,7 @@ export class RankingService {
       }
     }
 
-    return computedResults.map(result => {
+    return filteredComputedResults.map(result => {
       let effectivePercentage = result.finalPercentage;
       if (effectivePercentage == null || effectivePercentage === 0) {
         const rawScore = rawScoreMap.get(result.subjectId);
@@ -351,51 +374,17 @@ export class RankingService {
   }
 
   async getTopPerformers(classId: string, termId: string, limit = 10) {
-    const computedResults = await this.prisma.computedResult.groupBy({
-      by: ['studentId'],
-      where: {
-        classId,
-        termId,
-        status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
-        finalPercentage: { not: null },
-        student: { status: 'ACTIVE' },
-      },
-      _avg: {
-        finalPercentage: true,
-      },
-      _count: {
-        id: true,
-      },
-      orderBy: {
-        _avg: {
-          finalPercentage: 'desc',
-        },
-      },
-      take: limit,
-    });
-
-    const studentIds = computedResults.map(r => r.studentId);
-    const students = await this.prisma.student.findMany({
-      where: { id: { in: studentIds } },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        admissionNumber: true,
-      },
-    });
-
-    const studentMap = new Map(students.map(s => [s.id, s]));
-
-    return computedResults.map((result, index) => {
-      const student = studentMap.get(result.studentId);
+    const classEntity = await this.prisma.class.findUnique({ where: { id: classId }, select: { schoolId: true } });
+    if (!classEntity) return [];
+    const ranked = await this.computeClassRankings(classId, termId, classEntity.schoolId);
+    return ranked.slice(0, limit).map((result) => {
       return {
-        rank: index + 1,
+        rank: result.rank,
         studentId: result.studentId,
-        studentName: student ? `${student.firstName} ${student.lastName}` : 'Unknown',
-        admissionNumber: student?.admissionNumber,
-        averagePercentage: parseFloat(result._avg.finalPercentage?.toFixed(2) ?? '0'),
-        subjectCount: result._count.id,
+        studentName: `${result.firstName} ${result.lastName}`,
+        admissionNumber: result.admissionNumber,
+        averagePercentage: result.average,
+        subjectCount: result.subjectCount,
       };
     });
   }
@@ -412,11 +401,17 @@ export class RankingService {
       },
       select: {
         studentId: true,
+        subjectId: true,
         finalPercentage: true,
       },
     });
 
-    const sorted = [...computedResults].sort((a, b) => (a.finalPercentage ?? 0) - (b.finalPercentage ?? 0));
+    const studentIds = [...new Set(computedResults.map((result) => result.studentId))];
+    const subjectMap = await this.studentSubjectService.getClassSubjectsForStudents(studentIds, classId);
+    const filteredResults = computedResults.filter((result) =>
+      subjectMap.get(result.studentId)?.includes((result as any).subjectId) ?? true,
+    );
+    const sorted = [...filteredResults].sort((a, b) => (a.finalPercentage ?? 0) - (b.finalPercentage ?? 0));
     const total = sorted.length;
 
     const percentileMap = new Map<string, number>();

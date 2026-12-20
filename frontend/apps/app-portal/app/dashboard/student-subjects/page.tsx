@@ -85,6 +85,8 @@ export default function StudentSubjectsPage() {
   const canOverrideCompulsory =
     isSuperAdmin === true ||
     normalizedRoles.some((role: string) => ['DIRECTOR', 'DEPUTYDIRECTOR', 'HEADTEACHER'].includes(role));
+  const canManageSpecialSubjects =
+    canOverrideCompulsory || normalizedRoles.some((role: string) => ['HOD'].includes(role));
 
   const [academicYearId, setAcademicYearId] = useState('');
   const [classId, setClassId] = useState('');
@@ -97,6 +99,9 @@ export default function StudentSubjectsPage() {
 
   const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
   const [detailOptional, setDetailOptional] = useState<string[]>([]);
+  const [detailSpecialOptional, setDetailSpecialOptional] = useState<string[]>([]);
+  const [detailInitialSpecialOptional, setDetailInitialSpecialOptional] = useState<string[]>([]);
+  const [detailSpecialToAdd, setDetailSpecialToAdd] = useState('');
   const [detailReason, setDetailReason] = useState('');
   const [overrideCompulsoryId, setOverrideCompulsoryId] = useState('');
 
@@ -203,6 +208,17 @@ export default function StudentSubjectsPage() {
 
   const optionalColumns = subjectColumns.filter((column) => !column.isCompulsory);
 
+  useEffect(() => {
+    if (!overview) return;
+    if (Number(overview?.subjects?.optional ?? 0) === 0) {
+      setBulkOperation((previous) =>
+        SUBJECT_REQUIRED_OPERATIONS.includes(previous) ? 'RECONCILE_COMPULSORY' : previous,
+      );
+      setBulkSubjectIds([]);
+      setBulkResult(null);
+    }
+  }, [classId, overviewYearId, overview]);
+
   const serverOptionalIds = (row: any): string[] => {
     const subjects = Array.isArray(row?.subjects) ? row.subjects : [];
     return Array.from(
@@ -307,15 +323,36 @@ export default function StudentSubjectsPage() {
   });
   const detail: any = detailQuery.data || null;
 
+  useEffect(() => {
+    if (!detail) return;
+    const specialIds = Array.isArray(detail.specialOptionalSubjects)
+      ? detail.specialOptionalSubjects.map((subject: any) => subject.id).filter(Boolean)
+      : [];
+    setDetailSpecialOptional(specialIds);
+    setDetailInitialSpecialOptional(specialIds);
+    setDetailSpecialToAdd('');
+  }, [detailStudentId, detail?.student?.id, detail?.academicYearId]);
+
+  const detailSpecialChanged =
+    canManageSpecialSubjects && !sameIds(detailSpecialOptional, detailInitialSpecialOptional);
+  const detailRequiresReason = Boolean(overrideCompulsoryId) || detailSpecialChanged;
+
   const detailMutation = useMutation({
     mutationFn: async () => {
       if (!detailStudentId) throw new Error('No student selected');
-      if (overrideCompulsoryId && !detailReason.trim()) {
-        throw new Error('A reason is required to remove a compulsory subject');
+      const specialChanged =
+        canManageSpecialSubjects && !sameIds(detailSpecialOptional, detailInitialSpecialOptional);
+      if ((overrideCompulsoryId || specialChanged) && !detailReason.trim()) {
+        throw new Error(
+          overrideCompulsoryId
+            ? 'A reason is required to remove a compulsory subject'
+            : 'A reason is required when adding or removing a special optional subject',
+        );
       }
       return studentSubjectApi.editDetail(detailStudentId, {
         classId,
         optionalSubjectIds: detailOptional,
+        ...(canManageSpecialSubjects ? { specialOptionalSubjectIds: detailSpecialOptional } : {}),
         ...(overviewYearId ? { academicYearId: overviewYearId } : {}),
         ...(detailReason.trim() ? { reason: detailReason.trim() } : {}),
         ...(overrideCompulsoryId
@@ -329,6 +366,9 @@ export default function StudentSubjectsPage() {
     onSuccess: async () => {
       if (detailStudentId) clearRowDraft(detailStudentId);
       setDetailStudentId(null);
+      setDetailSpecialOptional([]);
+      setDetailInitialSpecialOptional([]);
+      setDetailSpecialToAdd('');
       setOverrideCompulsoryId('');
       setDetailReason('');
       setBulkResult(null);
@@ -452,8 +492,16 @@ export default function StudentSubjectsPage() {
   const openDetail = (row: any) => {
     const studentId = row?.student?.id;
     if (!studentId) return;
+    const initialSpecial = Array.isArray(row?.specialOptionalSubjectIds)
+      ? row.specialOptionalSubjectIds
+      : (Array.isArray(row?.subjects) ? row.subjects : [])
+          .filter((subject: any) => subject?.isSpecialOptional)
+          .map((subject: any) => subject.subjectId);
     setDetailStudentId(studentId);
     setDetailOptional(rowOptionalIds(row));
+    setDetailSpecialOptional(initialSpecial);
+    setDetailInitialSpecialOptional(initialSpecial);
+    setDetailSpecialToAdd('');
     setDetailReason('');
     setOverrideCompulsoryId('');
   };
@@ -472,6 +520,18 @@ export default function StudentSubjectsPage() {
       return;
     }
     bulkMutation.mutate(true);
+  };
+
+  const incompleteStudentIds = students
+    .filter((row: any) => row.missingCompulsorySubjectIds?.length > 0)
+    .map((row: any) => row.student?.id)
+    .filter(Boolean);
+
+  const selectIncompleteForCompulsory = () => {
+    setSelectedStudentIds(incompleteStudentIds);
+    setBulkOperation('RECONCILE_COMPULSORY');
+    setBulkSubjectIds([]);
+    setBulkResult(null);
   };
 
   const loading = overviewQuery.isLoading || yearsQuery.isLoading || classesQuery.isLoading;
@@ -609,6 +669,28 @@ export default function StudentSubjectsPage() {
         />
       ) : (
         <>
+          {incompleteStudentIds.length > 0 && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 shadow-sm">
+              <div>
+                <h2 className="text-sm font-semibold text-amber-900">
+                  {incompleteStudentIds.length} student{incompleteStudentIds.length === 1 ? '' : 's'} still missing compulsory subjects
+                </h2>
+                <p className="mt-0.5 text-xs text-amber-800">
+                  {optionalColumns.length === 0
+                    ? 'No optional subjects are offered for this class, so completion can be done in one compulsory-only step.'
+                    : 'Select the incomplete students and use “Ensure compulsory subjects” to complete them without changing optional choices.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={selectIncompleteForCompulsory}
+                className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+              >
+                Select incomplete &amp; complete compulsory
+              </button>
+            </section>
+          )}
+
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -834,8 +916,10 @@ export default function StudentSubjectsPage() {
                       );
                       const dirty = dirtyStudentIds.includes(student.id);
                       const totalCount =
+                        Number(row.totalUniqueSubjects) ||
                         Number(row.compulsoryAssigned || 0) +
-                        optionalIds.filter((id) => optionalColumns.some((subject) => subject.id === id)).length;
+                          optionalIds.filter((id) => optionalColumns.some((subject) => subject.id === id)).length +
+                          Number(row.specialOptionalSelected || 0);
                       return (
                         <tr
                           key={student.id}
@@ -932,6 +1016,11 @@ export default function StudentSubjectsPage() {
                                   {row.notOfferedSubjectIds.length} not offered
                                 </span>
                               )}
+                              {row.specialOptionalSelected > 0 && (
+                                <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                                  {row.specialOptionalSelected} special
+                                </span>
+                              )}
                               {dirty && (
                                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                                   Unsaved
@@ -985,6 +1074,9 @@ export default function StudentSubjectsPage() {
                 type="button"
                 onClick={() => {
                   setDetailStudentId(null);
+                  setDetailSpecialOptional([]);
+                  setDetailInitialSpecialOptional([]);
+                  setDetailSpecialToAdd('');
                   setOverrideCompulsoryId('');
                   setDetailReason('');
                 }}
@@ -1003,10 +1095,11 @@ export default function StudentSubjectsPage() {
                 </div>
               ) : detail ? (
                 <div className="space-y-5">
-                  <div className="grid gap-2 sm:grid-cols-4">
+                  <div className="grid gap-2 sm:grid-cols-5">
                     <MiniStat label="Subjects" value={detail.stats?.totalUniqueSubjects ?? 0} />
                     <MiniStat label="Compulsory" value={detail.stats?.compulsoryAssigned ?? 0} />
                     <MiniStat label="Optional" value={detail.stats?.optionalSelected ?? 0} />
+                    <MiniStat label="Special" value={detail.stats?.specialOptionalSelected ?? 0} />
                     <MiniStat label="Duplicates" value={detail.stats?.duplicateCount ?? 0} />
                   </div>
 
@@ -1081,9 +1174,92 @@ export default function StudentSubjectsPage() {
                     </div>
                   </div>
 
+                  {(canManageSpecialSubjects || (detail.specialOptionalSubjects || []).length > 0) && (
+                    <div>
+                      <h3 className="mb-1 text-sm font-semibold text-slate-800">
+                        Special / cross-class optional subjects
+                      </h3>
+                      <p className="mb-2 text-xs text-slate-500">
+                        Assign a subject from the school curriculum that this class does not offer. It will appear on this
+                        student&apos;s result entry sheet, report card, and analytics only. Adding or removing one requires a reason.
+                      </p>
+                      {canManageSpecialSubjects && (
+                        <div className="mb-2 flex flex-wrap gap-2">
+                          <select
+                            value={detailSpecialToAdd}
+                            onChange={(event) => setDetailSpecialToAdd(event.target.value)}
+                            className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                          >
+                            <option value="">Select a school subject not offered to this class</option>
+                            {(detail.availableSpecialSubjects || [])
+                              .filter((subject: any) => !detailSpecialOptional.includes(subject.id))
+                              .map((subject: any) => (
+                                <option key={subject.id} value={subject.id}>
+                                  {subject.code ? `${subject.code} — ` : ''}{subject.name}
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={!detailSpecialToAdd}
+                            onClick={() => {
+                              if (!detailSpecialToAdd) return;
+                              setDetailSpecialOptional((previous) =>
+                                Array.from(new Set([...previous, detailSpecialToAdd])),
+                              );
+                              setDetailSpecialToAdd('');
+                            }}
+                            className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+                          >
+                            Add special subject
+                          </button>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        {detailSpecialOptional.length === 0 ? (
+                          <p className="text-xs text-slate-500">No special optional subjects assigned.</p>
+                        ) : (
+                          detailSpecialOptional.map((subjectId) => {
+                            const subject =
+                              (detail.specialOptionalSubjects || []).find((item: any) => item.id === subjectId) ||
+                              (detail.availableSpecialSubjects || []).find((item: any) => item.id === subjectId);
+                            return (
+                              <span
+                                key={subjectId}
+                                className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800"
+                              >
+                                {subject?.name || 'Subject'}
+                                {subject?.code && <span className="font-normal text-sky-600">{subject.code}</span>}
+                                {canManageSpecialSubjects && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDetailSpecialOptional((previous) =>
+                                        previous.filter((id) => id !== subjectId),
+                                      )
+                                    }
+                                    className="text-sky-700 hover:text-rose-700"
+                                    aria-label={`Remove ${subject?.name || 'special subject'}`}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </span>
+                            );
+                          })
+                        )}
+                      </div>
+                      {detailSpecialChanged && (
+                        <p className="mt-2 text-xs font-medium text-amber-700">
+                          Special subject changes are pending. Enter a reason below before saving.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   <div>
                     <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      {overrideCompulsoryId ? 'Reason for compulsory subject override *' : 'Reason for change (optional)'}
+                      {detailRequiresReason ? 'Reason for override / special subject change *' : 'Reason for change (optional)'}
                     </label>
                     <textarea
                       value={detailReason}
@@ -1091,7 +1267,7 @@ export default function StudentSubjectsPage() {
                       rows={2}
                       placeholder="Record why this assignment is changing..."
                       className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
-                        overrideCompulsoryId
+                        detailRequiresReason
                           ? 'border-amber-300 focus:border-amber-500 focus:ring-amber-500'
                           : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-500'
                       }`}
@@ -1127,6 +1303,9 @@ export default function StudentSubjectsPage() {
                 type="button"
                 onClick={() => {
                   setDetailStudentId(null);
+                  setDetailSpecialOptional([]);
+                  setDetailInitialSpecialOptional([]);
+                  setDetailSpecialToAdd('');
                   setOverrideCompulsoryId('');
                   setDetailReason('');
                 }}
@@ -1140,7 +1319,13 @@ export default function StudentSubjectsPage() {
                 onClick={() => detailMutation.mutate()}
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
               >
-                {detailMutation.isPending ? 'Saving...' : overrideCompulsoryId ? 'Save with override' : 'Save assignment'}
+                {detailMutation.isPending
+                  ? 'Saving...'
+                  : overrideCompulsoryId
+                    ? 'Save with override'
+                    : detailSpecialChanged
+                      ? 'Save special subject change'
+                      : 'Save assignment'}
               </button>
             </div>
           </div>

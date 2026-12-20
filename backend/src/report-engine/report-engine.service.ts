@@ -1714,7 +1714,7 @@ case ReportType.RESULTS_ANALYSIS:
     }
     const enrollments = await this.prisma.enrollment.findMany({
       where: enrollmentWhere,
-      select: { studentId: true },
+      select: { studentId: true, classId: true },
     });
     enrolledStudentIds = [...new Set(enrollments.map(e => e.studentId))];
 
@@ -1734,6 +1734,29 @@ case ReportType.RESULTS_ANALYSIS:
       where: whereCondition,
       include: { student: { select: { id: true, firstName: true, lastName: true, gender: true } }, subject: { select: { id: true, name: true } } },
     });
+    const assignmentRows = await this.prisma.studentSubject.findMany({
+      where: {
+        schoolId: request.schoolId,
+        isActive: true,
+        studentId: { in: enrolledStudentIds },
+        ...(term?.academicYearId
+          ? { OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }] }
+          : {}),
+      },
+      select: { studentId: true, classId: true, subjectId: true, academicYearId: true, academicYearKey: true },
+    });
+    const assignedKeys = new Set(assignmentRows.map((row) => `${row.studentId}:${row.classId}:${row.academicYearId || row.academicYearKey}:${row.subjectId}`));
+    const assignmentScopes = new Set(assignmentRows.map((row) => `${row.studentId}:${row.classId}:${row.academicYearId || row.academicYearKey}`));
+    const classByStudent = new Map(enrollments.map((enrollment) => [enrollment.studentId, enrollment.classId]));
+    const resultIsAssigned = (studentId: string, classId: string, subjectId: string) => {
+      const resolvedClassId = classId || classByStudent.get(studentId) || '';
+      const yearId = term?.academicYearId || '';
+      return !assignmentScopes.has(`${studentId}:${resolvedClassId}:${yearId}`)
+        || assignedKeys.has(`${studentId}:${resolvedClassId}:${yearId}:${subjectId}`);
+    };
+    computedResults = computedResults.filter((result) =>
+      resultIsAssigned(result.studentId, result.classId, result.subjectId),
+    );
 
     // Fallback: students enrolled but missing from ComputedResult — use Result table
     const computedStudentIds = new Set(computedResults.map(r => r.studentId));
@@ -2077,14 +2100,48 @@ case ReportType.RESULTS_ANALYSIS:
       select: { name: true, classTeacher: true },
     });
 
-    const classSubjects = await this.prisma.classSubject.findMany({
-      where: { classId: request.classId },
-      include: { subject: true },
-    });
+    const [classSubjects, specialRows] = await Promise.all([
+      this.prisma.classSubject.findMany({
+        where: { classId: request.classId },
+        include: { subject: true },
+      }),
+      this.prisma.studentSubject.findMany({
+        where: {
+          classId: request.classId,
+          schoolId: request.schoolId,
+          isActive: true,
+          OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }],
+        },
+        select: { subjectId: true, studentId: true },
+        distinct: ['subjectId', 'studentId'],
+      }),
+    ]);
+    const classSubjectIds = new Set(classSubjects.map((cs) => cs.subjectId));
+    const specialSubjectIds = Array.from(new Set(specialRows.map((row) => row.subjectId)))
+      .filter((id) => !classSubjectIds.has(id));
+    const specialSubjects = specialSubjectIds.length > 0
+      ? await this.prisma.subject.findMany({ where: { id: { in: specialSubjectIds }, schoolId: request.schoolId } })
+      : [];
+    const subjectOptions = [
+      ...classSubjects.map((cs) => ({ subjectId: cs.subjectId, subject: cs.subject, isCompulsory: cs.isCore === true })),
+      ...specialSubjects.map((subject) => ({ subjectId: subject.id, subject, isCompulsory: false })),
+    ];
+    const restrictedSubjectIdSet = new Set(
+      subjectOptions.filter((option) => !option.isCompulsory).map((option) => option.subjectId),
+    );
+    const specialStudentsBySubject = new Map<string, Set<string>>();
+    for (const row of specialRows) {
+      if (!restrictedSubjectIdSet.has(row.subjectId)) continue;
+      if (!specialStudentsBySubject.has(row.subjectId)) {
+        specialStudentsBySubject.set(row.subjectId, new Set());
+      }
+      specialStudentsBySubject.get(row.subjectId)!.add(row.studentId);
+    }
+    const hasExplicitAssignments = specialRows.length > 0;
 
     const enrollments = await this.prisma.enrollment.findMany({
       where: { classId: request.classId, academicYearId: term.academicYearId, status: 'ACTIVE', student: { status: 'ACTIVE' } },
-      include: { student: { select: { firstName: true, lastName: true, admissionNumber: true, gender: true } } },
+      include: { student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true, gender: true } } },
     });
 
     const studentIds = enrollments.map(e => e.studentId);
@@ -2098,13 +2155,23 @@ case ReportType.RESULTS_ANALYSIS:
       },
     });
 
-    const subjectHeaders = classSubjects.map(cs =>
+    const isSubjectAvailableForStudent = (subjectId: string, studentId: string) =>
+      !hasExplicitAssignments ||
+      subjectOptions.find((option) => option.subjectId === subjectId)?.isCompulsory === true ||
+      (specialStudentsBySubject.get(subjectId)?.has(studentId) ?? false);
+
+    const subjectHeaders = subjectOptions.map(cs =>
       `<th class="text-center">${cs.subject.name}</th>`
     ).join('');
 
     const studentRowsData = enrollments.map((e, idx) => {
       const studentResults = results.filter(r => r.studentId === e.studentId);
-      const cells = classSubjects.map(cs => {
+      const availableSubjectIds = (subjectId: string) =>
+        isSubjectAvailableForStudent(subjectId, e.studentId);
+      const cells = subjectOptions.map(cs => {
+        if (!availableSubjectIds(cs.subjectId)) {
+          return `<td class="text-center" style="background:#f8fafc"><span style="color:#cbd5e1">-</span></td>`;
+        }
         const result = studentResults.find(r => r.subjectId === cs.subjectId);
         const pct = result?.finalPercentage ?? result?.totalRawScore ?? null;
         const grade = result?.finalGrade || null;
@@ -2122,9 +2189,14 @@ case ReportType.RESULTS_ANALYSIS:
         </td>`;
       }).join('');
 
-      const scored = studentResults.map(r => r.finalPercentage ?? r.totalRawScore).filter((p): p is number => p != null);
+      const scored = studentResults
+        .filter(r => availableSubjectIds(r.subjectId))
+        .map(r => r.finalPercentage ?? r.totalRawScore)
+        .filter((p): p is number => p != null);
       const avg = scored.length > 0 ? scored.reduce((a, b) => a + b, 0) / scored.length : 0;
-      const totalPoints = studentResults.reduce((sum, r) => sum + (r.points || 0), 0);
+      const totalPoints = studentResults
+        .filter(r => availableSubjectIds(r.subjectId))
+        .reduce((sum, r) => sum + (r.points || 0), 0);
       const grade = avg >= 75 ? 'A' : avg >= 65 ? 'B' : avg >= 50 ? 'C' : avg >= 40 ? 'D' : 'E';
 
       return {
@@ -2160,11 +2232,18 @@ case ReportType.RESULTS_ANALYSIS:
       </tr>`;
     }).join('');
 
-    const allScores = results.map(r => r.finalPercentage ?? r.totalRawScore).filter((p): p is number => p != null);
+    const allScores = results
+      .filter(r => isSubjectAvailableForStudent(r.subjectId, r.studentId))
+      .map(r => r.finalPercentage ?? r.totalRawScore)
+      .filter((p): p is number => p != null);
     const classAvg = allScores.length > 0 ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(1) : '0';
     const passRate = allScores.length > 0 ? (allScores.filter(p => p >= 50).length / allScores.length * 100).toFixed(1) : '0';
     const topScore = allScores.length > 0 ? Math.max(...allScores).toFixed(1) : '0';
-    const expectedMarks = enrollments.length * classSubjects.length;
+    const expectedMarks = enrollments.reduce(
+      (sum, enrollment) =>
+        sum + subjectOptions.filter(cs => isSubjectAvailableForStudent(cs.subjectId, enrollment.studentId)).length,
+      0,
+    );
     const completionRate = expectedMarks > 0 ? (allScores.length / expectedMarks * 100).toFixed(1) : '0';
     const atRiskCount = studentRowsData.filter(s => s.avg < 40).length;
     const topStudent = ranked[0];
@@ -2174,7 +2253,7 @@ case ReportType.RESULTS_ANALYSIS:
         <div class="summary-card"><div class="summary-value">${enrollments.length}</div><div class="summary-label">Total Students</div></div>
         <div class="summary-card"><div class="summary-value pass">${classAvg}%</div><div class="summary-label">Class Average</div></div>
         <div class="summary-card"><div class="summary-value" style="color:#ea6645">${passRate}%</div><div class="summary-label">Pass Rate</div></div>
-        <div class="summary-card"><div class="summary-value" style="color:#7c3aed">${classSubjects.length}</div><div class="summary-label">Subjects</div></div>
+        <div class="summary-card"><div class="summary-value" style="color:#7c3aed">${subjectOptions.length}</div><div class="summary-label">Subjects</div></div>
         <div class="summary-card"><div class="summary-value" style="color:#2563eb">${topScore}%</div><div class="summary-label">Top Score</div></div>
         <div class="summary-card"><div class="summary-value" style="color:#0f766e">${completionRate}%</div><div class="summary-label">Mark Completion</div></div>
         <div class="summary-card"><div class="summary-value" style="color:#dc2626">${atRiskCount}</div><div class="summary-label">At Risk (&lt;40%)</div></div>

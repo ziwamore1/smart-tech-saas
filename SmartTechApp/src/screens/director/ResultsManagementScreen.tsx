@@ -70,6 +70,7 @@ export const ResultsManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
 
   const [selectedSheet, setSelectedSheet] = useState<any | null>(null);
   const [sheetStudents, setSheetStudents] = useState<any[]>([]);
+  const [sheetSubjects, setSheetSubjects] = useState<any[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
 
   const [rankings, setRankings] = useState<any[]>([]);
@@ -171,6 +172,13 @@ export const ResultsManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
       const unwrapped = data?.data ?? data;
       const studentList = Array.isArray(unwrapped) ? unwrapped : unwrapped?.students || unwrapped?.data || [];
       setSheetStudents(studentList);
+      try {
+        const subjectsData = await apiService.getSheetSubjects(sheetId);
+        const subjectsUnwrapped = subjectsData?.data ?? subjectsData;
+        setSheetSubjects(Array.isArray(subjectsUnwrapped) ? subjectsUnwrapped : []);
+      } catch {
+        setSheetSubjects([]);
+      }
     } catch (err) {
       console.error('Failed to load sheet students:', err);
     } finally {
@@ -337,6 +345,7 @@ export const ResultsManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
                 setSelectedClassId(cls.id);
                 setSelectedSheet(null);
                 setSheetStudents([]);
+                setSheetSubjects([]);
                 setRankings([]);
                 setAnalysis(null);
               }}
@@ -362,6 +371,7 @@ export const ResultsManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
                 setSelectedTermId(term.id);
                 setSelectedSheet(null);
                 setSheetStudents([]);
+                setSheetSubjects([]);
                 setRankings([]);
                 setAnalysis(null);
               }}
@@ -533,10 +543,23 @@ export const ResultsManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
 
     const firstStudent = sheetStudents[0];
     const subjectResults = firstStudent?.results || [];
-    const hasSubjectData = subjectResults.length > 0;
-    const subjectNames = hasSubjectData
-      ? subjectResults.map((r: any) => r.subject?.name || r.subjectName || 'Subject')
-      : [];
+    const hasExplicitAssignments = sheetStudents.some((student: any) => student.hasClassExplicitSubjectAssignments === true);
+    const assignedSubjectIds = new Set<string>();
+    if (hasExplicitAssignments) {
+      sheetStudents.forEach((student: any) => {
+        (student.assignedSubjectIds || []).forEach((subjectId: string) => assignedSubjectIds.add(subjectId));
+      });
+    }
+    const subjectColumns = (sheetSubjects.length > 0
+      ? sheetSubjects.filter((subject: any) => !hasExplicitAssignments || assignedSubjectIds.has(subject.id))
+      : sheetStudents.flatMap((student: any) => student.results || []).map((result: any) => ({
+          id: result.subjectId || result.subject?.id || result.subjectName,
+          name: result.subject?.name || result.subjectName || 'Subject',
+        })))
+      .filter((subject: any, index: number, all: any[]) =>
+        subject?.id && all.findIndex((candidate: any) => candidate.id === subject.id) === index,
+      );
+    const hasSubjectData = subjectColumns.length > 0 || subjectResults.length > 0;
 
     const computedPct = (s: any) => {
       if (s.percentage != null) return s.percentage;
@@ -568,26 +591,28 @@ export const ResultsManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
           {hasSubjectData && (
             <View style={styles.subjectTagRow}>
               <Text style={styles.subjectTagLabel}>Subjects: </Text>
-              {subjectNames.map((name: string, idx: number) => (
-                <View key={idx} style={styles.subjectTag}>
-                  <Text style={styles.subjectTagText}>{name}</Text>
-                </View>
-              ))}
+               {subjectColumns.map((subject: any) => (
+                 <View key={subject.id} style={styles.subjectTag}>
+                   <Text style={styles.subjectTagText}>{subject.name}</Text>
+                 </View>
+               ))}
             </View>
           )}
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={[styles.studentTableContainer, { minWidth: hasSubjectData ? 200 + subjectNames.length * 80 : screenWidth - 64 }]}>
+              <View
+                style={[styles.studentTableContainer, { minWidth: hasSubjectData ? 200 + subjectColumns.length * 80 : screenWidth - 64 }]}
+              >
               <View style={styles.studentTableHeader}>
                 <Text style={[styles.tableHeaderCell, { width: 32 }]}>#</Text>
                 <Text style={[styles.tableHeaderCell, { width: 140 }]}>Student Name</Text>
                 <Text style={[styles.tableHeaderCell, { width: 56, textAlign: 'center' }]}>%</Text>
                 <Text style={[styles.tableHeaderCell, { width: 44, textAlign: 'center' }]}>Grade</Text>
-                {hasSubjectData && subjectNames.map((name: string, idx: number) => (
-                  <Text key={idx} style={[styles.tableHeaderCell, { width: 80, textAlign: 'center' }]} numberOfLines={1}>
-                    {name}
-                  </Text>
-                ))}
+                 {hasSubjectData && subjectColumns.map((subject: any) => (
+                   <Text key={subject.id} style={[styles.tableHeaderCell, { width: 80, textAlign: 'center' }]} numberOfLines={1}>
+                     {subject.name}
+                   </Text>
+                 ))}
                 <Text style={[styles.tableHeaderCell, { width: 44, textAlign: 'center' }]}>PDF</Text>
               </View>
 
@@ -615,11 +640,15 @@ export const ResultsManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
                       <View style={[styles.gradeCell, { width: 44 }]}>
                         <Text style={[styles.gradeText, { color: getGradeColor(grade) }]}>{grade}</Text>
                       </View>
-                      {hasSubjectData && studentResults.map((r: any, rIdx: number) => {
-                        const score = r.score ?? r.finalPercentage ?? r.totalRawScore ?? 0;
-                        const subGrade = r.grade || r.finalGrade || '—';
-                        return (
-                          <View key={rIdx} style={[styles.studentCell, { width: 80, alignItems: 'center' }]}>
+                       {hasSubjectData && subjectColumns.map((subject: any) => {
+                         const r = studentResults.find((result: any) =>
+                           (result.subjectId || result.subject?.id) === subject.id
+                           || (result.subject?.name || result.subjectName) === subject.name,
+                         );
+                         const score = r?.score ?? r?.finalPercentage ?? r?.totalRawScore ?? 0;
+                         const subGrade = r?.grade || r?.finalGrade || '—';
+                         return (
+                             <View key={subject.id} style={{ width: 80, alignItems: 'center' }}>
                             <Text style={[styles.subjectScore, { color: score >= 50 ? colors.success : colors.error }]}>
                               {score > 0 ? `${Number(score).toFixed(1)}` : '—'}
                             </Text>
@@ -629,13 +658,6 @@ export const ResultsManagementScreen: React.FC<Props> = ({ onToggleDrawer, onNav
                           </View>
                         );
                       })}
-                      {hasSubjectData && studentResults.length < subjectNames.length && (
-                        Array.from({ length: subjectNames.length - studentResults.length }).map((_, padIdx) => (
-                          <View key={`pad-${padIdx}`} style={[styles.studentCell, { width: 80, alignItems: 'center' }]}>
-                            <Text style={[styles.subjectScore, { color: colors.textMuted }]}>—</Text>
-                          </View>
-                        ))
-                      )}
                       <TouchableOpacity
                         style={[styles.pdfBtn, { width: 44 }]}
                         onPress={() => handleDownloadStudentReport(studentId, studentName)}

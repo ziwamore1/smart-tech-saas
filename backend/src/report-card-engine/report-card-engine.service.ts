@@ -154,6 +154,7 @@ let resultSheet = examType
     });
     const legacyResultMap = new Map<string, typeof legacyResults[0]>();
     for (const r of legacyResults) {
+      if (!validSubjectIds.includes(r.subjectId)) continue;
       legacyResultMap.set(r.subjectId, r);
     }
 
@@ -376,11 +377,18 @@ let resultSheet = examType
     });
     const classMemberIds = classMembers.map(m => m.studentId);
     const classStudentIds = new Set(classMemberIds);
+    const assignedSubjectMap = await this.studentSubjectService.getClassSubjectsForStudents(
+      classMemberIds,
+      enrollment.classId,
+    );
+    const isAssignedSubject = (studentId: string, subjectId: string) =>
+      assignedSubjectMap.get(studentId)?.includes(subjectId) ?? true;
 
-    const allStudentResults = await this.prisma.computedResult.findMany({
+    let allStudentResults = await this.prisma.computedResult.findMany({
       where: { termId, classId: enrollment.classId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
       select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true },
     });
+    allStudentResults = allStudentResults.filter((result) => isAssignedSubject(result.studentId, result.subjectId));
     // Also get Result table fallback for students with NULL finalPercentage
     const allLegacyResults = await this.prisma.result.findMany({
       where: {
@@ -389,11 +397,11 @@ let resultSheet = examType
         student: { status: 'ACTIVE' },
         studentId: { in: classMemberIds },
       },
-      select: { studentId: true, score: true },
+      select: { studentId: true, subjectId: true, score: true },
     });
     const allLegacyMap = new Map<string, number[]>();
     for (const lr of allLegacyResults) {
-      if (lr.score != null && classStudentIds.has(lr.studentId)) {
+      if (lr.score != null && classStudentIds.has(lr.studentId) && isAssignedSubject(lr.studentId, lr.subjectId)) {
         const arr = allLegacyMap.get(lr.studentId) ?? [];
         arr.push(lr.score);
         allLegacyMap.set(lr.studentId, arr);

@@ -32,6 +32,13 @@ function isDirector(req: any) {
   });
 }
 
+function canManageSpecialSubjects(req: any) {
+  if (isDirector(req)) return true;
+  return (req.user?.roles || []).some((role: string) =>
+    String(role).toUpperCase().replace(/[^A-Z0-9]/g, '') === 'HOD',
+  );
+}
+
 @Controller('student-subjects')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class StudentSubjectController {
@@ -180,6 +187,7 @@ export class StudentSubjectController {
     body: {
       classId: string;
       optionalSubjectIds: string[];
+      specialOptionalSubjectIds?: string[];
       academicYearId?: string;
       reason?: string;
       overrideCompulsoryRemoval?: boolean;
@@ -196,12 +204,16 @@ export class StudentSubjectController {
         throw new BadRequestException('A reason is required for a compulsory subject override');
       }
     }
+    if (body.specialOptionalSubjectIds !== undefined && !canManageSpecialSubjects(req)) {
+      throw new ForbiddenException('Only a Director or HOD can assign special optional subjects');
+    }
     return this.service.editStudentAssignment(
       studentId,
       body.classId,
       req.user.schoolId,
       {
         optionalSubjectIds: body.optionalSubjectIds,
+        specialOptionalSubjectIds: body.specialOptionalSubjectIds,
         academicYearId: body.academicYearId,
         reason: body.reason,
         overrideCompulsoryRemoval: body.overrideCompulsoryRemoval === true || isDirector(req),

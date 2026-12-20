@@ -297,7 +297,7 @@ export class ResultService {
   }
 
   async findByStudent(studentId: string, termId: string, schoolId: string) {
-    const results = await this.prisma.computedResult.findMany({
+    let results = await this.prisma.computedResult.findMany({
       where: {
         studentId,
         termId,
@@ -310,6 +310,35 @@ export class ResultService {
       },
       orderBy: { subject: { name: 'asc' } },
     });
+
+    const resultClassId = results[0]?.classId;
+    const term = await this.prisma.term.findUnique({
+      where: { id: termId },
+      select: { academicYearId: true },
+    });
+    const assignmentRows = resultClassId
+      ? await this.prisma.studentSubject.findMany({
+          where: {
+            classId: resultClassId,
+            schoolId,
+            isActive: true,
+            ...(term?.academicYearId
+              ? { OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }] }
+              : {}),
+          },
+          select: { studentId: true, subjectId: true },
+          distinct: ['studentId', 'subjectId'],
+        })
+      : [];
+    const hasExplicitAssignments = assignmentRows.length > 0;
+    const assignmentsByStudent = new Map<string, Set<string>>();
+    for (const row of assignmentRows) {
+      if (!assignmentsByStudent.has(row.studentId)) assignmentsByStudent.set(row.studentId, new Set());
+      assignmentsByStudent.get(row.studentId)!.add(row.subjectId);
+    }
+    if (hasExplicitAssignments) {
+      results = results.filter((result) => assignmentsByStudent.get(result.studentId)?.has(result.subjectId) === true);
+    }
 
     // Class position is the student's rank by average performance in the class,
     // matching report cards and analytics. Compute on the fly so it is always
@@ -326,10 +355,11 @@ export class ResultService {
           student: { status: 'ACTIVE' },
           isAbsent: false,
         },
-        select: { studentId: true, finalPercentage: true, totalRawScore: true, finalGrade: true },
+        select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true, finalGrade: true },
       });
       const avgMap = new Map<string, { total: number; count: number }>();
       for (const p of peers) {
+        if (hasExplicitAssignments && assignmentsByStudent.get(p.studentId)?.has((p as any).subjectId) !== true) continue;
         const score = p.finalPercentage ?? p.totalRawScore;
         if (score == null || p.finalGrade == null || p.finalGrade.trim() === '') continue;
         const existing = avgMap.get(p.studentId) ?? { total: 0, count: 0 };
@@ -413,6 +443,32 @@ export class ResultService {
 
     if (!enrollment) {
       throw new ForbiddenException('Student not enrolled in this academic year');
+    }
+
+    const [studentSubject, classSubjectAssignment] = await Promise.all([
+      this.prisma.studentSubject.findFirst({
+        where: {
+          studentId,
+          classId: enrollment.classId,
+          subjectId,
+          schoolId,
+          isActive: true,
+          OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }],
+        },
+        select: { id: true },
+      }),
+      this.prisma.studentSubject.findFirst({
+        where: {
+          classId: enrollment.classId,
+          schoolId,
+          isActive: true,
+          OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }],
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (classSubjectAssignment && !studentSubject) {
+      throw new ForbiddenException('Student is not assigned to this subject');
     }
 
     await this.classAccess.assertCanEnterResults(
@@ -1018,10 +1074,28 @@ export class ResultService {
     // ── Batch 2: Pre-check permissions once for the whole score-entry batch ──
     const accessScopes: Array<{ classId: string; subjectId: string; academicYearId: string }> = [];
     const missingEnrollment: any[] = [];
+    const assignmentRows = await this.prisma.studentSubject.findMany({
+      where: {
+        schoolId,
+        isActive: true,
+        studentId: { in: uniqueStudentIds },
+        classId: { in: [...new Set(enrollmentMap.values())] },
+        OR: [{ academicYearKey: academicYearId }, { academicYearId }],
+      },
+      select: { studentId: true, classId: true, subjectId: true },
+      distinct: ['studentId', 'classId', 'subjectId'],
+    });
+    const assignedKeys = new Set(assignmentRows.map((row) => `${row.studentId}::${row.classId}::${row.subjectId}`));
+    const classesWithAssignments = new Set(assignmentRows.map((row) => row.classId));
+    const assignmentErrors: any[] = [];
     for (const item of results) {
       const cid = enrollmentMap.get(item.studentId);
       if (!cid) {
         missingEnrollment.push({ studentId: item.studentId, subjectId: item.subjectId, error: 'Student not enrolled in this academic year' });
+        continue;
+      }
+      if (classesWithAssignments.has(cid) && !assignedKeys.has(`${item.studentId}::${cid}::${item.subjectId}`)) {
+        assignmentErrors.push({ studentId: item.studentId, subjectId: item.subjectId, classId: cid, error: 'Student is not assigned to this subject' });
         continue;
       }
       accessScopes.push({ classId: cid, subjectId: item.subjectId, academicYearId });
@@ -1032,8 +1106,8 @@ export class ResultService {
       accessScopes,
     );
 
-    if (permissionErrors.length > 0 || missingEnrollment.length > 0) {
-      const allErrors = [...missingEnrollment, ...permissionErrors];
+    if (permissionErrors.length > 0 || missingEnrollment.length > 0 || assignmentErrors.length > 0) {
+      const allErrors = [...missingEnrollment, ...assignmentErrors, ...permissionErrors];
       if (permissionErrors.length > 0 && missingEnrollment.length === 0) {
         throw new ForbiddenException(`Permission denied: ${permissionErrors[0].error}`);
       }
@@ -1042,7 +1116,9 @@ export class ResultService {
       const blockedStudentIds = new Set(results
         .filter(r => {
           const cid = enrollmentMap.get(r.studentId);
-          return !cid || unauthorizedPairs.has(`${cid}::${r.subjectId}`);
+          return !cid
+            || assignmentErrors.some((error) => error.studentId === r.studentId && error.subjectId === r.subjectId)
+            || unauthorizedPairs.has(`${cid}::${r.subjectId}`);
         })
         .map(r => r.studentId));
       if (blockedStudentIds.size > 0 && blockedStudentIds.size === uniqueStudentIds.length) {
@@ -1110,8 +1186,9 @@ export class ResultService {
     // ── Batch 4: Execute upserts inside a transaction ──
     const created: any[] = [];
     const savedItems: any[] = [];
-    const errors: any[] = [...missingEnrollment];
+    const errors: any[] = [...missingEnrollment, ...assignmentErrors];
     const permBlockedPairs = new Set(permissionErrors.map(e => `${e.classId}::${e.subjectId}`));
+    const assignmentBlockedKeys = new Set(assignmentErrors.map(e => `${e.studentId}::${e.subjectId}`));
 
     // One transaction per chunk keeps the connection pool free while still
     // committing many scores together, instead of opening a transaction per
@@ -1126,7 +1203,9 @@ export class ResultService {
             if (!classId) return { result: null, error: null };
 
             const pairKey = `${classId}::${item.subjectId}`;
-            if (permBlockedPairs.has(pairKey)) return { result: null, error: null };
+            if (permBlockedPairs.has(pairKey) || assignmentBlockedKeys.has(`${item.studentId}::${item.subjectId}`)) {
+              return { result: null, error: null };
+            }
 
             // X/A absences are stored with score 0 in the legacy Result table
             // but remain explicitly flagged in ComputedResult.
@@ -1670,19 +1749,53 @@ export class ResultService {
     }
 
     // Directors may not have teaching assignments at all. When a class is
-    // selected and the user has full access, fall back to ClassSubject records
-    // so they can still download and fill the template.
-    if (classId && isFullAccess && assignments.length === 0) {
-      const classSubjects = await this.prisma.classSubject.findMany({
-        where: { classId, schoolId },
-        include: { subject: true, class: true },
-      });
-      if (classSubjects.length > 0) {
-        assignments = classSubjects.map((cs) => ({
+    // selected and the user has full access, also include every class subject
+    // and any special subjects explicitly assigned to students in the class.
+    if (classId && isFullAccess) {
+      const [classSubjects, studentSubjectRows] = await Promise.all([
+        this.prisma.classSubject.findMany({
+          where: { classId, schoolId },
+          include: { subject: true, class: true },
+        }),
+        this.prisma.studentSubject.findMany({
+          where: {
+            classId,
+            schoolId,
+            isActive: true,
+            OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }],
+          },
+          select: { subjectId: true },
+          distinct: ['subjectId'],
+        }),
+      ]);
+      const classSubjectIds = new Set(classSubjects.map((cs) => cs.subjectId));
+      const specialSubjectIds = studentSubjectRows
+        .map((row) => row.subjectId)
+        .filter((id) => !classSubjectIds.has(id));
+      const specialSubjects = specialSubjectIds.length > 0
+        ? await this.prisma.subject.findMany({ where: { id: { in: specialSubjectIds }, schoolId } })
+        : [];
+      const existingIds = new Set(assignments.map((assignment) => assignment.subjectId));
+      for (const cs of classSubjects) {
+        if (existingIds.has(cs.subjectId)) continue;
+        assignments.push({
           ...cs,
           teacherId: userId,
           academicYearId: term.academicYearId,
-        })) as any;
+        } as any);
+        existingIds.add(cs.subjectId);
+      }
+      for (const subject of specialSubjects) {
+        if (existingIds.has(subject.id)) continue;
+        assignments.push({
+          ...subject,
+          subjectId: subject.id,
+          subject,
+          classId,
+          teacherId: userId,
+          academicYearId: term.academicYearId,
+        } as any);
+        existingIds.add(subject.id);
       }
     }
 

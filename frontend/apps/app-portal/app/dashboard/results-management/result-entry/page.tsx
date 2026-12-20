@@ -41,6 +41,31 @@ function getGrade(result: any, score: number | null, gradeScales?: any[]) {
   return '-';
 }
 
+function isSubjectAvailableForStudent(student: any, cs: any) {
+  const isCompulsory =
+    cs?.subject?.isCompulsory === true ||
+    cs?.isCompulsory === true;
+  const isRestricted = !isCompulsory && (
+    cs?.subject?.isSpecial === true ||
+    cs?.isSpecial === true ||
+    cs?.subject?.isCompulsory === false ||
+    cs?.isCompulsory === false
+  );
+  if (!isRestricted) return true;
+  const subjectId = cs?.subject?.id || cs?.subjectId;
+  const assigned = Array.isArray(student?.assignedSubjectIds)
+    ? student.assignedSubjectIds
+    : (Array.isArray(student?.specialSubjectIds) ? student.specialSubjectIds : null);
+  if (student?.hasClassExplicitSubjectAssignments === false) return true;
+  if (student?.hasClassExplicitSubjectAssignments === true) {
+    return Array.isArray(assigned) && assigned.includes(subjectId);
+  }
+  if (student?.hasExplicitSubjectAssignment === false) return true;
+  if (assigned && assigned.length > 0) return assigned.includes(subjectId);
+  if (student?.hasExplicitSubjectAssignment === true) return false;
+  return true;
+}
+
 function computeComponentTotal(cell: any, configs: any[]): number | null {
   if (!cell || !configs?.length) return null;
   let totalWeighted = 0;
@@ -445,6 +470,20 @@ function ResultEntryContent() {
     );
   }, [students, searchFilter]);
 
+  const selectedSubjectEntry = useMemo(
+    () => selectedSubject === 'all'
+      ? null
+      : classSubjects.find((c: any) => (c.subject?.id || c.subjectId) === selectedSubject) || null,
+    [classSubjects, selectedSubject],
+  );
+
+  const studentsForDisplay = useMemo(() => {
+    if (selectedSubject === 'all' || !selectedSubjectEntry) return filteredStudents;
+    return filteredStudents.filter((student: any) =>
+      isSubjectAvailableForStudent(student, selectedSubjectEntry),
+    );
+  }, [filteredStudents, selectedSubject, selectedSubjectEntry]);
+
   const [bulkSaving, setBulkSaving] = useState(false);
 
   const bulkSaveMutation = useMutation({
@@ -755,7 +794,7 @@ function ResultEntryContent() {
         const admissionNo = cols[0]?.trim();
         if (!admissionNo) continue;
 
-        const student = filteredStudents.find((s: any) =>
+        const student = studentsForDisplay.find((s: any) =>
           s.admissionNumber?.toLowerCase() === admissionNo.toLowerCase()
         );
         if (!student) { errors++; continue; }
@@ -769,6 +808,7 @@ function ResultEntryContent() {
             (c.subject?.name || '').toLowerCase() === subjectName
           );
           if (!cs) { errors++; continue; }
+          if (!isSubjectAvailableForStudent(student, cs)) continue;
 
           const subjectId = cs.subject?.id || cs.subjectId;
           const key = `${student.id}::${subjectId}`;
@@ -796,7 +836,7 @@ function ResultEntryContent() {
     } catch {
       toast.error('Failed to read clipboard. Make sure you have copied data from Excel.');
     }
-  }, [filteredStudents, classSubjects]);
+  }, [studentsForDisplay, classSubjects]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent, rowIdx: number, colIdx: number, studentId: string, subjectId: string) => {
     if (e.key === 'Enter') {
@@ -805,44 +845,57 @@ function ResultEntryContent() {
         handleCellSave(editingCell.studentId, editingCell.subjectId, editingCell.value);
       }
       const nextRow = rowIdx + 1;
-      if (nextRow < filteredStudents.length) {
+      if (nextRow < studentsForDisplay.length) {
         setActiveCell({ row: nextRow, col: colIdx });
-        const student = filteredStudents[nextRow];
-        setEditingCell({ studentId: student.id, subjectId, value: '' });
-        setTimeout(() => inputRef.current?.focus(), 50);
+        const student = studentsForDisplay[nextRow];
+        const currentSubject = displaySubjects.find(
+          (cs: any) => (cs.subject?.id || cs.subjectId) === subjectId,
+        );
+        if (!currentSubject || isSubjectAvailableForStudent(student, currentSubject)) {
+          setEditingCell({ studentId: student.id, subjectId, value: '' });
+          setTimeout(() => inputRef.current?.focus(), 50);
+        } else {
+          setEditingCell(null);
+        }
       }
     } else if (e.key === 'Tab') {
       e.preventDefault();
       if (editingCell) {
         handleCellSave(editingCell.studentId, editingCell.subjectId, editingCell.value);
       }
-      const nextCol = e.shiftKey ? colIdx - 1 : colIdx + 1;
+      const student = studentsForDisplay[rowIdx];
+      const step = e.shiftKey ? -1 : 1;
+      let nextCol = colIdx + step;
       const minCol = 2;
       const maxCol = 1 + displaySubjects.length;
+      while (nextCol >= minCol && nextCol <= maxCol) {
+        const candidate = displaySubjects[nextCol - 2];
+        if (!candidate || isSubjectAvailableForStudent(student, candidate)) break;
+        nextCol += step;
+      }
       if (nextCol >= minCol && nextCol <= maxCol) {
         setActiveCell({ row: rowIdx, col: nextCol });
-        if (nextCol >= 2) {
-          const student = filteredStudents[rowIdx];
-          const subj = displaySubjects[nextCol - 2];
-          if (subj) {
-            const subjId = subj.subject?.id || subj.subjectId;
-            setEditingCell({ studentId: student.id, subjectId: subjId, value: '' });
-          }
+        const subj = displaySubjects[nextCol - 2];
+        if (subj) {
+          const subjId = subj.subject?.id || subj.subjectId;
+          setEditingCell({ studentId: student.id, subjectId: subjId, value: '' });
         }
       }
     } else if (e.key === 'Escape') {
       setEditingCell(null);
       setActiveCell(null);
     }
-  }, [editingCell, handleCellSave, filteredStudents, displaySubjects]);
+  }, [editingCell, handleCellSave, studentsForDisplay, displaySubjects]);
 
   const stats = useMemo(() => {
     if (!students.length || !displaySubjects.length) return { entered: 0, total: 0, missing: 0 };
-    const total = students.length * displaySubjects.length;
+    let total = 0;
     let entered = 0;
     students.forEach((s: any) => {
       displaySubjects.forEach((cs: any) => {
         const subjId = cs.subject?.id || cs.subjectId;
+        if (!isSubjectAvailableForStudent(s, cs)) return;
+        total += 1;
         const cellKey = `${s.id}::${subjId}`;
         const r = s.results?.find((res: any) => res.subjectId === subjId || res.subject?.id === subjId);
         const pending = scores[s.id]?.[subjId];
@@ -850,16 +903,24 @@ function ResultEntryContent() {
           || !!r?.isAbsent
           || !!r?.absentCode
           || /ABSENT/i.test(String(r?.remark || r?.finalRemark || ''));
-        if (isAbsent || r?.score != null || pending != null) entered++;
+        const hasScore = isAbsent || (pending != null && pending !== '') || r?.score != null
+          || r?.finalPercentage != null || r?.totalRawScore != null;
+        if (hasScore) entered += 1;
       });
     });
-    return { entered, total, missing: total - entered };
+    return { entered, total, missing: Math.max(0, total - entered) };
   }, [students, displaySubjects, scores, absentCells]);
+
+  const isSelectedSubjectAvailable = useCallback(
+    (student: any) => !selectedSubjectEntry || isSubjectAvailableForStudent(student, selectedSubjectEntry),
+    [selectedSubjectEntry],
+  );
 
   const componentStats = useMemo(() => {
     if (!students.length || !subjectConfigs.length) return { complete: 0, partial: 0, pending: 0 };
     let complete = 0, partial = 0, pending = 0;
     students.forEach((s: any) => {
+      if (!isSelectedSubjectAvailable(s)) return;
       const cell = componentScores[`${s.id}::${selectedSubject}`];
       const st = componentCellStatus(cell, subjectConfigs);
       if (st === 'complete') complete++;
@@ -867,7 +928,7 @@ function ResultEntryContent() {
       else pending++;
     });
     return { complete, partial, pending };
-  }, [students, subjectConfigs, componentScores, selectedSubject]);
+  }, [students, subjectConfigs, componentScores, selectedSubject, isSelectedSubjectAvailable]);
 
   const userRoles = user?.allRoles || user?.roles || [];
   const isDirector = userRoles.some((r: string) => ['Director', 'Deputy Director', 'Head Teacher', 'Deputy Head'].includes(r));
@@ -1240,7 +1301,7 @@ function ResultEntryContent() {
       {selectedClass && selectedTerm && students.length > 0 && (
         <div style={{ display: 'flex', gap: '16px', marginBottom: '20px', flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: '120px', background: '#ffffff', border: '1px solid #d1d5db', borderRadius: '10px', padding: '14px 18px' }}>
-            <p style={{ fontSize: '22px', fontWeight: 700, color: '#1f2937', margin: 0 }}>{students.length}</p>
+            <p style={{ fontSize: '22px', fontWeight: 700, color: '#1f2937', margin: 0 }}>{studentsForDisplay.length}</p>
             <p style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>Students</p>
           </div>
           {componentMode ? (
@@ -1349,7 +1410,7 @@ function ResultEntryContent() {
             <i className="fa fa-spinner fa-spin" style={{ fontSize: '32px', color: '#4f46e5' }}></i>
             <p style={{ color: '#6b7280', marginTop: '12px' }}>Loading students...</p>
           </div>
-        ) : students.length === 0 ? (
+        ) : studentsForDisplay.length === 0 ? (
           <div style={{ background: '#ffffff', border: '1px solid #d1d5db', borderRadius: '12px', padding: '60px', textAlign: 'center' }}>
             <i className="fa fa-user-graduate" style={{ fontSize: '40px', color: '#d1d5db' }}></i>
             <p style={{ color: '#9ca3af', marginTop: '12px' }}>No students found. Enroll students first.</p>
@@ -1398,7 +1459,8 @@ function ResultEntryContent() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredStudents.map((student: any, idx: number) => {
+                  {studentsForDisplay.map((student: any, idx: number) => {
+                    const availableForStudent = isSelectedSubjectAvailable(student);
                     const cell = componentScores[`${student.id}::${selectedSubject}`];
                     const total = computeComponentTotal(cell, subjectConfigs);
                     const status = componentCellStatus(cell, subjectConfigs);
@@ -1421,6 +1483,21 @@ function ResultEntryContent() {
                           {student.admissionNumber || '-'}
                         </td>
                         {subjectConfigs.map((c: any) => {
+                          if (!availableForStudent) {
+                            return (
+                              <td
+                                key={c.assessmentDefId}
+                                colSpan={1}
+                                style={{
+                                  textAlign: 'center', padding: '10px 8px',
+                                  borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1',
+                                  background: '#f8fafc', color: '#cbd5e1'
+                                }}
+                              >
+                                -
+                              </td>
+                            );
+                          }
                           const entry = cell?.[c.assessmentDefId];
                           const isAbsent = !!entry?.isAbsent;
                           const isSelectedExam = normalizeExamType(c.assessmentDef?.examType) === normalizeExamType(selectedExamType);
@@ -1448,11 +1525,13 @@ function ResultEntryContent() {
                             </td>
                           );
                         })}
-                        <td style={{ textAlign: 'center', padding: '10px 8px', borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1', fontWeight: 700, fontSize: '14px', color: rowAbsent ? '#92400e' : total != null ? gradeColors.text : '#94a3b8', background: rowAbsent || total != null ? '#fef3c7' : 'transparent' }}>
-                          {rowAbsent ? <span style={{ fontStyle: 'italic', color: '#92400e', fontWeight: 700 }}>{rowAbsentCode}</span> : total != null ? `${total.toFixed(1)}%` : '-'}
+                        <td style={{ textAlign: 'center', padding: '10px 8px', borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1', fontWeight: 700, fontSize: '14px', color: !availableForStudent ? '#cbd5e1' : rowAbsent ? '#92400e' : total != null ? gradeColors.text : '#94a3b8', background: !availableForStudent ? '#f8fafc' : rowAbsent || total != null ? '#fef3c7' : 'transparent' }}>
+                          {!availableForStudent ? '-' : rowAbsent ? <span style={{ fontStyle: 'italic', color: '#92400e', fontWeight: 700 }}>{rowAbsentCode}</span> : total != null ? `${total.toFixed(1)}%` : '-'}
                         </td>
                         <td style={{ textAlign: 'center', padding: '10px 8px', borderBottom: '1px solid #cbd5e1', borderRight: '1px solid #cbd5e1' }}>
-                          {rowAbsent ? (
+                          {!availableForStudent ? (
+                            <span style={{ color: '#94a3b8', fontSize: '14px' }}>-</span>
+                          ) : rowAbsent ? (
                             <span style={{ fontSize: '13px', fontWeight: 700, padding: '4px 12px', borderRadius: '10px', background: gradeColors.bg, color: gradeColors.text }}>{rowAbsentCode}</span>
                           ) : total != null ? (
                             <span style={{ fontSize: '13px', fontWeight: 700, padding: '4px 12px', borderRadius: '10px', background: gradeColors.bg, color: gradeColors.text }}>
@@ -1461,7 +1540,9 @@ function ResultEntryContent() {
                           ) : <span style={{ color: '#94a3b8', fontSize: '14px' }}>-</span>}
                         </td>
                         <td style={{ textAlign: 'center', padding: '10px 8px', borderBottom: '1px solid #cbd5e1' }}>
-                          {status === 'complete' ? (
+                          {!availableForStudent ? (
+                            <span style={{ fontSize: '11px', fontWeight: 600, color: '#94a3b8' }}>Not assigned</span>
+                          ) : status === 'complete' ? (
                             <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 12px', borderRadius: '10px', background: '#dcfce7', color: '#15803d' }}>Complete</span>
                           ) : status === 'partial' ? (
                             <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 12px', borderRadius: '10px', background: '#fef3c7', color: '#b45309' }}>Partial</span>
@@ -1498,7 +1579,7 @@ function ResultEntryContent() {
           <i className="fa fa-spinner fa-spin" style={{ fontSize: '32px', color: '#4f46e5' }}></i>
           <p style={{ color: '#6b7280', marginTop: '12px' }}>Loading students...</p>
         </div>
-      ) : students.length === 0 ? (
+      ) : studentsForDisplay.length === 0 ? (
         <div style={{ background: '#ffffff', border: '1px solid #d1d5db', borderRadius: '12px', padding: '60px', textAlign: 'center' }}>
           <i className="fa fa-user-graduate" style={{ fontSize: '40px', color: '#d1d5db' }}></i>
           <p style={{ color: '#9ca3af', marginTop: '12px' }}>No students found. Enroll students first.</p>
@@ -1535,14 +1616,17 @@ function ResultEntryContent() {
                         borderLeft: idx > 0 ? '1px solid rgba(255,255,255,0.1)' : 'none'
                       }}>
                         <div>{short}</div>
-                        <div style={{ fontSize: '9px', opacity: 0.7, fontWeight: 400 }}>{isNaN(stats.entered) ? '' : `${students.length} stds`}</div>
+                        {(cs.subject?.isSpecial === true || cs.isSpecial === true) && (
+                          <div style={{ fontSize: '9px', opacity: 0.9, fontWeight: 600, color: '#fde68a' }}>SPECIAL</div>
+                        )}
+                        <div style={{ fontSize: '9px', opacity: 0.7, fontWeight: 400 }}>{isNaN(stats.entered) ? '' : `${students.filter((student: any) => isSubjectAvailableForStudent(student, cs)).length} stds`}</div>
                       </th>
                     );
                   })}
                 </tr>
               </thead>
               <tbody>
-                {filteredStudents.map((student: any, rowIdx: number) => {
+                {studentsForDisplay.map((student: any, rowIdx: number) => {
                   const isActive = activeCell?.row === rowIdx;
                   const studentScores = scores[student.id] || {};
                   const rowClass = isActive ? '#fffbeb' : rowIdx % 2 === 0 ? '#ffffff' : '#f9fafb';
@@ -1568,6 +1652,21 @@ function ResultEntryContent() {
                       </td>
                       {displaySubjects.map((cs: any, colIdx: number) => {
                         const subjId = cs.subject?.id || cs.subjectId;
+                        if (!isSubjectAvailableForStudent(student, cs)) {
+                          return (
+                            <td
+                              key={`${student.id}::${subjId}`}
+                              title="This special subject is not assigned to this student"
+                              style={{
+                                textAlign: 'center', padding: '4px 6px',
+                                borderBottom: '1px solid #e5e7eb', borderRight: '1px solid #e5e7eb',
+                                background: '#f8fafc', color: '#cbd5e1', minWidth: '80px'
+                              }}
+                            >
+                              -
+                            </td>
+                          );
+                        }
                         const result = student.results?.find((r: any) =>
                           r.subjectId === subjId || r.subject?.id === subjId
                         );

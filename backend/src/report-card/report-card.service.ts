@@ -473,6 +473,26 @@ export class ReportCardService {
 
     const studentIds = classEnrollments.map((e) => e.studentId);
 
+    const assignmentRows = await this.prisma.studentSubject.findMany({
+      where: {
+        classId: enrollment.classId,
+        schoolId,
+        studentId: { in: studentIds },
+        isActive: true,
+        OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }],
+      },
+      select: { studentId: true, subjectId: true },
+      distinct: ['studentId', 'subjectId'],
+    });
+    const assignedSubjectIdsByStudent = new Map<string, Set<string>>();
+    for (const row of assignmentRows) {
+      if (!assignedSubjectIdsByStudent.has(row.studentId)) assignedSubjectIdsByStudent.set(row.studentId, new Set());
+      assignedSubjectIdsByStudent.get(row.studentId)!.add(row.subjectId);
+    }
+    const hasExplicitAssignments = assignmentRows.length > 0;
+    const isAssignedSubject = (studentId: string, subjectId: string) =>
+      !hasExplicitAssignments || assignedSubjectIdsByStudent.get(studentId)?.has(subjectId) === true;
+
     let allComputed = await this.prisma.computedResult.findMany({
       where: {
         studentId: { in: studentIds },
@@ -482,6 +502,9 @@ export class ReportCardService {
         student: { status: 'ACTIVE' },
       },
     });
+    if (hasExplicitAssignments) {
+      allComputed = allComputed.filter((result) => isAssignedSubject(result.studentId, result.subjectId));
+    }
 
     if (allComputed.length === 0) {
       const legacyResults = await this.prisma.result.findMany({
@@ -499,6 +522,9 @@ export class ReportCardService {
         finalRemark: r.remark,
         points: null,
       })) as any;
+      if (hasExplicitAssignments) {
+        allComputed = allComputed.filter((result: any) => isAssignedSubject(result.studentId, result.subjectId));
+      }
     }
 
     const pointsMap: Record<string, number> = {};
@@ -537,6 +563,9 @@ export class ReportCardService {
         subject: true,
       },
     });
+    if (hasExplicitAssignments) {
+      results = results.filter((result) => isAssignedSubject(studentId, result.subjectId));
+    }
 
     if (results.length === 0) {
       const legacyResults = await this.prisma.result.findMany({
@@ -557,6 +586,9 @@ export class ReportCardService {
         finalRemark: r.remark,
         points: null,
       })) as any;
+      if (hasExplicitAssignments) {
+        results = results.filter((result: any) => isAssignedSubject(studentId, result.subjectId));
+      }
     }
 
     if (results.length === 0) {
@@ -1072,6 +1104,19 @@ const report = await this.getReportCard(schoolId, studentId, termId);
     const gradeDistribution: Record<string, number> = {};
 
     for (const enrollment of enrollments) {
+      const assignmentRows = await this.prisma.studentSubject.findMany({
+        where: {
+          studentId,
+          classId: enrollment.classId,
+          schoolId,
+          isActive: true,
+          OR: [{ academicYearKey: enrollment.academicYearId }, { academicYearId: enrollment.academicYearId }],
+        },
+        select: { subjectId: true },
+        distinct: ['subjectId'],
+      });
+      const assignedSubjectIds = new Set(assignmentRows.map((row) => row.subjectId));
+      const hasExplicitAssignments = assignmentRows.length > 0;
       for (const term of enrollment.academicYear.terms) {
         let results = await this.prisma.computedResult.findMany({
           where: {
@@ -1085,6 +1130,9 @@ const report = await this.getReportCard(schoolId, studentId, termId);
             subject: true,
           },
         });
+        if (hasExplicitAssignments) {
+          results = results.filter((result) => assignedSubjectIds.has(result.subjectId));
+        }
 
         if (results.length === 0) {
           const legacyResults = await this.prisma.result.findMany({
@@ -1102,6 +1150,9 @@ const report = await this.getReportCard(schoolId, studentId, termId);
             finalGrade: r.grade,
             finalRemark: r.remark,
           }));
+          if (hasExplicitAssignments) {
+            results = results.filter((result: any) => assignedSubjectIds.has(result.subjectId));
+          }
         }
 
         // Apply composite subject transform (Grades 10-12): render the composite

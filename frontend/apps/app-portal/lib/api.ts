@@ -420,6 +420,7 @@ export const studentSubjectApi = {
     data: {
       classId: string;
       optionalSubjectIds: string[];
+      specialOptionalSubjectIds?: string[];
       academicYearId?: string;
       reason?: string;
       overrideCompulsoryRemoval?: boolean;

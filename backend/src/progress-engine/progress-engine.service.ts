@@ -70,21 +70,50 @@ export class ProgressEngineService {
   }
 
   private async upsertEvidence(studentId: string, schoolId: string) {
-    const assessmentResults = await this.prisma.studentAssessmentResult.findMany({
+    let assessmentResults = await this.prisma.studentAssessmentResult.findMany({
       where: { studentId, status: { in: VERIFIED_ASSESSMENT_STATUSES as any } },
       include: { term: { include: { academicYear: true } }, assessmentDef: { select: { id: true, name: true, category: true } } },
     });
-    const computedResults = await this.prisma.computedResult.findMany({
+    let computedResults = await this.prisma.computedResult.findMany({
       where: { studentId, schoolId, status: { in: VERIFIED_RESULT_STATUSES as any } },
       include: { term: { include: { academicYear: true } } },
     });
-    const legacyResults = await this.prisma.result.findMany({
+    let legacyResults = await this.prisma.result.findMany({
       where: { studentId, schoolId },
       include: { term: { include: { academicYear: true } } },
     });
     const computedAssignmentRows = await this.prisma.teachingAssignment.findMany({
       where: { schoolId, subjectId: { in: [...new Set(computedResults.map(result => result.subjectId))] } },
       select: { teacherId: true, classId: true, subjectId: true, academicYearId: true },
+    });
+
+    const assignmentRows = await this.prisma.studentSubject.findMany({
+      where: { studentId, schoolId, isActive: true },
+      select: { classId: true, subjectId: true, academicYearId: true, academicYearKey: true },
+    });
+    const assignedKeys = new Set(
+      assignmentRows.map((row) => `${row.classId}:${row.academicYearId || row.academicYearKey}:${row.subjectId}`),
+    );
+    const assignmentScopes = new Set(
+      assignmentRows.map((row) => `${row.classId}:${row.academicYearId || row.academicYearKey}`),
+    );
+    const enrollmentRows = await this.prisma.enrollment.findMany({
+      where: { studentId, schoolId },
+      select: { classId: true, academicYearId: true },
+    });
+    const classByYear = new Map(enrollmentRows.map((row) => [row.academicYearId, row.classId]));
+    const isAssigned = (classId: string, academicYearId: string, subjectId: string) =>
+      !assignmentScopes.has(`${classId}:${academicYearId}`)
+      || assignedKeys.has(`${classId}:${academicYearId}:${subjectId}`);
+    assessmentResults = assessmentResults.filter((result) =>
+      isAssigned(result.classId, result.term.academicYearId, result.subjectId),
+    );
+    computedResults = computedResults.filter((result) =>
+      isAssigned(result.classId, result.term.academicYearId, result.subjectId),
+    );
+    legacyResults = legacyResults.filter((result) => {
+      const classId = classByYear.get(result.term.academicYearId);
+      return !classId || isAssigned(classId, result.term.academicYearId, result.subjectId);
     });
     const computedAssignmentMap = new Map(computedAssignmentRows.map(item => [`${item.academicYearId}:${item.classId}:${item.subjectId}`, item.teacherId]));
 
@@ -234,6 +263,23 @@ export class ProgressEngineService {
     if (!snapshots.length) {
       await this.recalculateClass(classId, schoolId);
       snapshots = await this.prisma.academicProgressSnapshot.findMany({ where: { schoolId, classId, ...(filters.academicYearId ? { academicYearId: filters.academicYearId } : {}), ...(filters.termId ? { termId: filters.termId } : {}), ...(filters.subjectId ? { subjectId: filters.subjectId } : {}) } });
+    }
+    if (snapshots.length > 0) {
+      const assignmentRows = await this.prisma.studentSubject.findMany({
+        where: {
+          schoolId,
+          classId,
+          isActive: true,
+          studentId: { in: [...new Set(snapshots.map((snapshot) => snapshot.studentId))] },
+        },
+        select: { studentId: true, subjectId: true, academicYearId: true, academicYearKey: true },
+      });
+      const assignedKeys = new Set(assignmentRows.map((row) => `${row.studentId}:${row.academicYearId || row.academicYearKey}:${row.subjectId}`));
+      const assignmentScopes = new Set(assignmentRows.map((row) => `${row.studentId}:${row.academicYearId || row.academicYearKey}`));
+      snapshots = snapshots.filter((snapshot) =>
+        !assignmentScopes.has(`${snapshot.studentId}:${snapshot.academicYearId}`)
+        || assignedKeys.has(`${snapshot.studentId}:${snapshot.academicYearId}:${snapshot.subjectId}`),
+      );
     }
     const values = snapshots.map(item => item.averagePercentage).filter((value): value is number => value !== null);
     const byTerm = new Map<string, number[]>();

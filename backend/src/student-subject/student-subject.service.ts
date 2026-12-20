@@ -23,6 +23,8 @@ export type ClassSubjectConfigItem = {
   subject?: { id: string; name: string; code?: string | null };
 };
 
+export const SPECIAL_OPTIONAL_SOURCE = 'SPECIAL_OPTIONAL';
+
 type OptionalMode = 'SET' | 'ADD' | 'REMOVE' | 'KEEP';
 
 type SelectionInput = {
@@ -30,6 +32,8 @@ type SelectionInput = {
   configs: ClassSubjectConfigItem[];
   optionalMode: OptionalMode;
   optionalSubjectIds: string[];
+  specialOptionalSubjectIds?: string[];
+  subjectNameById?: Map<string, string>;
   source?: string;
   preserveLegacy?: boolean;
   removeNotOffered?: boolean;
@@ -322,7 +326,11 @@ export class StudentSubjectService {
     const uniqueSubjectIds = Array.from(activeBySubject.keys());
     const assignedCompulsory = uniqueSubjectIds.filter((id) => compulsoryIds.has(id));
     const assignedOptional = uniqueSubjectIds.filter((id) => optionalIds.has(id));
-    const notOffered = uniqueSubjectIds.filter((id) => !offeredIds.has(id));
+    const assignedSpecialOptional = uniqueSubjectIds.filter((id) =>
+      !offeredIds.has(id) && activeBySubject.get(id).some((row) => row.source === SPECIAL_OPTIONAL_SOURCE),
+    );
+    const specialIdSet = new Set(assignedSpecialOptional);
+    const notOffered = uniqueSubjectIds.filter((id) => !offeredIds.has(id) && !specialIdSet.has(id));
     const missingCompulsory = Array.from(compulsoryIds).filter((id) => !activeBySubject.has(id));
     const duplicateSubjectIds = uniqueSubjectIds.filter((id) => activeBySubject.get(id).length > 1);
 
@@ -348,12 +356,14 @@ export class StudentSubjectService {
       },
       compulsoryAssigned: assignedCompulsory.length,
       optionalSelected: assignedOptional.length,
+      specialOptionalSelected: assignedSpecialOptional.length,
       totalUniqueSubjects: uniqueSubjectIds.length,
       duplicateCount: duplicateSubjectIds.reduce((sum, id) => sum + activeBySubject.get(id).length - 1, 0),
       expectedCompulsory: compulsoryIds.size,
       missingCompulsorySubjectIds: missingCompulsory,
       duplicateSubjectIds,
       notOfferedSubjectIds: notOffered,
+      specialOptionalSubjectIds: assignedSpecialOptional,
       subjects: activeRows.map((row) => ({
         id: row.id,
         subjectId: row.subjectId,
@@ -361,6 +371,7 @@ export class StudentSubjectService {
         code: row.subject?.code,
         isCompulsory: row.isCompulsory === true || compulsoryIds.has(row.subjectId),
         offered: offeredIds.has(row.subjectId),
+        isSpecialOptional: row.source === SPECIAL_OPTIONAL_SOURCE || specialIdSet.has(row.subjectId),
         source: row.source,
         isActive: row.isActive,
         updatedAt: row.updatedAt,
@@ -424,6 +435,7 @@ export class StudentSubjectService {
       notOfferedAssignments: allStudentRows.filter((r) => r.notOfferedSubjectIds.length > 0).length,
       totalCompulsoryAssignments: allStudentRows.reduce((sum, r) => sum + r.compulsoryAssigned, 0),
       totalOptionalAssignments: allStudentRows.reduce((sum, r) => sum + r.optionalSelected, 0),
+      totalSpecialOptionalAssignments: allStudentRows.reduce((sum, r) => sum + r.specialOptionalSelected, 0),
       totalAssignedSubjects: allStudentRows.reduce((sum, r) => sum + r.totalUniqueSubjects, 0),
       missingCompulsoryStudents: allStudentRows.filter((r) => r.missingCompulsorySubjectIds.length > 0).length,
       flagged: { duplicates: flagCounts.get('DUPLICATES') ?? 0, notOffered: flagCounts.get('NOT_OFFERED') ?? 0 },
@@ -461,6 +473,29 @@ export class StudentSubjectService {
     });
     const stats = this.buildStudentStats(student, rows, config.items);
     const history = await this.getStudentAssignmentHistory(studentId, schoolId, classId);
+    const offeredIds = new Set(config.items.filter((item) => item.isActive !== false).map((item) => item.subjectId));
+    const allSchoolSubjects = await this.prisma.subject.findMany({
+      where: { schoolId },
+      select: { id: true, name: true, code: true },
+      orderBy: { name: 'asc' },
+    });
+    const selectedSpecialBySubject = new Map<string, any>();
+    for (const row of rows) {
+      if (!offeredIds.has(row.subjectId) && !selectedSpecialBySubject.has(row.subjectId)) {
+        selectedSpecialBySubject.set(row.subjectId, row);
+      }
+    }
+    const specialOptionalSubjects = allSchoolSubjects
+      .filter((subject) => selectedSpecialBySubject.has(subject.id))
+      .map((subject) => ({
+        ...subject,
+        offered: false,
+        isCompulsory: false,
+        isSpecialOptional: true,
+        source: selectedSpecialBySubject.get(subject.id)?.source ?? SPECIAL_OPTIONAL_SOURCE,
+        selected: true,
+      }));
+    const availableSpecialSubjects = allSchoolSubjects.filter((subject) => !offeredIds.has(subject.id));
     return {
       student: stats.student,
       class: { id: classEntity.id, name: classEntity.name },
@@ -475,6 +510,8 @@ export class StudentSubjectService {
         isCompulsory: false,
         selected: rows.some((row) => row.subjectId === item.subjectId),
       })),
+      specialOptionalSubjects,
+      availableSpecialSubjects,
       assignedSubjects: stats.subjects,
       stats,
       history,
@@ -517,6 +554,10 @@ export class StudentSubjectService {
     const requestedOptional = new Set(
       (input.optionalSubjectIds || []).filter((id) => optionalOfferedIds.has(id)),
     );
+    const managesSpecialSubjects = input.specialOptionalSubjectIds !== undefined;
+    const requestedSpecial = new Set(
+      (input.specialOptionalSubjectIds || []).filter((id) => !offeredIds.has(id)),
+    );
     const currentOptional = new Set(
       Array.from(currentActive).filter((id) => optionalOfferedIds.has(id)),
     );
@@ -543,21 +584,27 @@ export class StudentSubjectService {
           (input.source === 'COMPULSORY' ? 'OPTIONAL' : input.source || 'OPTIONAL'),
       });
     }
+    for (const subjectId of requestedSpecial) {
+      desired.set(subjectId, { isCompulsory: false, source: SPECIAL_OPTIONAL_SOURCE });
+    }
 
-    // Preserve legacy or previously assigned subjects that are no longer offered
-    // unless an authorised reconciliation explicitly removes them.
-    if (input.preserveLegacy !== false) {
-      for (const subjectId of currentActive) {
-        if (desired.has(subjectId)) continue;
-        if (!offeredIds.has(subjectId)) {
-          const prior = primaryBySubject.get(subjectId);
-          desired.set(subjectId, { isCompulsory: false, source: prior?.source || 'LEGACY' });
-        }
+    // Preserve previously assigned subjects that are no longer offered unless
+    // an explicit special-optional list or reconciliation removes them. Special
+    // optional subjects always survive normal/bulk planning; only an explicit
+    // special list edit or a direct unassign can remove them.
+    for (const subjectId of currentActive) {
+      if (desired.has(subjectId)) continue;
+      if (offeredIds.has(subjectId)) continue;
+      if (managesSpecialSubjects) continue;
+      const prior = primaryBySubject.get(subjectId);
+      const isSpecialOptional = prior?.source === SPECIAL_OPTIONAL_SOURCE;
+      if (isSpecialOptional || input.preserveLegacy !== false) {
+        desired.set(subjectId, { isCompulsory: false, source: prior?.source || 'LEGACY' });
       }
     }
     if (input.removeNotOffered) {
-      for (const subjectId of Array.from(desired.keys())) {
-        if (!offeredIds.has(subjectId)) desired.delete(subjectId);
+      for (const [subjectId, meta] of Array.from(desired.entries())) {
+        if (!offeredIds.has(subjectId) && meta.source !== SPECIAL_OPTIONAL_SOURCE) desired.delete(subjectId);
       }
     }
     if (input.forceRemoveSubjectId) {
@@ -566,8 +613,8 @@ export class StudentSubjectService {
 
     const changes: PlanChange[] = [];
     const notOffered = new Set<string>();
-    for (const subjectId of desired.keys()) {
-      if (!offeredIds.has(subjectId)) notOffered.add(subjectId);
+    for (const [subjectId, meta] of desired) {
+      if (!offeredIds.has(subjectId) && meta.source !== SPECIAL_OPTIONAL_SOURCE) notOffered.add(subjectId);
     }
 
     // Deactivate any existing active rows that are no longer desired.
@@ -598,7 +645,8 @@ export class StudentSubjectService {
     for (const [subjectId, meta] of desired) {
       const row = primaryBySubject.get(subjectId);
       const configItem = activeConfigs.find((c) => c.subjectId === subjectId);
-      const subjectName = configItem?.subject?.name ?? row?.subject?.name;
+      const subjectName =
+        input.subjectNameById?.get(subjectId) ?? configItem?.subject?.name ?? row?.subject?.name;
       if (!row) {
         changes.push({
           subjectId,
@@ -713,7 +761,10 @@ export class StudentSubjectService {
           previousState: change.previousState,
           newState: change.newState,
           changeType: params.changeType,
-          source: params.plan.desired.get(change.subjectId)?.source ?? 'LEGACY',
+          source:
+            params.plan.desired.get(change.subjectId)?.source ??
+            primaryBySubject.get(change.subjectId)?.source ??
+            'LEGACY',
           reason: params.reason,
           changedById: params.actor?.id ?? null,
           changedByEmail: params.actor?.email ?? null,
@@ -793,6 +844,7 @@ export class StudentSubjectService {
     schoolId: string,
     payload: {
       optionalSubjectIds: string[];
+      specialOptionalSubjectIds?: string[];
       academicYearId?: string;
       reason?: string;
       overrideCompulsoryRemoval?: boolean;
@@ -823,11 +875,53 @@ export class StudentSubjectService {
     const existingRows = await this.prisma.studentSubject.findMany({
       where: { schoolId, studentId, classId, academicYearKey: resolvedYearId ?? '' },
     });
+    const offeredIds = new Set(
+      config.items.filter((item) => item.isActive !== false).map((item) => item.subjectId),
+    );
+
+    let requestedSpecialIds: string[] | undefined;
+    let subjectNameById: Map<string, string> | undefined;
+    let specialChanged = false;
+    if (payload.specialOptionalSubjectIds !== undefined) {
+      if (!Array.isArray(payload.specialOptionalSubjectIds)) {
+        throw new BadRequestException('specialOptionalSubjectIds must be an array');
+      }
+      requestedSpecialIds = Array.from(new Set(payload.specialOptionalSubjectIds));
+      const alreadyOffered = requestedSpecialIds.filter((id) => offeredIds.has(id));
+      if (alreadyOffered.length > 0) {
+        throw new BadRequestException('Subjects offered to this class should be selected as regular optional subjects');
+      }
+      if (requestedSpecialIds.length > 0) {
+        const specialSubjects = await this.prisma.subject.findMany({
+          where: { id: { in: requestedSpecialIds }, schoolId },
+          select: { id: true, name: true },
+        });
+        if (specialSubjects.length !== requestedSpecialIds.length) {
+          throw new BadRequestException('One or more special subjects do not belong to this school');
+        }
+        subjectNameById = new Map(specialSubjects.map((subject) => [subject.id, subject.name]));
+      }
+      const existingSpecialIds = new Set(
+        existingRows
+          .filter((row) => row.isActive && !offeredIds.has(row.subjectId))
+          .map((row) => row.subjectId),
+      );
+      const requestedSpecial = new Set(requestedSpecialIds);
+      specialChanged =
+        existingSpecialIds.size !== requestedSpecial.size ||
+        Array.from(existingSpecialIds).some((id) => !requestedSpecial.has(id));
+      if (specialChanged && !payload.reason?.trim()) {
+        throw new BadRequestException('A reason is required when adding or removing a special optional subject');
+      }
+    }
+
     const plan = this.buildPlan({
       existingRows,
       configs: config.items,
       optionalMode: 'SET',
       optionalSubjectIds: payload.optionalSubjectIds,
+      ...(requestedSpecialIds !== undefined ? { specialOptionalSubjectIds: requestedSpecialIds } : {}),
+      ...(subjectNameById ? { subjectNameById } : {}),
       source: 'OPTIONAL',
       forceRemoveSubjectId,
     });
@@ -840,7 +934,11 @@ export class StudentSubjectService {
         academicYearId: resolvedYearId,
         existingRows,
         plan,
-        changeType: forceRemoveSubjectId ? 'AUTHORISED_OVERRIDE' : 'INDIVIDUAL_EDIT',
+        changeType: specialChanged
+          ? 'SPECIAL_OPTIONAL_EDIT'
+          : forceRemoveSubjectId
+            ? 'AUTHORISED_OVERRIDE'
+            : 'INDIVIDUAL_EDIT',
         actor,
         reason: payload.reason,
       });
@@ -1240,9 +1338,18 @@ export class StudentSubjectService {
       }
       const uniqueIds = Array.from(activeBySubject.keys());
       const duplicateSubjectIds = uniqueIds.filter((id) => activeBySubject.get(id).length > 1);
-      const notOffered = uniqueIds.filter((id) => !offered.has(id));
+      const specialOptionalIds = uniqueIds.filter(
+        (id) =>
+          !offered.has(id) &&
+          activeBySubject.get(id).some((row) => row.source === SPECIAL_OPTIONAL_SOURCE),
+      );
+      const specialIdSet = new Set(specialOptionalIds);
+      const notOffered = uniqueIds.filter((id) => !offered.has(id) && !specialIdSet.has(id));
       const missingCompulsory = Array.from(compulsory).filter((id) => !activeBySubject.has(id));
-      const legacy = uniqueIds.filter((id) => studentRows.find((r) => r.subjectId === id)?.source === 'LEGACY' || !offered.has(id));
+      const legacy = uniqueIds.filter((id) => {
+        const source = activeBySubject.get(id)[0]?.source;
+        return source === 'LEGACY' || (!offered.has(id) && !specialIdSet.has(id));
+      });
       return {
         studentId: student.id,
         studentName: `${student.firstName} ${student.lastName}`,
@@ -1256,12 +1363,14 @@ export class StudentSubjectService {
           name: activeBySubject.get(id)[0]?.subject?.name,
           count: activeBySubject.get(id).length,
           source: activeBySubject.get(id)[0]?.source,
+          isSpecialOptional: specialIdSet.has(id),
         })),
         uniqueSubjectCount: uniqueIds.length,
         duplicateSubjectIds,
         compulsoryAssigned: uniqueIds.filter((id) => compulsory.has(id)),
         optionalAssigned: uniqueIds.filter((id) => offered.has(id) && !compulsory.has(id)),
         notOfferedSubjectIds: notOffered,
+        specialOptionalSubjectIds: specialOptionalIds,
         legacySubjectIds: legacy,
         proposedFinalSubjectIds: uniqueIds.filter((id) => offered.has(id) || notOffered.includes(id)),
         proposedAdditions: missingCompulsory,

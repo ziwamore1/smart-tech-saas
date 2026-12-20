@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Sharing from 'expo-sharing';
@@ -21,6 +21,8 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
   const [selectedClass, setSelectedClass] = useState<any>(null);
   const [selectedSubject, setSelectedSubject] = useState<any>(null);
   const [students, setStudents] = useState<any[]>([]);
+  const [assignedSubjectsByStudent, setAssignedSubjectsByStudent] = useState<Record<string, Set<string>>>({});
+  const [hasSubjectAssignments, setHasSubjectAssignments] = useState(false);
   const [scores, setScores] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -57,7 +59,34 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
       cls.students.forEach((s: any) => { initial[s.id] = ''; });
       setScores(initial);
     }
+    if (cls?.id) {
+      apiService.getStudentSubjectAssignments(cls.id)
+        .then((response) => {
+          const data = response?.data || response;
+          const rows = Array.isArray(data) ? data : data?.assignments || [];
+          const grouped: Record<string, Set<string>> = {};
+          rows.forEach((row: any) => {
+            const studentId = row.studentId || row.student?.id;
+            const subjectId = row.subjectId || row.subject?.id;
+            if (!studentId || !subjectId) return;
+            if (!grouped[studentId]) grouped[studentId] = new Set<string>();
+            grouped[studentId].add(subjectId);
+          });
+          setAssignedSubjectsByStudent(grouped);
+          setHasSubjectAssignments(rows.length > 0);
+        })
+        .catch(() => {
+          setAssignedSubjectsByStudent({});
+          setHasSubjectAssignments(false);
+        });
+    }
   };
+
+  const visibleStudents = useMemo(() => {
+    if (!selectedSubject || !hasSubjectAssignments) return students;
+    if (selectedSubject.isCompulsory === true || selectedSubject.isCore === true) return students;
+    return students.filter((student: any) => assignedSubjectsByStudent[student.id]?.has(selectedSubject.id));
+  }, [students, selectedSubject, hasSubjectAssignments, assignedSubjectsByStudent]);
 
   const handleSubmit = async () => {
     const termId = dashboard?.currentTerm?.id;
@@ -65,7 +94,9 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
       Alert.alert('Error', 'Select class, subject, and ensure a term is active');
       return;
     }
+    const visibleIds = new Set(visibleStudents.map((student: any) => student.id));
     const scoresArray = Object.entries(scores)
+      .filter(([studentId]) => visibleIds.has(studentId))
       .filter(([, score]) => score.trim() !== '')
       .map(([studentId, score]) => {
         const upper = score.trim().toUpperCase();
@@ -95,12 +126,12 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
   const generateResultsContent = (): string => {
     const date = new Date().toLocaleDateString();
     const term = dashboard?.currentTerm?.name || 'Current Term';
-    const school = dashboard?.school?.name || 'SmartTech School';
+    const school = 'SmartTech School';
     const className = selectedClass?.name || 'Class';
     const subjectName = selectedSubject?.name || 'Subject';
     let content = `${school} - Class Marks Report\nClass: ${className}\nSubject: ${subjectName}\nTerm: ${term}\nGenerated: ${date}\n${'='.repeat(40)}\n\n`;
 
-    students.forEach((s: any) => {
+    visibleStudents.forEach((s: any) => {
       const score = scores[s.id] || '—';
       content += `${s.firstName} ${s.lastName}: ${score}%\n`;
     });
@@ -116,14 +147,14 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
     const avg = validScores.length > 0
       ? (validScores.reduce((a, b) => a + b, 0) / validScores.length).toFixed(1)
       : '—';
-    content += `\n${'='.repeat(40)}\nAverage: ${avg}%\nTotal Students: ${students.length}\n`;
+    content += `\n${'='.repeat(40)}\nAverage: ${avg}%\nTotal Students: ${visibleStudents.length}\n`;
     return content;
   };
 
   const generateHtmlReport = (): string => {
     const date = new Date().toLocaleDateString();
     const term = dashboard?.currentTerm?.name || 'Current Term';
-    const school = dashboard?.school?.name || 'SmartTech School';
+    const school = 'SmartTech School';
     const className = selectedClass?.name || 'Class';
     const subjectName = selectedSubject?.name || 'Subject';
 
@@ -139,7 +170,7 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
       ? (validScores.reduce((a, b) => a + b, 0) / validScores.length).toFixed(1)
       : '—';
 
-    let rows = students.map((s: any) => {
+    let rows = visibleStudents.map((s: any) => {
       const raw = scores[s.id];
       const upper = raw ? raw.trim().toUpperCase() : '';
       const isAbsent = upper === 'X' || upper === 'A';
@@ -154,7 +185,7 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
   };
 
   const handleShareResults = async () => {
-    if (students.length === 0) { Alert.alert('No Data', 'No student data to share'); return; }
+    if (visibleStudents.length === 0) { Alert.alert('No Data', 'No student data to share'); return; }
     try {
       setActionLoading(true);
       const uri = FileSystem.documentDirectory + `${selectedClass?.name || 'Class'}_Marks.txt`;
@@ -166,7 +197,7 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
   };
 
   const handleDownloadPdf = async () => {
-    if (students.length === 0) { Alert.alert('No Data', 'No data to download'); return; }
+    if (visibleStudents.length === 0) { Alert.alert('No Data', 'No data to download'); return; }
     try {
       setActionLoading(true);
       const termId = dashboard?.currentTerm?.id;
@@ -187,7 +218,7 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
   };
 
   const handlePrintReport = async () => {
-    if (students.length === 0) { Alert.alert('No Data', 'No data to print'); return; }
+    if (visibleStudents.length === 0) { Alert.alert('No Data', 'No data to print'); return; }
     try {
       setActionLoading(true);
       await Print.printAsync({ html: generateHtmlReport() });
@@ -199,7 +230,7 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
   const resetEntry = () => {
     setSubmitted(false);
     const reset: Record<string, string> = {};
-    students.forEach((s: any) => { reset[s.id] = ''; });
+    visibleStudents.forEach((s: any) => { reset[s.id] = ''; });
     setScores(reset);
   };
 
@@ -212,7 +243,7 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
         subtitle={submitted && selectedClass ? `${selectedClass.name} — ${selectedSubject?.name}` : undefined}
         leftIcon={onToggleDrawer ? { name: '☰', onPress: onToggleDrawer } : undefined}
       />
-      {students.length > 0 && submitted && (
+      {visibleStudents.length > 0 && submitted && (
         <View style={styles.actions}>
           <TouchableOpacity style={styles.actionBtn} onPress={handleShareResults} disabled={actionLoading}>
             <Text style={styles.actionBtnText}>📤 Share</Text>
@@ -247,9 +278,9 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
               </ScrollView>
             </Card>
 
-            {students.length > 0 && (
+            {visibleStudents.length > 0 && (
               <>
-                {students.map((student: any) => (
+                {visibleStudents.map((student: any) => (
                   <Card key={student.id} variant="outlined" style={{ padding: spacing.md, marginBottom: spacing.xs }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                       <View style={{ flex: 1 }}>
@@ -275,7 +306,7 @@ export const TeacherMarksScreen: React.FC<TeacherMarksProps> = ({ onToggleDrawer
 
         {submitted && (
           <>
-            {students.map((student: any) => {
+            {visibleStudents.map((student: any) => {
               const raw = scores[student.id];
               const upper = raw ? raw.trim().toUpperCase() : '';
               const isAbsent = upper === 'X' || upper === 'A';

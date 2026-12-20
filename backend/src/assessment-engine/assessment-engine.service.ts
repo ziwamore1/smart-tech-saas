@@ -473,6 +473,22 @@ export class AssessmentEngineService {
       // Fallback: derive academic year via the term relation
       enrollmentWhere.academicYear = { terms: { some: { id: termId } } };
     }
+    const assignedStudents = await this.prisma.studentSubject.findMany({
+      where: {
+        classId,
+        schoolId,
+        subjectId,
+        isActive: true,
+        ...(term?.academicYearId
+          ? { OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }] }
+          : {}),
+      },
+      select: { studentId: true },
+      distinct: ['studentId'],
+    });
+    if (assignedStudents.length > 0) {
+      enrollmentWhere.studentId = { in: assignedStudents.map((row) => row.studentId) };
+    }
     const enrollments = await this.prisma.enrollment.findMany({
       where: enrollmentWhere,
       select: { studentId: true },

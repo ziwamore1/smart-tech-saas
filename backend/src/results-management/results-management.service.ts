@@ -91,6 +91,59 @@ export class ResultsManagementService {
     private pushNotification?: PushNotificationService,
   ) {}
 
+  /**
+   * Result subjects are the class's offered subjects plus any subjects
+   * explicitly assigned to students in that class (special/cross-class
+   * optional subjects). Keeping this in one place ensures entry sheets,
+   * verification, ranks, mark schedules, and reports agree.
+   */
+  private async getResultSubjectOptions(
+    classId: string,
+    schoolId?: string,
+    academicYearId?: string | null,
+  ): Promise<Array<{ subjectId: string; subject: { id: string; name: string; code: string | null }; isSpecial: boolean; isCompulsory: boolean }>> {
+    const yearWhere = academicYearId
+      ? { OR: [{ academicYearKey: academicYearId }, { academicYearId }] }
+      : {};
+    const [classSubjects, studentAssignments] = await Promise.all([
+      this.prisma.classSubject.findMany({
+        where: { classId },
+        include: { subject: { select: { id: true, name: true, code: true } } },
+        orderBy: { subject: { name: 'asc' } },
+      }),
+      this.prisma.studentSubject.findMany({
+        where: {
+          classId,
+          isActive: true,
+          ...(schoolId ? { schoolId } : {}),
+          ...yearWhere,
+        },
+        select: { subjectId: true },
+        distinct: ['subjectId'],
+      }),
+    ]);
+
+    const options = new Map<string, { subjectId: string; subject: { id: string; name: string; code: string | null }; isSpecial: boolean; isCompulsory: boolean }>();
+    for (const cs of classSubjects) {
+      if (!cs.subject) continue;
+      options.set(cs.subjectId, { subjectId: cs.subjectId, subject: cs.subject, isSpecial: false, isCompulsory: cs.isCore === true });
+    }
+    const assignedIds = new Set(studentAssignments.map(({ subjectId }) => subjectId));
+    const specialIds = Array.from(assignedIds).filter((id) => !options.has(id));
+    if (specialIds.length > 0) {
+      const specialSubjects = await this.prisma.subject.findMany({
+        where: { id: { in: specialIds }, ...(schoolId ? { schoolId } : {}) },
+        select: { id: true, name: true, code: true },
+      });
+      for (const subject of specialSubjects) {
+        options.set(subject.id, { subjectId: subject.id, subject, isSpecial: true, isCompulsory: false });
+      }
+    }
+    return Array.from(options.values()).sort((a, b) =>
+      (a.subject.name || '').localeCompare(b.subject.name || ''),
+    );
+  }
+
   async getExamTypes() {
     return this.prisma.examTypeDefinition.findMany({
       orderBy: [{ isSystem: 'desc' }, { label: 'asc' }],
@@ -172,14 +225,14 @@ export class ResultsManagementService {
       }),
     ]).then(([count, missingScoreRow]) => {
       if (count > 0 && !missingScoreRow) { this.computingKeys.delete(key); return; }
-      return this.prisma.classSubject.findMany({ where: { classId }, select: { subjectId: true } });
-    }).then(classSubjects => {
-      if (!classSubjects || classSubjects.length === 0) { this.computingKeys.delete(key); return; }
-      this.logger.log(`Auto-computing results for class ${classId}, term ${termId} (${classSubjects.length} subjects)`);
+      return this.getResultSubjectOptions(classId, schoolId);
+    }).then(subjectOptions => {
+      if (!subjectOptions || subjectOptions.length === 0) { this.computingKeys.delete(key); return; }
+      this.logger.log(`Auto-computing results for class ${classId}, term ${termId} (${subjectOptions.length} subjects)`);
       return Promise.allSettled(
-        classSubjects.map(cs =>
-          this.gradingEngine.computeAllClassResults(classId, cs.subjectId, termId, schoolId, examType, false)
-            .catch(err => this.logger.warn(`Auto-compute failed for subject ${cs.subjectId}: ${err.message}`))
+        subjectOptions.map(option =>
+          this.gradingEngine.computeAllClassResults(classId, option.subjectId, termId, schoolId, examType, false)
+            .catch(err => this.logger.warn(`Auto-compute failed for subject ${option.subjectId}: ${err.message}`))
         ),
       );
     }).then(() => {
@@ -452,6 +505,42 @@ export class ResultsManagementService {
       students = resultsWithStudents.map((r) => r.student).filter(Boolean);
     }
 
+    const resultSubjectOptions = await this.getResultSubjectOptions(
+      sheet.classId,
+      sheet.schoolId,
+      academicYearId,
+    );
+    const specialSubjectIds = new Set(
+      resultSubjectOptions.filter((option) => option.isSpecial).map((option) => option.subjectId),
+    );
+    const explicitAssignments = students.length > 0
+      ? await this.prisma.studentSubject.findMany({
+          where: {
+            classId: sheet.classId,
+            schoolId: sheet.schoolId,
+            isActive: true,
+            studentId: { in: students.map((student) => student.id) },
+            ...(academicYearId ? { OR: [{ academicYearKey: academicYearId }, { academicYearId }] } : {}),
+          },
+          select: { studentId: true, subjectId: true },
+          distinct: ['studentId', 'subjectId'],
+        })
+      : [];
+    const assignedSubjectsByStudent = new Map<string, string[]>();
+    const specialSubjectsByStudent = new Map<string, string[]>();
+    for (const assignment of explicitAssignments) {
+      if (!assignedSubjectsByStudent.has(assignment.studentId)) {
+        assignedSubjectsByStudent.set(assignment.studentId, []);
+      }
+      assignedSubjectsByStudent.get(assignment.studentId)!.push(assignment.subjectId);
+      if (specialSubjectIds.has(assignment.subjectId)) {
+        if (!specialSubjectsByStudent.has(assignment.studentId)) {
+          specialSubjectsByStudent.set(assignment.studentId, []);
+        }
+        specialSubjectsByStudent.get(assignment.studentId)!.push(assignment.subjectId);
+      }
+    }
+
     let computedResults: any[] = await this.prisma.computedResult.findMany({
       where: {
         studentId: { in: students.map((s) => s.id) },
@@ -584,7 +673,7 @@ export class ResultsManagementService {
 
     return {
       students: students.map((student) => {
-        const crResults = computedResults
+        const allCrResults = computedResults
           .filter((r) => r.studentId === student.id && (r.finalPercentage != null || r.totalRawScore != null || r.isAbsent))
           .map((cr) => {
             const metadataAbsentCode = (cr.metadata as any)?.absentCode;
@@ -597,7 +686,18 @@ export class ResultsManagementService {
               absentCode: cr.isAbsent ? (absentCode === 'A' ? 'A' : 'X') : null,
             };
           });
-        return { ...student, results: crResults };
+        const assignedSubjectIds = assignedSubjectsByStudent.get(student.id) || [];
+        const crResults = explicitAssignments.length > 0
+          ? allCrResults.filter((result) => assignedSubjectIds.includes(result.subjectId))
+          : allCrResults;
+        return {
+          ...student,
+          results: crResults,
+          assignedSubjectIds: assignedSubjectsByStudent.get(student.id) || [],
+          hasExplicitSubjectAssignment: assignedSubjectsByStudent.has(student.id),
+          hasClassExplicitSubjectAssignments: explicitAssignments.length > 0,
+          specialSubjectIds: specialSubjectsByStudent.get(student.id) || [],
+        };
 
       }),
     };
@@ -613,20 +713,37 @@ export class ResultsManagementService {
       throw new NotFoundException('Result sheet not found');
     }
 
-    const classSubjects = await this.prisma.classSubject.findMany({
-      where: { classId: sheet.classId },
-      include: {
-        subject: { select: { id: true, name: true, code: true } },
-      },
-      orderBy: { subject: { name: 'asc' } },
+    const term = await this.prisma.term.findUnique({
+      where: { id: sheet.termId },
+      select: { academicYearId: true },
     });
+    const academicYearId = term?.academicYearId;
+    const subjectOptions = await this.getResultSubjectOptions(sheet.classId, sheet.schoolId, academicYearId);
+    const assignedRows = await this.prisma.studentSubject.findMany({
+      where: {
+        classId: sheet.classId,
+        schoolId: sheet.schoolId,
+        isActive: true,
+        ...(academicYearId ? { OR: [{ academicYearKey: academicYearId }, { academicYearId }] } : {}),
+      },
+      select: { subjectId: true, studentId: true },
+      distinct: ['subjectId', 'studentId'],
+    });
+    const assignedStudentsBySubject = new Map<string, Set<string>>();
+    for (const assignment of assignedRows) {
+      if (!assignedStudentsBySubject.has(assignment.subjectId)) {
+        assignedStudentsBySubject.set(assignment.subjectId, new Set());
+      }
+      assignedStudentsBySubject.get(assignment.subjectId)!.add(assignment.studentId);
+    }
+    const hasExplicitAssignments = assignedRows.length > 0;
 
     const enrolledCount = await this.prisma.enrollment.count({
       where: { classId: sheet.classId, status: 'ACTIVE', student: { status: 'ACTIVE' } },
     });
 
     const subjectsWithStatus = await Promise.all(
-      classSubjects.map(async (cs) => {
+      subjectOptions.map(async (cs) => {
         const configs = await this.prisma.termAssessmentConfiguration.findMany({
           where: {
             classId: sheet.classId,
@@ -635,8 +752,18 @@ export class ResultsManagementService {
           },
         });
 
+        const expectedStudentIds = cs.isCompulsory || !hasExplicitAssignments
+          ? null
+          : Array.from(assignedStudentsBySubject.get(cs.subjectId) ?? []);
+
         if (configs.length === 0) {
-          return { ...cs.subject, entryStatus: 'NOT_CONFIGURED', entryProgress: 0 };
+          return {
+            ...cs.subject,
+            isSpecial: cs.isSpecial,
+            isCompulsory: cs.isCompulsory,
+            entryStatus: 'NOT_CONFIGURED',
+            entryProgress: 0,
+          };
         }
 
         const enteredScores = await this.prisma.studentAssessmentResult.count({
@@ -646,14 +773,20 @@ export class ResultsManagementService {
             termId: sheet.termId,
             rawScore: { not: null },
             student: { status: 'ACTIVE' },
+            ...(expectedStudentIds ? { studentId: { in: expectedStudentIds } } : {}),
           },
         });
 
-        const totalExpected = enrolledCount * configs.length;
-        const entryProgress = totalExpected > 0 ? Math.round((enteredScores / totalExpected) * 100) : 0;
+        const expectedStudents = expectedStudentIds ? expectedStudentIds.length : enrolledCount;
+        const totalExpected = expectedStudents * configs.length;
+        const entryProgress = totalExpected > 0
+          ? Math.round((enteredScores / totalExpected) * 100)
+          : (expectedStudentIds ? 100 : 0);
 
         let entryStatus = 'NOT_STARTED';
-        if (entryProgress >= 100) {
+        if (totalExpected > 0 && entryProgress >= 100) {
+          entryStatus = 'COMPLETE';
+        } else if (totalExpected === 0 && expectedStudentIds) {
           entryStatus = 'COMPLETE';
         } else if (enteredScores > 0) {
           entryStatus = 'IN_PROGRESS';
@@ -661,6 +794,8 @@ export class ResultsManagementService {
 
         return {
           ...cs.subject,
+          isSpecial: cs.isSpecial,
+          isCompulsory: cs.isCompulsory,
           entryStatus,
           entryProgress,
           totalConfigs: configs.length,
@@ -728,11 +863,13 @@ export class ResultsManagementService {
       throw new BadRequestException('Only submitted sheets can be verified');
     }
 
-    const classSubjects = await this.prisma.classSubject.findMany({
-      where: { classId: sheet.classId },
-    });
+    const subjectOptions = await this.getResultSubjectOptions(
+      sheet.classId,
+      sheet.schoolId,
+      sheet.academicYearId,
+    );
 
-    const computationResults = await mapBounded(classSubjects, async (cs) => {
+    const computationResults = await mapBounded(subjectOptions, async (cs) => {
       try {
         const result = await this.gradingEngine.computeAllClassResults(
           sheet.classId,
@@ -1070,7 +1207,7 @@ export class ResultsManagementService {
   async getRankings(sheetId: string, type: string = 'class') {
     const sheet = await this.prisma.resultSheet.findUnique({
       where: { id: sheetId },
-      select: { classId: true, termId: true, schoolId: true, examType: true },
+      select: { classId: true, termId: true, schoolId: true, examType: true, academicYearId: true },
     });
 
     if (!sheet) {
@@ -1080,13 +1217,14 @@ export class ResultsManagementService {
     this.ensureComputedResults(sheet.classId, sheet.termId, sheet.schoolId, sheet.examType);
 
     if (type === 'subject') {
-      const classSubjects = await this.prisma.classSubject.findMany({
-        where: { classId: sheet.classId },
-        select: { subjectId: true },
-      });
+      const subjectOptions = await this.getResultSubjectOptions(
+        sheet.classId,
+        sheet.schoolId,
+        sheet.academicYearId,
+      );
 
       const subjectRankings = [];
-      for (const cs of classSubjects) {
+      for (const cs of subjectOptions) {
         try {
           const rankings = await this.rankingService.computeSubjectRankings(
             cs.subjectId,
@@ -1516,13 +1654,11 @@ export class ResultsManagementService {
       throw new NotFoundException('Result sheet not found');
     }
 
-    const classSubjects = await this.prisma.classSubject.findMany({
-      where: { classId: sheet.classId },
-      include: {
-        subject: { select: { id: true, name: true, code: true } },
-      },
-      orderBy: { subject: { name: 'asc' } },
-    });
+    const subjectOptions = await this.getResultSubjectOptions(
+      sheet.classId,
+      sheet.schoolId,
+      sheet.academicYearId,
+    );
 
     const enrollments = await this.prisma.enrollment.findMany({
       where: {
@@ -1573,8 +1709,33 @@ export class ResultsManagementService {
       });
     }
 
+    const assignedRows = studentIds.length > 0
+      ? await this.prisma.studentSubject.findMany({
+          where: {
+            classId: sheet.classId,
+            schoolId: sheet.schoolId,
+            isActive: true,
+            studentId: { in: studentIds },
+            OR: [{ academicYearKey: sheet.academicYearId }, { academicYearId: sheet.academicYearId }],
+          },
+          select: { studentId: true, subjectId: true },
+          distinct: ['studentId', 'subjectId'],
+        })
+      : [];
+    const hasExplicitAssignments = assignedRows.length > 0;
+    const assignedSubjectsByStudent = new Map<string, Set<string>>();
+    for (const assignment of assignedRows) {
+      if (!assignedSubjectsByStudent.has(assignment.studentId)) {
+        assignedSubjectsByStudent.set(assignment.studentId, new Set());
+      }
+      assignedSubjectsByStudent.get(assignment.studentId)!.add(assignment.subjectId);
+    }
+
     const schedule = students.map((student) => {
-      const subjects = classSubjects.map((cs) => {
+      const studentSubjects = assignedSubjectsByStudent.get(student.id) ?? new Set<string>();
+      const subjects = subjectOptions
+        .filter((cs) => !hasExplicitAssignments || cs.isCompulsory || studentSubjects.has(cs.subjectId))
+        .map((cs) => {
         const cr = computedResults.find(
           (r) => r.studentId === student.id && r.subjectId === cs.subjectId,
         );
@@ -1675,10 +1836,11 @@ export class ResultsManagementService {
       schoolAddress: school?.address || '',
       schoolPhone: school?.phone || '',
       schoolEmail: school?.email || '',
-      subjects: classSubjects.map((cs) => ({
+      subjects: subjectOptions.map((cs) => ({
         id: cs.subjectId,
         name: cs.subject.name,
         code: cs.subject.code,
+        isSpecial: cs.isSpecial,
       })),
       students: schedule,
     };

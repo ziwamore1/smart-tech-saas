@@ -176,12 +176,44 @@ export class ClassAccessService {
     }))?.id;
     if (!yearId) return [];
 
-    const classSubjects = await this.prisma.classSubject.findMany({
-      where: { classId, schoolId: user.schoolId },
-      select: { subject: { select: { id: true, name: true, code: true } } },
-      orderBy: { subject: { name: 'asc' } },
-    });
-    if (await this.canEnterResultsAnywhere(user)) return classSubjects.map(({ subject }) => subject);
+    const [classSubjects, studentSubjectRows] = await Promise.all([
+      this.prisma.classSubject.findMany({
+        where: { classId, schoolId: user.schoolId },
+        select: { isCore: true, subject: { select: { id: true, name: true, code: true } } },
+        orderBy: { subject: { name: 'asc' } },
+      }),
+      this.prisma.studentSubject.findMany({
+        where: {
+          classId,
+          schoolId: user.schoolId,
+          isActive: true,
+          OR: [{ academicYearKey: yearId }, { academicYearId: yearId }],
+        },
+        select: { subjectId: true },
+        distinct: ['subjectId'],
+      }),
+    ]);
+    const classSubjectIds = new Set(classSubjects.map(({ subject }) => subject.id));
+    const specialSubjectIds = new Set(
+      studentSubjectRows.map(({ subjectId }) => subjectId).filter((id) => !classSubjectIds.has(id)),
+    );
+    let allSubjects: Array<{ id: string; name: string; code: string | null; isSpecial?: boolean; isCompulsory: boolean }> =
+      classSubjects.map(({ subject, isCore }) => ({ ...subject, isCompulsory: isCore === true }));
+    if (specialSubjectIds.size > 0) {
+      const specialSubjects = await this.prisma.subject.findMany({
+        where: { id: { in: Array.from(specialSubjectIds) }, schoolId: user.schoolId },
+        select: { id: true, name: true, code: true },
+        orderBy: { name: 'asc' },
+      });
+      const existingIds = new Set(allSubjects.map((subject) => subject.id));
+      allSubjects = [
+        ...allSubjects,
+        ...specialSubjects
+          .filter((subject) => !existingIds.has(subject.id))
+          .map((subject) => ({ ...subject, isSpecial: true, isCompulsory: false })),
+      ].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    if (await this.canEnterResultsAnywhere(user)) return allSubjects;
 
     const assignments = await this.prisma.teachingAssignment.findMany({
       where: { teacherId: user.id, schoolId: user.schoolId, classId, academicYearId: yearId },
@@ -198,22 +230,30 @@ export class ClassAccessService {
         select: { id: true },
       });
       if (!anyAssignment && (await this.canAccessClasses(user))) {
-        return classSubjects.map(({ subject }) => subject);
+        return allSubjects;
       }
       return [];
     }
-    return classSubjects
-      .filter(({ subject }) =>
-        assignedIds.has(subject.id) ||
-        delegatedIds.has(subject.id) ||
-        directEntryIds.has(subject.id),
-      )
-      .map(({ subject }) => subject);
+    return allSubjects.filter((subject) =>
+      assignedIds.has(subject.id) ||
+      delegatedIds.has(subject.id) ||
+      directEntryIds.has(subject.id) ||
+      specialSubjectIds.has(subject.id),
+    );
   }
 
   private async directEntrySubjectIds(classId: string, academicYearId: string): Promise<Set<string>> {
-    const [classSubjects, weighted] = await Promise.all([
+    const [classSubjects, studentSubjects, weighted] = await Promise.all([
       this.prisma.classSubject.findMany({ where: { classId }, select: { subjectId: true } }),
+      this.prisma.studentSubject.findMany({
+        where: {
+          classId,
+          isActive: true,
+          OR: [{ academicYearKey: academicYearId }, { academicYearId }],
+        },
+        select: { subjectId: true },
+        distinct: ['subjectId'],
+      }),
       this.prisma.termAssessmentConfiguration.findMany({
         where: { classId, term: { academicYearId } },
         select: { subjectId: true },
@@ -221,7 +261,35 @@ export class ClassAccessService {
       }),
     ]);
     const weightedIds = new Set(weighted.map(({ subjectId }) => subjectId));
-    return new Set(classSubjects.map(({ subjectId }) => subjectId).filter((id) => !weightedIds.has(id)));
+    const candidateIds = new Set([
+      ...classSubjects.map(({ subjectId }) => subjectId),
+      ...studentSubjects.map(({ subjectId }) => subjectId),
+    ]);
+    return new Set(Array.from(candidateIds).filter((id) => !weightedIds.has(id)));
+  }
+
+  private async isSpecialSubjectForClass(
+    classId: string,
+    subjectId: string,
+    academicYearId: string,
+    schoolId?: string,
+  ): Promise<boolean> {
+    const offered = await this.prisma.classSubject.findFirst({
+      where: { classId, subjectId },
+      select: { id: true },
+    });
+    if (offered) return false;
+    const assigned = await this.prisma.studentSubject.findFirst({
+      where: {
+        classId,
+        subjectId,
+        isActive: true,
+        ...(schoolId ? { schoolId } : {}),
+        OR: [{ academicYearKey: academicYearId }, { academicYearId }],
+      },
+      select: { id: true },
+    });
+    return Boolean(assigned);
   }
 
   private async hasClassLevelAccess(
@@ -354,6 +422,12 @@ export class ClassAccessService {
 
     const directEntryIds = await this.directEntrySubjectIds(classId, academicYearId);
     if (directEntryIds.has(subjectId) && (await this.hasClassLevelAccess(user, classId, academicYearId, roles))) return true;
+    if (
+      (await this.isSpecialSubjectForClass(classId, subjectId, academicYearId, user.schoolId)) &&
+      (await this.hasClassLevelAccess(user, classId, academicYearId, roles))
+    ) {
+      return true;
+    }
 
     const anyAssignment = await this.prisma.teachingAssignment.findFirst({
       where: { teacherId: user.id, schoolId: user.schoolId, academicYearId },
@@ -702,16 +776,32 @@ export class ClassAccessService {
     if (!membership) throw new NotFoundException('User is not a member of this school');
     const entries = resultEntryPermissions.filter((entry, index, all) => all.findIndex((item) => item.classId === entry.classId && item.subjectId === entry.subjectId && item.academicYearId === entry.academicYearId) === index);
     if (entries.length) {
-      const [classes, subjects, years, links] = await Promise.all([
+      const [classes, subjects, years, links, specialLinks] = await Promise.all([
         this.prisma.class.findMany({ where: { schoolId: actor.schoolId, id: { in: entries.map((entry) => entry.classId) } }, select: { id: true } }),
         this.prisma.subject.findMany({ where: { schoolId: actor.schoolId, id: { in: entries.map((entry) => entry.subjectId) } }, select: { id: true } }),
         this.prisma.academicYear.findMany({ where: { schoolId: actor.schoolId, id: { in: entries.map((entry) => entry.academicYearId) } }, select: { id: true } }),
         this.prisma.classSubject.findMany({ where: { schoolId: actor.schoolId, classId: { in: entries.map((entry) => entry.classId) }, subjectId: { in: entries.map((entry) => entry.subjectId) } }, select: { classId: true, subjectId: true } }),
+        this.prisma.studentSubject.findMany({
+          where: {
+            schoolId: actor.schoolId,
+            isActive: true,
+            classId: { in: entries.map((entry) => entry.classId) },
+            subjectId: { in: entries.map((entry) => entry.subjectId) },
+            OR: [
+              { academicYearId: { in: entries.map((entry) => entry.academicYearId) } },
+              { academicYearKey: { in: entries.map((entry) => entry.academicYearId) } },
+            ],
+          },
+          select: { classId: true, subjectId: true },
+        }),
       ]);
       const validClasses = new Set(classes.map(({ id }) => id));
       const validSubjects = new Set(subjects.map(({ id }) => id));
       const validYears = new Set(years.map(({ id }) => id));
-      const validLinks = new Set(links.map(({ classId, subjectId }) => `${classId}:${subjectId}`));
+      const validLinks = new Set([
+        ...links.map(({ classId, subjectId }) => `${classId}:${subjectId}`),
+        ...specialLinks.map(({ classId, subjectId }) => `${classId}:${subjectId}`),
+      ]);
       if (entries.some((entry) => !validClasses.has(entry.classId) || !validSubjects.has(entry.subjectId) || !validYears.has(entry.academicYearId) || !validLinks.has(`${entry.classId}:${entry.subjectId}`))) {
         throw new ForbiddenException('Each delegated result-entry scope must belong to this school and an assigned class subject');
       }

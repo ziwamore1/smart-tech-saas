@@ -75,6 +75,17 @@ export default function ViewResultsPage() {
     enabled: !!sheetData?.id,
   });
 
+  const { data: sheetSubjectsData } = useQuery({
+    queryKey: ['view-results-subjects', sheetData?.id],
+    queryFn: async () => {
+      if (!sheetData?.id) return [];
+      const r = await api.get(`/results-management/sheets/${sheetData.id}/subjects`);
+      const d = r.data?.data || r.data;
+      return Array.isArray(d) ? d : [];
+    },
+    enabled: !!sheetData?.id,
+  });
+
   const { data: analysisData, isLoading: analysisLoading, refetch: refetchAnalysis } = useQuery({
     queryKey: ['view-results-analysis', sheetData?.id],
     queryFn: async () => {
@@ -121,10 +132,11 @@ export default function ViewResultsPage() {
     },
   });
 
-  const students = useMemo(() => {
+  const students = useMemo<any[]>(() => {
     if (!Array.isArray(studentsData)) return [];
     const mapped = studentsData.map((s: any) => {
       const results = (s.results || []).map((r: any) => ({
+        subjectId: r.subjectId || r.subject?.id || null,
         subject: r.subject?.name || r.subjectName || 'Subject',
         score: r.score ?? r.finalPercentage ?? r.totalRawScore ?? null,
         grade: r.grade || r.finalGrade || null,
@@ -164,6 +176,8 @@ export default function ViewResultsPage() {
         average: avg,
         grade,
         totalPoints: s.ComputedResult?.totalPoints || totalPoints || null,
+        assignedSubjectIds: s.assignedSubjectIds || [],
+        hasClassExplicitSubjectAssignments: s.hasClassExplicitSubjectAssignments === true,
       };
     });
     // Grades are returned per subject result by the sheet endpoint, not as a
@@ -186,10 +200,45 @@ export default function ViewResultsPage() {
 
   const subjects = useMemo(() => {
     if (students.length === 0) return [];
-    const allSubjects = new Set<string>();
-    students.forEach((s: ReportStudent) => s.results.forEach(r => allSubjects.add(r.subject)));
-    return Array.from(allSubjects);
-  }, [students]);
+    const canonical = Array.isArray(sheetSubjectsData)
+      ? sheetSubjectsData.map((subject: any) => ({
+          id: subject.id,
+          name: subject.name || subject.code || 'Subject',
+          isSpecial: subject.isSpecial === true,
+          isCompulsory: subject.isCompulsory === true,
+        }))
+      : [];
+    const byId = new Map(canonical.map((subject: any) => [subject.id, subject]));
+    const byName = new Map(canonical.map((subject: any) => [subject.name, subject]));
+    const hasExplicitAssignments = students.some((student: any) => student.hasClassExplicitSubjectAssignments);
+    const assignedIds = new Set<string>();
+    if (hasExplicitAssignments) {
+      students.forEach((student: any) => {
+        (student.assignedSubjectIds || []).forEach((id: string) => assignedIds.add(id));
+      });
+    }
+    const output = new Map<string, any>();
+    if (canonical.length > 0 && !hasExplicitAssignments) {
+      canonical.forEach((subject: any) => output.set(subject.id, subject));
+    } else {
+      assignedIds.forEach((id) => {
+        const subject = byId.get(id);
+        if (subject) output.set(id, subject);
+      });
+    }
+    students.forEach((student: any) => student.results.forEach((result: any) => {
+      const key = result.subjectId || result.subject;
+      if (output.has(key)) return;
+      const subject = byId.get(key) || byName.get(result.subject) || {
+        id: key,
+        name: result.subject,
+        isSpecial: false,
+        isCompulsory: false,
+      };
+      output.set(subject.id, subject);
+    }));
+    return Array.from(output.values());
+  }, [students, sheetSubjectsData]);
 
   // Pivot layout: one row per student, subjects rendered as columns.
   const sortedStudents = useMemo(() => {
@@ -213,7 +262,11 @@ export default function ViewResultsPage() {
     const passCount = withResults.filter(s => (s.average || 0) >= 50).length;
     const passRate = total > 0 ? (passCount / total) * 100 : 0;
     const entered = students.reduce((sum, s) => sum + s.results.filter(r => r.score != null).length, 0);
-    const totalPossible = students.length * subjects.length;
+    const totalPossible = students.reduce((sum, student: any) => {
+      const hasExplicit = student.hasClassExplicitSubjectAssignments;
+      const assigned = new Set(student.assignedSubjectIds || []);
+      return sum + subjects.filter((subject: any) => !hasExplicit || assigned.has(subject.id)).length;
+    }, 0);
     return { total, avg, passRate, entered, totalPossible };
   }, [students, subjects]);
 
@@ -447,12 +500,14 @@ export default function ViewResultsPage() {
                     Student {sortField === 'name' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
                   </th>
                   <th style={{ textAlign: 'left', padding: '10px 12px', color: 'white', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase', minWidth: '100px', background: '#5f4b3a', position: 'sticky', left: '220px', zIndex: 2 }}>Admission</th>
-                  {subjects.map((subj) => {
-                    const isNumericCode = /^\d+$/.test(subj.trim());
-                    const headerLabel = isNumericCode ? subj : (getSubjectShortcut(subj) || subj);
+                  {subjects.map((subj: any) => {
+                    const subjectName = subj.name || 'Subject';
+                    const isNumericCode = /^\d+$/.test(subjectName.trim());
+                    const headerLabel = isNumericCode ? subjectName : (getSubjectShortcut(subjectName) || subjectName);
                     return (
-                      <th key={subj} title={subj} style={{ textAlign: 'center', padding: '10px 8px', color: 'white', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase', minWidth: '96px', background: '#5f4b3a', lineHeight: 1.3 }}>
+                      <th key={subj.id} title={subjectName} style={{ textAlign: 'center', padding: '10px 8px', color: 'white', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase', minWidth: '96px', background: subj.isSpecial ? '#155e75' : '#5f4b3a', lineHeight: 1.3 }}>
                         {headerLabel}
+                        {subj.isSpecial && <div style={{ fontSize: '9px', color: '#bae6fd', marginTop: '2px' }}>SPECIAL</div>}
                       </th>
                     );
                   })}
@@ -467,7 +522,10 @@ export default function ViewResultsPage() {
               <tbody>
                 {sortedStudents.map((s: any, idx: number) => {
                   const resultBySubject: Record<string, any> = {};
-                  (s.results || []).forEach((r: any) => { resultBySubject[r.subject] = r; });
+                  (s.results || []).forEach((r: any) => {
+                    if (r.subjectId) resultBySubject[r.subjectId] = r;
+                    resultBySubject[r.subject] = r;
+                  });
                   return (
                     <tr key={s.admissionNumber || `${s.firstName}-${s.lastName}` || idx} style={{ background: idx % 2 === 0 ? '#fefcf9' : '#faf7f4', transition: 'background 0.1s' }}
                       onMouseEnter={e => e.currentTarget.style.background = '#f5efe8'}
@@ -475,8 +533,8 @@ export default function ViewResultsPage() {
                       <td style={{ textAlign: 'center', padding: '8px', color: '#6b7280', fontSize: '12px', borderBottom: '1px solid #e8ddd0', background: '#fdfaf7', position: 'sticky', left: 0 }}>{idx + 1}</td>
                       <td style={{ padding: '8px 12px', fontWeight: 600, color: '#1f2937', borderBottom: '1px solid #e8ddd0', background: '#fdfaf7', position: 'sticky', left: '40px' }}>{s.lastName}, {s.firstName}</td>
                       <td style={{ padding: '8px 12px', color: '#6b7280', fontSize: '12px', borderBottom: '1px solid #e8ddd0', background: '#fdfaf7', position: 'sticky', left: '220px' }}>{s.admissionNumber || '-'}</td>
-                      {subjects.map((subj) => {
-                        const r = resultBySubject[subj];
+                      {subjects.map((subj: any) => {
+                        const r = resultBySubject[subj.id] || resultBySubject[subj.name];
                         const isAbsent = r?.isAbsent === true;
                         const sc = r?.score != null ? getScoreColorLocal(r.score) : undefined;
                         const gc = r?.grade ? getGradeColorLocal(r.grade) : null;
