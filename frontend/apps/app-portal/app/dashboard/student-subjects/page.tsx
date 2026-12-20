@@ -75,6 +75,9 @@ const operationLabels: Record<string, string> = {
 
 const SUBJECT_REQUIRED_OPERATIONS = ['ADD_OPTIONAL', 'REMOVE_OPTIONAL', 'SET_OPTIONAL'];
 
+const getQueryParam = (key: string) =>
+  typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get(key) || '';
+
 export default function StudentSubjectsPage() {
   const queryClient = useQueryClient();
   const { allRoles, isSuperAdmin } = useAuth();
@@ -124,7 +127,19 @@ export default function StudentSubjectsPage() {
   const classes = classesQuery.data || [];
 
   useEffect(() => {
+    const requestedClassId = getQueryParam('classId');
+    const requestedYearId = getQueryParam('academicYearId');
+    if (requestedClassId) setClassId(requestedClassId);
+    if (requestedYearId) setAcademicYearId(requestedYearId);
+  }, []);
+
+  useEffect(() => {
     if (!academicYearId && years.length > 0) {
+      const requestedYearId = getQueryParam('academicYearId');
+      if (requestedYearId) {
+        setAcademicYearId(requestedYearId);
+        return;
+      }
       const current = years.find((year: any) => year.isCurrent) || years[0];
       setAcademicYearId(current.id);
     }
@@ -132,6 +147,11 @@ export default function StudentSubjectsPage() {
 
   useEffect(() => {
     if (!classId && classes.length > 0) {
+      const requestedClassId = getQueryParam('classId');
+      if (requestedClassId) {
+        setClassId(requestedClassId);
+        return;
+      }
       setClassId(classes[0].id);
     }
   }, [classId, classes]);
@@ -343,7 +363,9 @@ export default function StudentSubjectsPage() {
     onSuccess: async (result: any, dryRun: boolean) => {
       setBulkResult(result);
       if (dryRun) {
-        toast.success(`Preview ready: ${result?.affectedStudents ?? 0} student(s) would be updated`);
+        toast.success(
+          `Preview ready: ${result?.affectedStudents ?? 0} student(s) would be updated. Click Confirm apply to save.`,
+        );
         return;
       }
       await invalidateSubjectData();
@@ -444,10 +466,22 @@ export default function StudentSubjectsPage() {
     ]);
   };
 
+  const applyBulkOperation = () => {
+    if (bulkResult?.dryRun === true) {
+      bulkMutation.mutate(false);
+      return;
+    }
+    bulkMutation.mutate(true);
+  };
+
   const loading = overviewQuery.isLoading || yearsQuery.isLoading || classesQuery.isLoading;
   const selectedCount = selectedStudentIds.length;
   const requiresSubject = SUBJECT_REQUIRED_OPERATIONS.includes(bulkOperation);
   const requiresSourceStudent = bulkOperation === 'COPY_FROM_STUDENT';
+  const canRunBulk =
+    selectedCount > 0 &&
+    (!requiresSubject || bulkSubjectIds.length > 0) &&
+    (!requiresSourceStudent || Boolean(bulkSourceStudentId));
   const dirtyCount = dirtyStudentIds.length;
 
   return (
@@ -583,6 +617,7 @@ export default function StudentSubjectsPage() {
                   {selectedCount > 0
                     ? `${selectedCount} student${selectedCount === 1 ? '' : 's'} selected`
                     : 'Select students in the matrix, then choose an operation.'}
+                  {' '}Apply always previews first, then asks you to confirm.
                   {dirtyCount > 0 ? ` · ${dirtyCount} unsaved row${dirtyCount === 1 ? '' : 's'}` : ''}
                 </p>
               </div>
@@ -684,7 +719,7 @@ export default function StudentSubjectsPage() {
               <div className="flex flex-wrap items-end gap-2 lg:col-span-3">
                 <button
                   type="button"
-                  disabled={selectedCount === 0 || bulkMutation.isPending}
+                  disabled={!canRunBulk || bulkMutation.isPending}
                   onClick={() => bulkMutation.mutate(true)}
                   className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
                 >
@@ -692,11 +727,15 @@ export default function StudentSubjectsPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={selectedCount === 0 || bulkMutation.isPending || (!bulkResult || bulkResult.dryRun !== true)}
-                  onClick={() => bulkMutation.mutate(false)}
+                  disabled={!canRunBulk || bulkMutation.isPending}
+                  onClick={applyBulkOperation}
                   className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                 >
-                  Apply operation
+                  {bulkMutation.isPending
+                    ? 'Working...'
+                    : bulkResult?.dryRun === true
+                      ? 'Confirm apply'
+                      : 'Apply operation'}
                 </button>
               </div>
             </div>

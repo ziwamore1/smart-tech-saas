@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { classApi, levelTypeApi, enrollmentApi, studentApi, subjectApi, classSubjectApi, gradingSystemApi, api, classTeacherAssignmentApi, academicYearApi, studentSubjectApi } from '@/lib/api';
+import { classApi, levelTypeApi, enrollmentApi, studentApi, subjectApi, classSubjectApi, gradingSystemApi, api, classTeacherAssignmentApi, academicYearApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { usePermissions } from '@/lib/permission-context';
 import TooltipWrap from '@/components/ui/TooltipWrap';
@@ -29,6 +30,7 @@ const PRESET_LEVELS: Record<LevelCategory, string[]> = {
 
 export default function ClassesPage() {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const { user } = useAuth();
   const { can } = usePermissions();
   const canManageClasses = can('classes.manage');
@@ -51,10 +53,6 @@ export default function ClassesPage() {
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [showClassTeacherModal, setShowClassTeacherModal] = useState(false);
   const [classTeacherForm, setClassTeacherForm] = useState({ teacherId: '', academicYearId: '', isPrimary: true });
-  const [showStudentSubjectsModal, setShowStudentSubjectsModal] = useState(false);
-  const [bulkSelectedStudentIds, setBulkSelectedStudentIds] = useState<string[]>([]);
-  const [bulkSubjectId, setBulkSubjectId] = useState('');
-  const [studentSubjectSearch, setStudentSubjectSearch] = useState('');
 
   const { data: classesResponse, isLoading: classesLoading } = useQuery({
     queryKey: ['classes'],
@@ -195,26 +193,6 @@ export default function ClassesPage() {
   });
 
   const enrollments = Array.isArray(enrollmentsData) ? enrollmentsData : [];
-
-  const { data: studentSubjectData, refetch: refetchStudentSubjects } = useQuery({
-    queryKey: ['student-subjects', selectedClass?.id],
-    queryFn: async () => {
-      if (!selectedClass?.id) return [];
-      const res = await studentSubjectApi.getByClass(selectedClass.id);
-      return unwrapList(res.data);
-    },
-    enabled: !!selectedClass?.id,
-  });
-
-  const { data: missingStudentSubjectsData } = useQuery({
-    queryKey: ['missing-student-subjects', selectedClass?.id],
-    queryFn: async () => {
-      if (!selectedClass?.id) return [];
-      const res = await studentSubjectApi.getMissing(selectedClass.id);
-      return unwrapList(res.data);
-    },
-    enabled: !!selectedClass?.id && showStudentSubjectsModal,
-  });
 
   const levelTypes = Array.isArray(levelTypesResponse)
     ? levelTypesResponse
@@ -367,35 +345,10 @@ export default function ClassesPage() {
     },
   });
 
-  const bulkAssignStudentSubjectsMutation = useMutation({
-    mutationFn: async (data: { classId: string; assignments: Array<{ studentId: string; subjectIds: string[] }>; successText?: string }) => {
-      const { successText: _successText, ...request } = data;
-      return studentSubjectApi.bulkAssign(request);
-    },
-    onSuccess: (_response, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['student-subjects'] });
-      queryClient.invalidateQueries({ queryKey: ['missing-student-subjects'] });
-      setBulkSelectedStudentIds([]);
-      setMessage({ type: 'success', text: variables.successText || 'Subject assignments saved successfully.' });
-      setTimeout(() => setMessage(null), 3000);
-    },
-    onError: (error: any) => {
-      setMessage({ type: 'error', text: error?.response?.data?.message || 'Failed to bulk assign subjects.' });
-      setTimeout(() => setMessage(null), 5000);
-    },
-  });
-
   let classesData = classesResponse;
   if (classesData?.data) classesData = classesData.data;
   if (classesData?.classes) classesData = classesData.classes;
   const classes = Array.isArray(classesData) ? classesData : [];
-  const visibleSubjectStudents = enrollments.filter((enrollment: any) => {
-    const student = enrollment.student || {};
-    const search = studentSubjectSearch.trim().toLowerCase();
-    if (!search) return true;
-    return `${student.firstName || ''} ${student.lastName || ''} ${student.admissionNumber || ''}`.toLowerCase().includes(search);
-  });
-  const visibleSubjectStudentIds = visibleSubjectStudents.map((enrollment: any) => enrollment.student?.id || enrollment.studentId).filter(Boolean);
   const filteredClasses = classes.filter((cls: any) => {
     const matchesSearch = searchTerm === '' ||
       cls.name?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -578,11 +531,12 @@ export default function ClassesPage() {
                     📚
                   </button>
                   {(canManageClasses || isTeacher) && (
-                  <TooltipWrap text="Assign subjects to individual students">
+                  <TooltipWrap text="Open student subject assignment">
                   <button 
                     onClick={() => {
-                      setSelectedClass(cls);
-                      setShowStudentSubjectsModal(true);
+                      const query = new URLSearchParams({ classId: cls.id });
+                      if (currentAcademicYear?.id) query.set('academicYearId', currentAcademicYear.id);
+                      router.push(`/dashboard/student-subjects?${query.toString()}`);
                     }}
                     className="px-3 py-2 bg-violet-50 text-violet-600 rounded-xl hover:bg-violet-100 text-xs font-medium transition-colors"
                   >
@@ -1396,150 +1350,6 @@ export default function ClassesPage() {
         </div>
       )}
 
-      {showStudentSubjectsModal && selectedClass && (
-        <div className="fixed inset-0 bg-gray-600 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg p-6 w-full max-w-4xl max-h-[85vh] overflow-hidden flex flex-col">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-2xl font-bold">Student Subject Assignments — {selectedClass.name}</h2>
-              <button
-                onClick={() => {
-                  setShowStudentSubjectsModal(false);
-                  setSelectedClass(null);
-                   setBulkSelectedStudentIds([]);
-                   setBulkSubjectId('');
-                   setStudentSubjectSearch('');
-                }}
-                className="text-gray-500 hover:text-gray-700 text-2xl"
-              >
-                ×
-              </button>
-            </div>
-            {message && (
-              <div className={`mb-3 rounded-lg border px-3 py-2 text-sm ${message.type === 'success' ? 'border-green-200 bg-green-50 text-green-700' : 'border-red-200 bg-red-50 text-red-700'}`}>
-                {message.text}
-              </div>
-            )}
-
-            <div className="mb-4 rounded-lg border border-indigo-100 bg-indigo-50 p-3">
-              <label className="block text-sm font-semibold text-indigo-900 mb-2">1. Choose the optional subject</label>
-              <select className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm" value={bulkSubjectId} onChange={(event) => { setBulkSubjectId(event.target.value); setBulkSelectedStudentIds([]); }}>
-                <option value="">Select a subject...</option>
-                {(classSubjectsData || []).filter((cs: any) => !cs.isCore).map((cs: any) => <option key={`bulk-${cs.subject?.id || cs.subjectId}`} value={cs.subject?.id || cs.subjectId}>{cs.subject?.code ? `${cs.subject.code} — ` : ''}{cs.subject?.name || 'Unknown subject'}</option>)}
-              </select>
-              <p className="mt-2 text-xs text-indigo-700">2. Tick every student taking this subject, then save once.</p>
-            </div>
-
-             <div className="flex flex-wrap items-center gap-3 mb-4">
-               <input
-                 value={studentSubjectSearch}
-                 onChange={(event) => setStudentSubjectSearch(event.target.value)}
-                 placeholder="Search student name or admission no."
-                 className="min-w-[240px] flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-               />
-               <button
-                 onClick={() => {
-                   setBulkSelectedStudentIds(previous => {
-                     const allVisibleSelected = visibleSubjectStudentIds.length > 0 && visibleSubjectStudentIds.every(id => previous.includes(id));
-                     return allVisibleSelected
-                       ? previous.filter(id => !visibleSubjectStudentIds.includes(id))
-                       : [...new Set([...previous, ...visibleSubjectStudentIds])];
-                   });
-                 }}
-                 disabled={!bulkSubjectId || visibleSubjectStudentIds.length === 0}
-                 className="px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 text-xs font-medium transition-colors disabled:opacity-50"
-               >
-                 {visibleSubjectStudentIds.length > 0 && visibleSubjectStudentIds.every(id => bulkSelectedStudentIds.includes(id)) ? 'Clear visible' : 'Select visible'}
-               </button>
-               <span className="text-xs text-gray-500">
-                 {bulkSelectedStudentIds.length} of {enrollments.length} students selected
-               </span>
-             </div>
-
-            <div className="flex-1 min-h-0 border rounded-lg overflow-y-auto">
-                <div className="sticky top-0 bg-gray-50 px-3 py-2 border-b text-sm text-gray-700">
-                  <div className="flex items-center justify-between font-semibold">
-                    <span>Students ({visibleSubjectStudents.length}{studentSubjectSearch ? ` of ${enrollments.length}` : ''})</span>
-                    <span className="text-xs font-normal text-gray-500">Select the candidates taking this optional subject</span>
-                  </div>
-                </div>
-                {visibleSubjectStudents.length === 0 ? (
-                  <div className="p-4 text-center text-sm text-gray-500">No students enrolled</div>
-                ) : (
-                   <div className="grid grid-cols-1 gap-2 p-2 sm:grid-cols-2 lg:grid-cols-3">
-                     {visibleSubjectStudents.map((enrollment: any) => {
-                      const studentId = enrollment.student?.id || enrollment.studentId;
-                      const student = enrollment.student || {};
-                      const studentSubjects = studentSubjectData?.filter(
-                        (ss: any) => ss.studentId === studentId
-                      ) || [];
-                      const isMissing = missingStudentSubjectsData?.includes(studentId);
-                      return (
-                        <div
-                          key={studentId}
-                           className={`flex items-start gap-2 w-full text-left rounded-lg border px-3 py-2.5 text-sm transition-colors ${bulkSelectedStudentIds.includes(studentId) ? 'border-indigo-300 bg-indigo-50' : 'border-gray-200 bg-white hover:border-indigo-200 hover:bg-gray-50'}`}
-                        >
-                          <input type="checkbox" checked={bulkSelectedStudentIds.includes(studentId)} onChange={(event) => setBulkSelectedStudentIds(prev => event.target.checked ? [...new Set([...prev, studentId])] : prev.filter(id => id !== studentId))} className="mt-1 rounded border-gray-300 text-indigo-600" />
-                          <div className="min-w-0 flex-1 text-left">
-                            <div className="font-medium">{student.firstName} {student.lastName}</div>
-                            <div className="flex items-center gap-1 mt-0.5">
-                              <span className="text-xs text-gray-500">{studentSubjects.length} subjects assigned</span>
-                              {isMissing && <span className="text-xs text-amber-700">Needs subjects</span>}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-            </div>
-
-            <div className="flex justify-end mt-4">
-              <button
-                onClick={() => {
-                  if (!bulkSubjectId || !bulkSelectedStudentIds.length) {
-                    setMessage({ type: 'error', text: 'Choose a subject and select at least one student.' });
-                    return;
-                  }
-                  const compulsorySubjectIds = (classSubjectsData || [])
-                    .filter((cs: any) => cs.isCore)
-                    .map((cs: any) => cs.subject?.id || cs.subjectId);
-                  if (!compulsorySubjectIds.length) {
-                    setMessage({ type: 'error', text: 'Mark the class compulsory subjects in Subjects Management before assigning optional subjects.' });
-                    return;
-                  }
-                  const assignments = bulkSelectedStudentIds.map(studentId => {
-                    return { studentId, subjectIds: Array.from(new Set([...compulsorySubjectIds, bulkSubjectId])) };
-                  });
-                  const subjectName = (classSubjectsData || []).find((cs: any) => (cs.subject?.id || cs.subjectId) === bulkSubjectId)?.subject?.name || 'subject';
-                  bulkAssignStudentSubjectsMutation.mutate({
-                    classId: selectedClass.id,
-                    assignments,
-                    successText: `Assigned ${subjectName} to ${bulkSelectedStudentIds.length} students.`,
-                  });
-                }}
-                disabled={bulkAssignStudentSubjectsMutation.isPending || !bulkSubjectId || !bulkSelectedStudentIds.length}
-                className="px-5 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:bg-gray-400 text-sm transition-all active:scale-95"
-              >
-                {bulkAssignStudentSubjectsMutation.isPending ? 'Saving...' : `Save assignment for ${bulkSelectedStudentIds.length} students`}
-              </button>
-            </div>
-
-            <div className="flex justify-end mt-4 pt-4 border-t">
-              <button
-                onClick={() => {
-                  setShowStudentSubjectsModal(false);
-                  setSelectedClass(null);
-                  setBulkSelectedStudentIds([]);
-                  setBulkSubjectId('');
-                }}
-                className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-all active:scale-95"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
