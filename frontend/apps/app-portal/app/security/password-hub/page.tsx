@@ -91,7 +91,7 @@ export default function PasswordHubPage() {
       if (action === 'request-phone-correction' && row?.parentRecordId) {
         const response = await identityApi.requestParentPhoneCorrection(row.parentRecordId, row.schoolId || user?.schoolId || undefined);
         const result = response.data?.data || response.data || {};
-        toast.success(result.guidance || 'Parent flagged for phone correction. Ask the linked child to bring the correct number to school.');
+        toast.success(result.guidance || 'The class teacher was notified by SMS to collect the correct parent phone number.');
         await loadUsers();
         return;
       }
@@ -422,8 +422,13 @@ export default function PasswordHubPage() {
                               <Send className="w-4 h-4" />
                             </Button>
                           ))}
+                          {u.roles?.some((role: string) => role.toLowerCase() === 'parent') && !u.parentRecordId && (
+                            <Button size="icon" variant="outline" title="Open Parents Management to link this parent to a learner" onClick={() => { window.location.href = '/dashboard/parents'; }} className="hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300">
+                              <UserPlus className="w-4 h-4" />
+                            </Button>
+                          )}
                           {u.parentRecordId && u.parentPhoneStatus !== 'VALID' && (
-                            <Button size="icon" variant="outline" title="Record request for a correct parent phone through the linked child" onClick={() => handleAction('request-phone-correction', u.id)} disabled={actionLoading === `request-phone-correction-${u.id}`} className="hover:bg-amber-50 hover:text-amber-700 hover:border-amber-300">
+                              <Button size="icon" variant="outline" title="Record request for a correct parent phone through the linked child" onClick={() => handleAction('request-phone-correction', u.id)} disabled={actionLoading === `request-phone-correction-${u.id}`} className="hover:bg-amber-50 hover:text-amber-700 hover:border-amber-300">
                               {actionLoading === `request-phone-correction-${u.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <AlertTriangle className="w-4 h-4" />}
                             </Button>
                           )}
@@ -536,7 +541,7 @@ export default function PasswordHubPage() {
                     {selectedUser.parentPhoneStatus !== 'VALID' && selectedUser.parentRecordId && (
                       <Button variant="outline" onClick={() => handleAction('request-phone-correction', selectedUser.id)} disabled={actionLoading === `request-phone-correction-${selectedUser.id}`}>
                         {actionLoading === `request-phone-correction-${selectedUser.id}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <AlertTriangle className="w-4 h-4 mr-2" />}
-                        Record request for correct number through child
+                        Notify class teacher by SMS
                       </Button>
                     )}
                   </div>

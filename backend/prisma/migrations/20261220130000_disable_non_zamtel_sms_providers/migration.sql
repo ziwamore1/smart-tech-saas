@@ -20,3 +20,11 @@ SET "isDefault" = false,
     "updatedAt" = CURRENT_TIMESTAMP
 WHERE LOWER("channel") = 'sms'
   AND LOWER("type") NOT IN ('zamtel', 'zamtel-bulk');
+
+-- Beem failures are historical and should not continue to appear as the current
+-- parent delivery state after the provider is retired.
+UPDATE "Parent"
+SET "credentialDeliveryError" = NULL,
+    "credentialDeliveryStatus" = NULL,
+    "credentialDeliveryUpdatedAt" = CURRENT_TIMESTAMP
+WHERE LOWER(COALESCE("credentialDeliveryError", '')) LIKE '%beem%';

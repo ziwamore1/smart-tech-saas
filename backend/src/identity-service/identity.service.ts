@@ -381,7 +381,112 @@ export class IdentityService {
         childCount: await this.prisma.parentStudent.count({ where: { parentId } }),
       },
     });
-    return { success: true, parentId, phoneStatus: phoneCheck.status, correctionRequestedAt: new Date(), guidance };
+
+    const linkedStudents = await this.prisma.parentStudent.findMany({
+      where: { parentId },
+      include: {
+        student: {
+          select: {
+            firstName: true,
+            lastName: true,
+            enrollments: {
+              where: { schoolId: parent.schoolId, status: 'ACTIVE' },
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+              include: {
+                class: {
+                  select: {
+                    id: true,
+                    name: true,
+                    classTeacher: { select: { id: true, firstName: true, lastName: true, phone: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const teacherMap = new Map<string, { phone: string; name: string; className: string }>();
+    const enrollmentContexts: Array<{ classId: string; academicYearId: string; className: string }> = [];
+    for (const link of linkedStudents) {
+      const enrollment = link.student.enrollments[0];
+      const teacher = enrollment?.class?.classTeacher;
+      if (enrollment) {
+        enrollmentContexts.push({ classId: enrollment.class.id, academicYearId: enrollment.academicYearId, className: enrollment.class.name });
+      }
+      const phone = normalizeZambianPhone(teacher?.phone);
+      if (teacher && phone) {
+        teacherMap.set(teacher.id, {
+          phone,
+          name: `${teacher.firstName} ${teacher.lastName}`.trim(),
+          className: enrollment.class.name,
+        });
+      }
+    }
+    if (enrollmentContexts.length) {
+      const assignments = await this.prisma.classTeacherAssignment.findMany({
+        where: {
+          classId: { in: enrollmentContexts.map((context) => context.classId) },
+          academicYearId: { in: enrollmentContexts.map((context) => context.academicYearId) },
+          isActive: true,
+          OR: [{ endDate: null }, { endDate: { gte: new Date() } }],
+        },
+        include: {
+          teacher: { select: { id: true, firstName: true, lastName: true, phone: true } },
+          class: { select: { name: true } },
+        },
+      });
+      for (const assignment of assignments) {
+        const phone = normalizeZambianPhone(assignment.teacher.phone);
+        if (phone) {
+          teacherMap.set(assignment.teacher.id, {
+            phone,
+            name: `${assignment.teacher.firstName} ${assignment.teacher.lastName}`.trim(),
+            className: assignment.class.name,
+          });
+        }
+      }
+    }
+
+    const childNames = linkedStudents.map((link) => `${link.student.firstName} ${link.student.lastName}`).join(', ');
+    const message = [
+      'Smart Tech Parent Phone Request',
+      `Parent: ${parent.firstName} ${parent.lastName}`,
+      `Linked learner(s): ${childNames || 'None recorded'}`,
+      'Please collect and update the correct parent/guardian mobile number through the school office.',
+      'Thank you.',
+    ].join('\n');
+    const teacherResults = [];
+    for (const teacher of teacherMap.values()) {
+      const delivery = await this.credentialDeliveryService.sendSmsMessage(teacher.phone, message, parent.schoolId);
+      teacherResults.push({ teacher: teacher.name, className: teacher.className, success: delivery.success, error: delivery.error });
+      await this.prisma.parentCredentialDelivery.create({
+        data: {
+          parentId,
+          requestedById: await this.getCredentialActorUserId(requestedById),
+          recipientPhone: teacher.phone,
+          channel: 'SMS',
+          status: delivery.success ? 'PHONE_CORRECTION_SMS_SENT' : 'PHONE_CORRECTION_SMS_FAILED',
+          errorMessage: delivery.error,
+          messageId: delivery.messageId,
+          childCount: linkedStudents.length,
+          deliveredAt: delivery.success ? new Date() : undefined,
+        },
+      });
+    }
+    const sentToTeachers = teacherResults.filter((result) => result.success).length;
+    return {
+      success: true,
+      parentId,
+      phoneStatus: phoneCheck.status,
+      correctionRequestedAt: new Date(),
+      teachersNotified: sentToTeachers,
+      teacherResults,
+      guidance: sentToTeachers > 0
+        ? `Request sent by SMS to ${sentToTeachers} class teacher(s).`
+        : 'The request was recorded, but no linked class teacher with a valid phone number could be notified.',
+    };
   }
 
   async deliverParentCredentialsForStudent(studentId: string, requestedById: string) {
