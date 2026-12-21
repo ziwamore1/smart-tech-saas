@@ -14,7 +14,19 @@ export class ExamExportService {
   constructor(private readonly prisma: PrismaService, private readonly cloudinary: CloudinaryService) {}
 
   async exportVersion(schoolId: string, versionId: string, type: ExamArtifactType) {
-    const version = await this.prisma.examinationVersion.findFirst({ where: { id: versionId, schoolId }, include: { exam: { include: { subject: true, class: true, school: true, term: { include: { academicYear: true } } } } } });
+    const version = await this.prisma.examinationVersion.findFirst({
+      where: { id: versionId, schoolId },
+      include: {
+        exam: {
+          include: {
+            subject: true,
+            class: { include: { levelType: true } },
+            school: { include: { institutionType: true } },
+            term: { include: { academicYear: true } },
+          },
+        },
+      },
+    });
     if (!version) throw new NotFoundException('Examination version not found');
     const examiner = type === ExamArtifactType.EXAMINER_PDF || type === ExamArtifactType.EXAMINER_DOCX || type === ExamArtifactType.COMBINED_PDF;
     const html = this.renderHtml(version, examiner);
@@ -58,10 +70,14 @@ export class ExamExportService {
       title: version.exam.title,
       subjectName: version.exam.subject?.name || snapshot.subject?.name || 'Examination',
       className: version.exam.class?.name || 'Class',
+      levelName: version.exam.class?.levelType?.name || null,
       termName: version.exam.term?.name,
       academicYearName: version.exam.term?.academicYear?.name,
       durationMinutes: Number(snapshot.durationMinutes || version.exam.duration || 0),
       totalMarks: Number(snapshot.totalMarks || version.exam.totalScore || 0),
+      institutionType: version.exam.school?.institutionType?.code || null,
+      schoolType: version.exam.school?.schoolType || null,
+      paperCode: snapshot.paperCode || snapshot.blueprint?.paperCode || null,
       school: { ...version.exam.school, logoUrl: version.exam.school.logoUrl || version.exam.school.logo },
       snapshot,
       includeAnswers,

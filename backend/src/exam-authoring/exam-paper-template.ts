@@ -1,4 +1,5 @@
 import { renderDiagramSvg } from './exam-diagram-renderer';
+import { getInstitutionProfile, getSubjectProfile } from './exam-subject-profiles';
 
 export interface ExamPaperTemplateInput {
   version: number;
@@ -9,6 +10,10 @@ export interface ExamPaperTemplateInput {
   academicYearName?: string;
   durationMinutes: number;
   totalMarks: number;
+  institutionType?: string | null;
+  schoolType?: string | null;
+  levelName?: string | null;
+  paperCode?: string | null;
   school: {
     name: string;
     logoUrl?: string | null;
@@ -22,18 +27,21 @@ export interface ExamPaperTemplateInput {
   includeAnswers: boolean;
 }
 
-const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] || char));
+const escapeHtml = (value: unknown) =>
+  String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] || char));
 
 const safeColor = (value: unknown) => /^#[0-9a-f]{3,8}$/i.test(String(value || '')) ? String(value) : '#173b68';
 
-const answerSpace = (marks: number) => `<div class="answer-space" style="--answer-lines:${Math.max(2, Math.min(6, Math.ceil(Number(marks || 0) / 2)))}" aria-label="Written answer area"></div>`;
+const answerSpace = (marks: number) =>
+  `<div class="answer-space" style="--answer-lines:${Math.max(2, Math.min(7, Math.ceil(Number(marks || 0) / 2)))}" aria-label="Written answer area"></div>`;
 
 const taskAnswerSpace = (task: any) => {
   const prompt = String(task.prompt || '').toLowerCase();
   if (/graph|cartesian|histogram|frequency polygon|plot/.test(prompt)) return '<div class="graph-answer-space" aria-label="Graph answer area"></div>';
   if (/venn/.test(prompt)) return '<div class="venn-answer-space" aria-label="Venn diagram answer area"></div>';
   if (/construct|construction|triangle|circumcircle|scale model/.test(prompt)) return '<div class="construction-answer-space" aria-label="Construction answer area"></div>';
-  if (/draw|diagram|sketch|illustrate/.test(prompt)) return '<div class="diagram-answer-space" aria-label="Diagram answer area"></div>';
+  if (/draw|diagram|sketch|illustrate|label/.test(prompt)) return '<div class="diagram-answer-space" aria-label="Diagram answer area"></div>';
+  if (/table/.test(prompt)) return '<div class="table-answer-space" aria-label="Table answer area"></div>';
   return answerSpace(task.marks);
 };
 
@@ -44,31 +52,47 @@ const sectionRules = (section: any) => {
   return '';
 };
 
-const defaultInstructions = (snapshot: any) => {
+const defaultInstructions = (snapshot: any, profile: ReturnType<typeof getInstitutionProfile>, subjectMaterials: string[]) => {
   const supplied = Array.isArray(snapshot?.candidateInstructions) ? snapshot.candidateInstructions : [];
   if (supplied.length) return supplied.map((item: any) => String(item));
   return [
-    'Write your name, class and examination number in the spaces provided.',
+    profile.identityLine,
     'Write your examination number on every page of this paper.',
     'Follow the answer rule stated for each section.',
-    'The number of marks is shown in brackets at the end of each task or part task.',
-    'Write all answers in the spaces provided and show your working where applicable.',
+    'The number of marks is given in brackets [ ] at the end of each task or part task.',
+    'Write all answers in the spaces provided and show all necessary working where applicable.',
+    ...subjectMaterials.slice(0, 1).map(material => `${material} will be provided where required.`),
   ];
 };
 
-const additionalMaterials = (snapshot: any) => {
-  const materials = snapshot?.metadata?.additionalMaterials || snapshot?.additionalMaterials;
-  return Array.isArray(materials) ? materials.map((item: any) => String(item)).filter(Boolean) : [];
+const additionalMaterials = (snapshot: any, profile: ReturnType<typeof getInstitutionProfile>, subjectMaterials: string[]) => {
+  const materials = snapshot?.metadata?.additionalMaterials || snapshot?.additionalMaterials || snapshot?.blueprint?.additionalMaterials;
+  if (Array.isArray(materials) && materials.length) return materials.map((item: any) => String(item)).filter(Boolean);
+  return [...new Set([...subjectMaterials, ...profile.defaultMaterials])];
 };
+
+const sectionCandidateMarks = (section: any) => section.answerRule === 'ONE'
+  ? Number(section.questions?.[0]?.marks || 0)
+  : (section.questions || []).reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0);
 
 const renderMarksTable = (sections: any[]) => {
   const rows = sections.map(section => {
-    const marks = section.answerRule === 'ONE'
-      ? Number(section.questions?.[0]?.marks || 0)
-      : (section.questions || []).reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0);
+    const marks = sectionCandidateMarks(section);
     return `<tr><td>${escapeHtml(section.title)}</td><td>${(section.questions || []).length}</td><td>${marks}</td><td>${escapeHtml(section.answerRule === 'ONE' ? 'One item' : section.answerRule === 'ANY' ? 'Required number' : 'All items')}</td></tr>`;
   }).join('');
-  return `<table class="marks-table"><thead><tr><th>Section</th><th>Items</th><th>Marks</th><th>Candidate response</th></tr></thead><tbody>${rows}<tr class="total-row"><th colspan="2">Total</th><th>${Number(sections.reduce((sum: number, section: any) => sum + (section.answerRule === 'ONE' ? Number(section.questions?.[0]?.marks || 0) : (section.questions || []).reduce((inner: number, question: any) => inner + Number(question.marks || 0), 0)), 0))}</th><th></th></tr></tbody></table>`;
+  const total = sections.reduce((sum, section) => sum + sectionCandidateMarks(section), 0);
+  return `<table class="marks-table"><thead><tr><th>Section</th><th>Items</th><th>Marks</th><th>Candidate response</th></tr></thead><tbody>${rows}<tr class="total-row"><th colspan="2">Total</th><th>${total}</th><th></th></tr></tbody></table>`;
+};
+
+const renderExaminerUseGrid = (sections: any[], includeAnswers: boolean) => {
+  const rows = sections.map(section => (section.questions || []).map((question: any) => {
+    const marks = Number(question.marks || 0);
+    const box = includeAnswers
+      ? `<span class="examiner-box">${marks}</span>`
+      : `<span class="examiner-box">&nbsp;</span>`;
+    return `<tr><td>${escapeHtml(section.title)}</td><td>${escapeHtml(question.number)}</td><td>${marks}</td><td>${box}</td><td>${box}</td></tr>`;
+  }).join('')).join('');
+  return `<table class="examiner-grid"><thead><tr><th>Section</th><th>Item</th><th>Maximum</th><th>Examiner's mark</th><th>Moderator's mark</th></tr></thead><tbody>${rows}</tbody></table>`;
 };
 
 const renderMarkingKey = (key: any) => {
@@ -81,31 +105,157 @@ const renderMarkingKey = (key: any) => {
   return `<div class="marking-key-item"><p><b>${escapeHtml(key.task || 'Answer')}</b>: ${escapeHtml(key.answer || '')}<br/><span class="criteria">${(key.markAllocation || []).map((item: any) => `${item.marks} ${escapeHtml(item.criterion || '')}`).join('; ')}</span>${key.acceptableAlternatives?.length ? `<br/><span class="alternatives">Accept: ${escapeHtml(key.acceptableAlternatives.join('; '))}</span>` : ''}</p>${diagram ? `<div class="diagram">${diagram}${caption}</div>` : ''}</div>`;
 };
 
-const renderSections = (snapshot: any, includeAnswers: boolean) => (snapshot.sections || []).map((section: any) => {
-  const candidateMarks = section.answerRule === 'ONE'
-    ? Number(section.questions?.[0]?.marks || 0)
-    : (section.questions || []).reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0);
-  const questions = (section.questions || []).map((question: any) => `<article class="question-block"><div class="question-stem"><strong>${escapeHtml(question.number)}.</strong> ${escapeHtml(question.stem)}${(question.tasks || []).length ? '' : ` <span class="mark">[${question.marks}]</span>`}</div>${(question.tasks || []).map((task: any) => `<div class="task-block"><div class="task"><strong>${escapeHtml(task.label || '')}</strong> ${escapeHtml(task.prompt || '')} <span class="mark">[${task.marks}]</span></div>${includeAnswers ? '' : taskAnswerSpace(task)}</div>`).join('')}${includeAnswers ? `<div class="answer-key"><div class="answer-key-title">Marking key</div>${(question.markingKey || []).map(renderMarkingKey).join('')}</div>` : ''}</article>`).join('');
-  return `<section class="paper-section"><h2>${escapeHtml(section.title)} <span>${candidateMarks} marks</span></h2><p class="section-instruction">${escapeHtml(section.instructions || sectionRules(section))}</p>${questions}</section>`;
-}).join('');
+const renderSections = (snapshot: any, includeAnswers: boolean, input: ExamPaperTemplateInput, profile: ReturnType<typeof getInstitutionProfile>) => {
+  const sections = snapshot.sections || [];
+  return sections.map((section: any, sectionIndex: number) => {
+    const candidateMarks = sectionCandidateMarks(section);
+    const questions = (section.questions || []).map((question: any) => {
+      const taskRows = (question.tasks || []).map((task: any) => `<div class="task-block"><div class="task"><strong>${escapeHtml(task.label || '')}</strong> ${escapeHtml(task.prompt || '')} <span class="mark">[${escapeHtml(task.marks)}]</span></div>${includeAnswers ? '' : taskAnswerSpace(task)}</div>`).join('');
+      const answerKey = includeAnswers
+        ? `<div class="answer-key"><div class="answer-key-title">Marking key</div>${(question.markingKey || []).map(renderMarkingKey).join('')}</div>`
+        : '';
+      const subtopicMeta = question.subtopic
+        ? `<span class="question-meta">${escapeHtml(question.topic || '')}${question.subtopic ? ` · ${escapeHtml(question.subtopic)}` : ''}</span>`
+        : '';
+      return `<article class="question-block"><div class="question-stem"><strong>${escapeHtml(question.number)}.</strong> ${escapeHtml(question.stem)}${(question.tasks || []).length ? '' : ` <span class="mark">[${escapeHtml(question.marks)}]</span>`}</div>${includeAnswers && subtopicMeta ? subtopicMeta : ''}${taskRows}${answerKey}</article>`;
+    }).join('');
+    const turnOver = sectionIndex < sections.length - 1 ? '<div class="turn-over">Turn over</div>' : '<div class="end-paper">END OF PAPER</div>';
+    return `<section class="paper-section"><div class="running-header"><span>${escapeHtml(profile.stageLine)}</span><span>${escapeHtml(input.subjectName)} — ${escapeHtml(input.title)}</span><span>${escapeHtml(String(input.academicYearName || new Date().getFullYear()))}</span></div><h2>${escapeHtml(section.title)} <span>${candidateMarks} Marks</span></h2><p class="section-instruction">${escapeHtml(section.instructions || sectionRules(section))}</p>${questions}${turnOver}</section>`;
+  }).join('');
+};
 
 export function renderExamPaperHtml(input: ExamPaperTemplateInput) {
   const color = safeColor(input.school.primaryColor);
   const sections = input.snapshot?.sections || [];
-  const instructions = defaultInstructions(input.snapshot);
-  const materials = additionalMaterials(input.snapshot);
-  const logo = input.school.logoUrl ? `<img class="school-logo" src="${escapeHtml(input.school.logoUrl)}" alt="${escapeHtml(input.school.name)} logo"/>` : `<div class="school-logo-placeholder">${escapeHtml(input.school.name.slice(0, 2).toUpperCase())}</div>`;
+  const subjectProfile = getSubjectProfile(input.subjectName, input.snapshot?.subject?.code || '');
+  const profile = getInstitutionProfile({
+    institutionCode: input.institutionType,
+    schoolType: input.schoolType,
+    levelName: input.levelName,
+    className: input.className,
+    schoolName: input.school.name,
+    year: input.academicYearName || new Date().getFullYear(),
+  });
+  const instructions = defaultInstructions(input.snapshot, profile, subjectProfile.additionalMaterials);
+  const materials = additionalMaterials(input.snapshot, profile, subjectProfile.additionalMaterials);
+  const logo = input.school.logoUrl
+    ? `<img class="school-logo" src="${escapeHtml(input.school.logoUrl)}" alt="${escapeHtml(input.school.name)} logo"/>`
+    : `<div class="school-logo-placeholder">${escapeHtml(input.school.name.slice(0, 2).toUpperCase())}</div>`;
   const contact = [input.school.address, input.school.phone, input.school.email].filter(Boolean).map(escapeHtml).join(' | ');
-  const edition = input.includeAnswers ? 'EXAMINER MARKING SCHEME' : 'CANDIDATE PAPER';
+  const edition = input.includeAnswers ? 'EXAMINER MARKING SCHEME' : profile.editionLabel;
   const year = input.academicYearName || new Date().getFullYear();
-  const sectionInstructions = sections.map(sectionRules).filter(Boolean).join(' ');
-  const candidateInstructions = [...instructions, ...(sectionInstructions ? [sectionInstructions] : [])];
+  const questionCount = sections.reduce((sum: number, section: any) => sum + (section.questions || []).length, 0);
+  const pageCount = Math.max(2, 1 + Math.ceil(questionCount / 2) + (input.includeAnswers ? 1 : 0));
+  const identityFields = !input.includeAnswers
+    ? `<div class="identity-grid"><div class="identity-field"><strong>${escapeHtml(profile.candidateLabel)} name:</strong></div><div class="identity-field"><strong>Examination number:</strong></div><div class="identity-field"><strong>Class/Form:</strong> ${escapeHtml(input.className)}</div><div class="identity-field"><strong>Date:</strong></div></div>`
+    : '';
+  const informationPoints = [
+    ...profile.informationPoints,
+    ...(input.snapshot?.metadata?.qualityChecks || []).slice(0, 1),
+  ];
 
-  const identityFields = !input.includeAnswers ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:-5px 0 18px"><div style="border-bottom:1px solid #64748b;min-height:28px;padding:5px 0"><strong>Candidate name:</strong></div><div style="border-bottom:1px solid #64748b;min-height:28px;padding:5px 0"><strong>Examination number:</strong></div><div style="border-bottom:1px solid #64748b;min-height:28px;padding:5px 0"><strong>Class/Form:</strong> ${escapeHtml(input.className)}</div><div style="border-bottom:1px solid #64748b;min-height:28px;padding:5px 0"><strong>Date:</strong></div></div>` : '';
-
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-@page{size:A4;margin:20mm 16mm 18mm}body{font-family:Arial,Helvetica,sans-serif;color:#172033;font-size:10.5pt;line-height:1.42;margin:0}*{box-sizing:border-box}.cover-page{min-height:250mm;page-break-after:always;display:flex;flex-direction:column}.cover-brand{border-top:8px solid ${color};border-bottom:1px solid #cbd5e1;padding:8px 0 7px;display:flex;align-items:center;gap:14px}.school-logo,.school-logo-placeholder{width:64px;height:64px;object-fit:contain;border:1px solid #cbd5e1;border-radius:8px}.school-logo-placeholder{display:flex;align-items:center;justify-content:center;background:#eef4fb;color:${color};font-size:20px;font-weight:700}.school-name{font-size:17pt;font-weight:800;color:${color};margin:0}.motto{font-size:9pt;color:#526174;margin-top:2px}.contact{font-size:8pt;color:#526174;margin-top:3px}.cover-title{text-align:center;margin:18px 0 12px}.cover-title .edition{font-size:9pt;letter-spacing:1.1px;font-weight:700;color:${color}}.cover-title h1{font-size:18pt;margin:6px 0;color:#111827}.cover-title h3{font-size:12pt;margin:3px 0;font-weight:600}.metadata-grid{display:grid;grid-template-columns:1fr 1fr;border:1px solid #94a3b8;margin:8px 0 12px}.metadata-grid div{padding:6px 9px;border-bottom:1px solid #cbd5e1}.metadata-grid div:nth-child(odd){border-right:1px solid #cbd5e1}.metadata-grid div:nth-last-child(-n+2){border-bottom:0}.metadata-grid strong{display:block;font-size:7.5pt;text-transform:uppercase;color:#64748b;letter-spacing:.5px}.metadata-grid span{font-size:10pt;font-weight:700}.cover-columns{display:grid;grid-template-columns:1fr 1fr;gap:18px}.cover-box{border-top:3px solid ${color};padding-top:5px}.cover-box h3{font-size:10.5pt;margin:0 0 4px;color:${color}}.cover-box ol,.cover-box ul{margin:3px 0 0 18px;padding:0}.cover-box li{margin:3px 0}.cover-footer{margin-top:auto;padding-top:10px;display:flex;justify-content:space-between;border-top:1px solid #cbd5e1;font-size:8pt;color:#64748b}.paper-section{page-break-before:auto}.paper-section h2{font-size:13pt;color:${color};border-bottom:2px solid ${color};padding-bottom:5px;margin:18px 0 4px;page-break-after:avoid}.paper-section h2 span{float:right;font-size:10pt}.section-instruction{font-style:italic;margin:0 0 12px;color:#526174}.question-block{margin:14px 0 20px}.question-stem{font-size:11pt;margin:0 0 10px}.task-block{page-break-inside:avoid;margin:0 0 18px 22px}.task{margin:0 0 8px;position:relative;padding-right:45px}.mark{float:right;font-weight:700;white-space:nowrap}.candidate-answer-space{margin-left:22px}.answer-space{height:calc(var(--answer-lines) * 26px);margin:8px 0 13px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 25px,#94a3b8 25px,#94a3b8 26px)}.graph-answer-space{width:100%;height:260px;margin:12px 0 18px;border:1px solid #334155;background-image:linear-gradient(#dbe4ef 1px,transparent 1px),linear-gradient(90deg,#dbe4ef 1px,transparent 1px);background-size:14px 14px}.venn-answer-space,.construction-answer-space{width:100%;height:260px;margin:12px 0 18px;border:1px solid #64748b}.diagram-answer-space{width:100%;height:220px;margin:12px 0 18px;border:1px solid #94a3b8}.answer-key{border-left:4px solid ${color};background:#f4f7fb;padding:9px 12px;margin:12px 0;font-size:9pt}.answer-key-title{font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:${color};margin-bottom:7px}.marking-key-item{margin-bottom:10px;page-break-inside:avoid}.criteria{color:#334155}.alternatives{color:#526174}.diagram{margin:9px 0;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;page-break-inside:avoid}.diagram svg{display:block;width:100%;max-width:150mm;height:auto;margin:0 auto}.diagram-caption{font-size:8pt;color:#526174;font-style:italic;margin-top:4px}.running-footer{font-size:8pt;color:#526174;width:100%;text-align:center}.marks-table{border-collapse:collapse;width:100%;margin-top:5px;page-break-inside:avoid}.marks-table th,.marks-table td{border:1px solid #94a3b8;padding:5px 6px;text-align:left}.marks-table th{background:#eef4fb}.marks-table th:nth-child(2),.marks-table th:nth-child(3),.marks-table td:nth-child(2),.marks-table td:nth-child(3){text-align:center;width:14%}.total-row th{background:#e2e8f0}.end-paper{text-align:center;font-weight:700;margin:32px 0;page-break-inside:avoid}
-}</style></head><body><main class="cover-page"><div class="cover-brand">${logo}<div><p class="school-name">${escapeHtml(input.school.name)}</p>${input.school.motto ? `<div class="motto">${escapeHtml(input.school.motto)}</div>` : ''}${contact ? `<div class="contact">${contact}</div>` : ''}</div></div><div class="cover-title"><div class="edition">${edition}</div><h1>${escapeHtml(input.title)}</h1><h3>${escapeHtml(input.subjectName)}</h3><p>${escapeHtml(input.className)}${input.termName ? ` · ${escapeHtml(input.termName)}` : ''}${input.academicYearName ? ` · ${escapeHtml(input.academicYearName)}` : ''}</p></div><div class="metadata-grid"><div><strong>Time allowed</strong><span>${Number(input.durationMinutes)} minutes</span></div><div><strong>Total marks</strong><span>${Number(input.totalMarks)}</span></div><div><strong>Version</strong><span>${input.version}</span></div><div><strong>Paper status</strong><span>${input.includeAnswers ? 'Examiner copy' : 'Candidate copy'}</span></div></div>${identityFields}<div class="cover-columns"><div class="cover-box"><h3>${input.includeAnswers ? 'Examiner information' : 'Instructions to candidates'}</h3><ol>${candidateInstructions.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ol></div><div class="cover-box"><h3>${materials.length ? 'Additional materials' : 'Paper information'}</h3>${materials.length ? `<ul>${materials.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p>No additional materials specified for this paper.</p>'}</div></div><div class="cover-box" style="margin-top:18px"><h3>Paper structure and marks</h3>${renderMarksTable(sections)}</div>${input.includeAnswers ? `<div class="cover-box" style="margin-top:18px"><h3>Examiner use</h3><p>Use this copy with the marking key. Apply method marks consistently and record moderation decisions through the examination authoring workflow.</p></div>` : ''}<div class="cover-footer"><span>${escapeHtml(input.school.name)}</span><span>${escapeHtml(String(year))} · ${edition}</span></div></main><main class="paper-content">${renderSections(input.snapshot, input.includeAnswers)}<div class="end-paper">END OF PAPER</div></main></body></html>`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(input.title)} — ${escapeHtml(input.subjectName)}</title>
+<style>
+@page{size:A4;margin:18mm 15mm 17mm}
+body{font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:10.5pt;line-height:1.45;margin:0}
+*{box-sizing:border-box}
+.cover-page{min-height:252mm;page-break-after:always;display:flex;flex-direction:column}
+.cover-brand{display:flex;align-items:center;gap:14px;border-bottom:2px solid #111827;padding:4px 0 10px}
+.school-logo,.school-logo-placeholder{width:62px;height:62px;object-fit:contain;border:1px solid #94a3b8;border-radius:6px}
+.school-logo-placeholder{display:flex;align-items:center;justify-content:center;background:#eef4fb;color:${color};font-size:20px;font-weight:700}
+.school-name{font-size:15pt;font-weight:800;color:${color};margin:0;letter-spacing:.2px}
+.motto{font-size:9pt;color:#475569;margin-top:2px}
+.contact{font-size:8pt;color:#475569;margin-top:3px}
+.cover-title{text-align:center;margin:18px 0 12px}
+.cover-title .edition{font-size:8.5pt;letter-spacing:1.4px;font-weight:700;color:${color}}
+.cover-title .board-line{font-size:11pt;font-weight:800;letter-spacing:.8px;margin:8px 0 2px}
+.cover-title h1{font-size:17pt;margin:6px 0 2px;color:#111827}
+.cover-title h2{font-size:13pt;margin:2px 0;font-weight:700}
+.cover-title .paper-meta{font-size:10pt;margin:6px 0 0}
+.cover-title .exam-line{font-size:10pt;font-weight:600;margin-top:8px}
+.exam-details{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid #111827;margin:12px 0}
+.exam-details div{padding:7px 10px;border-bottom:1px solid #cbd5e1}
+.exam-details div:nth-child(odd){border-right:1px solid #cbd5e1}
+.exam-details div:nth-last-child(-n+2){border-bottom:0}
+.exam-details strong{display:block;font-size:7.5pt;text-transform:uppercase;color:#475569;letter-spacing:.6px}
+.exam-details span{font-size:10pt;font-weight:700}
+.identity-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;margin:4px 0 14px}
+.identity-field{border-bottom:1px solid #334155;min-height:30px;padding:5px 0}
+.cover-columns{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.cover-box{border-top:2px solid #111827;padding-top:5px}
+.cover-box h3{font-size:10pt;margin:0 0 5px;color:#111827;text-transform:uppercase;letter-spacing:.4px}
+.cover-box ol,.cover-box ul{margin:3px 0 0 19px;padding:0}
+.cover-box li{margin:3px 0}
+.cover-footer{margin-top:auto;padding-top:10px;border-top:1px solid #94a3b8;display:flex;justify-content:space-between;gap:12px;font-size:8pt;color:#475569}
+.marks-table,.examiner-grid{width:100%;border-collapse:collapse;font-size:9pt}
+.marks-table th,.marks-table td,.examiner-grid th,.examiner-grid td{border:1px solid #94a3b8;padding:5px 7px;text-align:left}
+.marks-table th,.examiner-grid th{background:#eef2f7;font-size:8pt;text-transform:uppercase;letter-spacing:.3px}
+.marks-table .total-row th{background:#f8fafc}
+.examiner-box{display:inline-block;min-width:52px;min-height:18px;border:1px solid #64748b;text-align:center;padding:0 4px}
+.paper-section{page-break-before:always}
+.running-header{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #94a3b8;padding-bottom:5px;margin-bottom:8px;font-size:7.5pt;color:#475569;text-transform:uppercase;letter-spacing:.3px}
+.paper-section h2{font-size:12.5pt;margin:4px 0 2px;border-bottom:1.5px solid #111827;padding-bottom:3px}
+.paper-section h2 span{float:right;font-size:10pt}
+.section-instruction{font-style:italic;margin:4px 0 12px;font-size:9.5pt}
+.question-block{margin:0 0 18px;page-break-inside:auto}
+.question-stem{margin:0 0 8px;text-align:justify}
+.question-meta{display:block;font-size:8pt;color:#64748b;margin:-3px 0 7px;font-style:italic}
+.task-block{margin:5px 0 10px;padding-left:10px;border-left:2px solid #e2e8f0;page-break-inside:auto}
+.task{margin:0 0 6px;text-align:justify}
+.mark{float:right;margin-left:8px;font-weight:700;white-space:nowrap}
+.answer-space{height:calc(var(--answer-lines) * 9mm);border-bottom:1px dotted #cbd5e1;background:repeating-linear-gradient(to bottom,transparent 0,transparent 8.6mm,#cbd5e1 8.7mm,transparent 9mm);margin:4px 0 10px}
+[aria-label="Graph answer area"]{height:68mm;border:1px solid #475569;background-image:linear-gradient(#e2e8f0 1px,transparent 1px),linear-gradient(90deg,#e2e8f0 1px,transparent 1px);background-size:8mm 8mm;margin:6px 0 12px}
+[aria-label="Venn diagram answer area"]{height:62mm;border:1px solid #475569;margin:6px 0 12px}
+[aria-label="Construction answer area"]{height:72mm;border:1px solid #475569;margin:6px 0 12px}
+.diagram-answer-space{height:62mm;border:1px solid #475569;margin:6px 0 12px}
+.table-answer-space{height:55mm;border:1px solid #475569;margin:6px 0 12px;background-image:linear-gradient(#e2e8f0 1px,transparent 1px),linear-gradient(90deg,#e2e8f0 1px,transparent 1px);background-size:100% 10mm,25% 100%}
+.answer-key{border:1px solid #94a3b8;background:#f8fafc;padding:10px 12px;margin-top:8px;page-break-inside:auto}
+.answer-key-title{font-weight:800;text-transform:uppercase;letter-spacing:.5px;font-size:9pt;border-bottom:1px solid #94a3b8;margin-bottom:7px;padding-bottom:3px}
+.marking-key-item{margin:0 0 10px;page-break-inside:auto}
+.marking-key-item p{margin:0}
+.criteria,.alternatives{font-size:9pt;color:#334155}
+.diagram{margin-top:7px;border:1px solid #cbd5e1;padding:6px;background:#ffffff;page-break-inside:avoid}
+.diagram svg{display:block;width:100%;height:auto;max-height:95mm}
+.diagram-caption{font-size:8.5pt;color:#475569;margin-top:4px}
+.turn-over,.end-paper{text-align:center;font-weight:800;font-size:9pt;letter-spacing:1px;border-top:1px solid #94a3b8;margin-top:14px;padding-top:7px}
+@media print{.cover-page{min-height:auto}.answer-space,.table-answer-space{page-break-inside:avoid}}
+</style>
+</head>
+<body>
+<main class="cover-page">
+  <div class="cover-brand">${logo}<div><p class="school-name">${escapeHtml(input.school.name)}</p>${input.school.motto ? `<div class="motto">${escapeHtml(input.school.motto)}</div>` : ''}${contact ? `<div class="contact">${contact}</div>` : ''}</div></div>
+  <div class="cover-title">
+    <div class="edition">${escapeHtml(edition)}</div>
+    <div class="board-line">${escapeHtml(profile.boardLine)}</div>
+    <h1>${escapeHtml(input.title)}</h1>
+    <h2>${escapeHtml(input.subjectName)}</h2>
+    <p class="exam-line">${escapeHtml(profile.stageLine)}</p>
+    <p class="paper-meta">${escapeHtml(input.className)}${input.termName ? ` · ${escapeHtml(input.termName)}` : ''} · ${escapeHtml(String(year))}${input.paperCode ? ` · Paper ${escapeHtml(input.paperCode)}` : ''}</p>
+  </div>
+  <div class="exam-details">
+    <div><strong>Time allowed</strong><span>${escapeHtml(input.durationMinutes)} minutes</span></div>
+    <div><strong>Total marks</strong><span>${escapeHtml(input.totalMarks)}</span></div>
+    <div><strong>Version</strong><span>${escapeHtml(input.version)}</span></div>
+    <div><strong>Paper status</strong><span>${input.includeAnswers ? 'Examiner copy — marking scheme' : 'Candidate copy'}</span></div>
+  </div>
+  ${identityFields}
+  <div class="cover-columns">
+    <div class="cover-box"><h3>${input.includeAnswers ? 'Examiner information' : `Instructions to ${profile.candidateLabel.toLowerCase()}s`}</h3><ol>${instructions.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ol></div>
+    <div class="cover-box"><h3>Additional materials</h3>${materials.length ? `<ul>${materials.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p>No additional materials are required for this paper.</p>'}<h3 style="margin-top:12px">Information</h3><ul>${informationPoints.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>
+  </div>
+  <div class="cover-box" style="margin-top:16px"><h3>Paper structure and marks</h3>${renderMarksTable(sections)}</div>
+  <div class="cover-box" style="margin-top:14px"><h3>For examiner's use only</h3>${renderExaminerUseGrid(sections, input.includeAnswers)}</div>
+  ${input.includeAnswers ? '<div class="cover-box" style="margin-top:14px"><h3>Examiner use</h3><p>Use this copy with the marking key. Apply method, accuracy, reasoning and communication marks consistently and record moderation decisions through the examination authoring workflow.</p></div>' : ''}
+  <div class="cover-footer"><span>© ${escapeHtml(String(year))} ${escapeHtml(input.school.name)}. All rights reserved.</span><span>This paper consists of ${pageCount} printed pages.</span></div>
+</main>
+${renderSections(input.snapshot, input.includeAnswers, input, profile)}
+</body>
+</html>`;
 }
 
 export function escapeExamHtml(value: unknown) {

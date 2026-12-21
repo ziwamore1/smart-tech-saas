@@ -214,6 +214,10 @@ export default function ValidationCentrePage() {
     version.status === "REJECTED" ||
     latestRun?.status === "FAILED";
   const sections = version.snapshot?.sections || [];
+  const syllabusSelection = version.snapshot?.selection || {};
+  const selectedLabels: string[] = syllabusSelection.includeSubtopics?.length
+    ? syllabusSelection.includeSubtopics
+    : syllabusSelection.includeTopics || [];
   const questionCount = sections.reduce(
     (sum: number, section: any) => sum + (section.questions || []).length,
     0,
@@ -253,6 +257,20 @@ export default function ValidationCentrePage() {
               Version {version.version} · {questionCount} questions ·{" "}
               {version.snapshot?.totalMarks || version.exam?.totalScore} marks
             </p>
+            {selectedLabels.length ? (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {selectedLabels.slice(0, 6).map((label: string) => (
+                  <span key={label} className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700">
+                    {label}
+                  </span>
+                ))}
+                {selectedLabels.length > 6 ? (
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                    +{selectedLabels.length - 6} more
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           <span className="rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">
             {version.status}

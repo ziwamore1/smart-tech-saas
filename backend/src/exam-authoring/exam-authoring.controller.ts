@@ -11,6 +11,18 @@ import { AiExaminorService } from '../curriculum-intelligence/ai-examinor.servic
 
 const AUTHORING_ROLES = ['Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'HOD', 'Teacher', 'Class Teacher'];
 
+const selectionOf = (body: any) => ({
+  ...(Array.isArray(body?.includeTopics) && body.includeTopics.length ? { includeTopics: body.includeTopics } : {}),
+  ...(Array.isArray(body?.includeSubtopics) && body.includeSubtopics.length ? { includeSubtopics: body.includeSubtopics } : {}),
+});
+
+const splitTopicSelection = (value?: string) => {
+  const raw = String(value || '').trim();
+  const parts = raw.split(/\s+[—–-]\s+|::|\|\|/);
+  if (parts.length > 1) return { topic: parts[0].trim(), subtopic: parts.slice(1).join(' — ').trim() || undefined };
+  return { topic: raw, subtopic: undefined as string | undefined };
+};
+
 @Controller('exam-authoring')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 export class ExamAuthoringController {
@@ -61,7 +73,7 @@ export class ExamAuthoringController {
     const job = await this.service.startGenerationJob(req.user.schoolId, req.user.id, { ...body, subjectId: blueprint.subjectId, blueprintId: blueprint.id });
     try {
       const artifact = await this.aiExaminor.generate({ ...body, schoolId: req.user.schoolId, classId: body.classId, subjectId: blueprint.subjectId, totalMarks: structure.totalMarks, durationMinutes: structure.durationMinutes, sections: structure.sections, topicPlan: body.topicPlan || structure.topicPlan, cognitiveDistribution: structure.cognitiveDistribution, difficultyDistribution: structure.difficultyDistribution }, { requireProvider: true });
-      const exam = await this.service.createExamDraft({ ...body, blueprintId: blueprint.id, subjectId: blueprint.subjectId, schoolId: req.user.schoolId, createdById: req.user.id, generationJobId: job.id, artifact });
+      const exam = await this.service.createExamDraft({ ...body, blueprintId: blueprint.id, subjectId: blueprint.subjectId, schoolId: req.user.schoolId, createdById: req.user.id, generationJobId: job.id, artifact: { ...artifact, selection: selectionOf(body) } });
       await this.service.finishGenerationJob(job.id, { versionId: exam?.versions?.[0]?.id, examId: exam?.id });
       return exam;
     } catch (error) {
@@ -94,17 +106,25 @@ export class ExamAuthoringController {
     const question = (version.snapshot as any)?.sections?.flatMap((section: any) => section.questions || []).find((item: any) => Number(item.number) === Number(questionNumber));
     if (!question) throw new ForbiddenException(`Question ${questionNumber} was not found`);
     const structure: any = blueprint.structure;
-    const artifact = await this.aiExaminor.generate({ schoolId: req.user.schoolId, classId: version.exam.classId, subjectId: blueprint.subjectId, totalMarks: Number(question.marks), durationMinutes: structure.durationMinutes, title: version.exam.title, sections: [{ code: 'R', title: 'Regenerated item', totalMarks: Number(question.marks), itemCount: 1, answerRule: 'ALL', questionTypes: [question.type || 'STRUCTURED'] }], includeTopics: body.topic ? [body.topic] : undefined, instruction: `Regenerate only question ${questionNumber}. Preserve its marks (${question.marks}) and create a new, non-duplicated assessment task. ${body.instruction || ''}` }, { requireProvider: true });
+    const rawTopic = body.topic || question.topic || '';
+    const parsed = splitTopicSelection(rawTopic);
+    const subtopic = parsed.subtopic || (body.topic ? undefined : question.subtopic);
+    const includeTopics = parsed.topic ? [parsed.topic] : undefined;
+    const includeSubtopics = parsed.topic && subtopic ? [`${parsed.topic} — ${subtopic}`] : undefined;
+    const artifact = await this.aiExaminor.generate({ schoolId: req.user.schoolId, classId: version.exam.classId, subjectId: blueprint.subjectId, totalMarks: Number(question.marks), durationMinutes: structure.durationMinutes, title: version.exam.title, sections: [{ code: 'R', title: 'Regenerated item', totalMarks: Number(question.marks), itemCount: 1, answerRule: 'ALL', questionTypes: [question.type || 'STRUCTURED'] }], includeTopics, includeSubtopics, instruction: `Regenerate only question ${questionNumber}. Preserve its marks (${question.marks}) and create a new, non-duplicated assessment task. ${body.instruction || ''}` }, { requireProvider: true });
     return this.service.replaceGeneratedQuestion(req.user.schoolId, id, Number(questionNumber), req.user.id, artifact.sections[0].questions[0]);
   }
 
   @Post('versions/:id/regenerate')
   @Roles(...AUTHORING_ROLES)
-  async regenerateVersion(@Request() req: any, @Param('id') id: string, @Body() body: { instruction?: string }) {
+  async regenerateVersion(@Request() req: any, @Param('id') id: string, @Body() body: { instruction?: string; includeTopics?: string[]; includeSubtopics?: string[] }) {
     const version = await this.service.getVersion(req.user.schoolId, id);
     const blueprint = version.exam?.blueprintId ? await this.service.getBlueprint(req.user.schoolId, version.exam.blueprintId) : null;
     if (!blueprint?.isApproved) throw new ForbiddenException('An approved blueprint is required before regenerating the draft');
     const structure: any = blueprint.structure;
+    const savedSelection = selectionOf((version.snapshot as any)?.selection);
+    const includeTopics = body?.includeTopics ?? savedSelection.includeTopics;
+    const includeSubtopics = body?.includeSubtopics ?? savedSelection.includeSubtopics;
     const artifact = await this.aiExaminor.generate({
       schoolId: req.user.schoolId,
       classId: version.exam.classId,
@@ -116,9 +136,15 @@ export class ExamAuthoringController {
       topicPlan: structure.topicPlan,
       cognitiveDistribution: structure.cognitiveDistribution,
       difficultyDistribution: structure.difficultyDistribution,
+      includeTopics,
+      includeSubtopics,
       instruction: `Regenerate the complete examination draft. Preserve the approved section structure and mark budget. Replace weak, duplicated or incomplete items with candidate-ready tasks and a complete marking scheme. ${body?.instruction || ''}`.trim(),
     });
-    return this.service.regenerateVersion(req.user.schoolId, id, req.user.id, artifact, 'Full draft regenerated after validation findings; validation rerun.');
+    const nextSelection = {
+      ...(includeTopics?.length ? { includeTopics } : {}),
+      ...(includeSubtopics?.length ? { includeSubtopics } : {}),
+    };
+    return this.service.regenerateVersion(req.user.schoolId, id, req.user.id, { ...artifact, selection: nextSelection }, 'Full draft regenerated after validation findings; validation rerun.');
   }
 
   @Post('versions/:id/validate')

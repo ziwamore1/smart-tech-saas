@@ -71,6 +71,7 @@ export default function AiExaminorPage() {
   const [terms, setTerms] = useState<any[]>([]);
   const [curriculumOptions, setCurriculumOptions] = useState<any>(null);
   const [selectedTopicNames, setSelectedTopicNames] = useState<string[]>([]);
+  const [selectedSubtopicNames, setSelectedSubtopicNames] = useState<string[]>([]);
   const [selectedBlueprint, setSelectedBlueprint] = useState<any>(null);
   const [activeVersion, setActiveVersion] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -132,6 +133,7 @@ export default function AiExaminorPage() {
     if (!selectedSubjectId || !generationForm.classId) {
       setCurriculumOptions(null);
       setSelectedTopicNames([]);
+      setSelectedSubtopicNames([]);
       return;
     }
     let active = true;
@@ -139,12 +141,32 @@ export default function AiExaminorPage() {
       .then(response => {
         if (!active) return;
         const data = unwrap(response);
+        const topics = data.topics || [];
         setCurriculumOptions(data);
-        setSelectedTopicNames((data.topics || []).map((topic: any) => topic.name));
+        setSelectedTopicNames(topics.map((topic: any) => topic.name));
+        setSelectedSubtopicNames(topics.flatMap((topic: any) => (topic.subtopics || []).map((subtopic: any) => `${topic.name} — ${subtopic.name}`)));
       })
       .catch(() => { if (active) setCurriculumOptions(null); });
     return () => { active = false; };
   }, [selectedSubjectId, generationForm.classId]);
+
+  const toggleTopic = (topic: any) => {
+    const selected = selectedTopicNames.includes(topic.name);
+    const keys = (topic.subtopics || []).map((subtopic: any) => `${topic.name} — ${subtopic.name}`);
+    setSelectedTopicNames(current => selected ? current.filter(name => name !== topic.name) : [...current, topic.name]);
+    setSelectedSubtopicNames(current => selected ? current.filter(name => !keys.includes(name)) : Array.from(new Set([...current, ...keys])));
+  };
+
+  const toggleSubtopic = (topicName: string, subtopicName: string) => {
+    const key = `${topicName} — ${subtopicName}`;
+    setSelectedSubtopicNames(current => current.includes(key) ? current.filter(name => name !== key) : [...current, key]);
+  };
+
+  const selectAllSyllabus = () => {
+    const topics = curriculumOptions?.topics || [];
+    setSelectedTopicNames(topics.map((topic: any) => topic.name));
+    setSelectedSubtopicNames(topics.flatMap((topic: any) => (topic.subtopics || []).map((subtopic: any) => `${topic.name} — ${subtopic.name}`)));
+  };
 
   const load = async () => {
     setError("");
@@ -217,6 +239,12 @@ export default function AiExaminorPage() {
       return setError("Select an approved blueprint first.");
     if (curriculumOptions?.topics?.length && !selectedTopicNames.length)
       return setError("Select at least one syllabus topic for this examination.");
+    const topicMissingSubtopic = (curriculumOptions?.topics || []).find((topic: any) =>
+      selectedTopicNames.includes(topic.name)
+      && topic.subtopics?.length
+      && !topic.subtopics.some((subtopic: any) => selectedSubtopicNames.includes(`${topic.name} — ${subtopic.name}`)));
+    if (topicMissingSubtopic)
+      return setError(`Select at least one sub-topic for ${topicMissingSubtopic.name}, or untick the topic.`);
     setBusy(true);
     setError("");
     setMessage("AI-EXAMINOR is generating and storing a reviewable draft...");
@@ -225,6 +253,7 @@ export default function AiExaminorPage() {
         ...generationForm,
         blueprintId: selectedBlueprint.id,
         includeTopics: selectedTopicNames,
+        includeSubtopics: selectedSubtopicNames,
       });
       const exam = unwrap(response);
       setActiveVersion(exam?.versions?.[0] || null);
@@ -588,20 +617,43 @@ export default function AiExaminorPage() {
                     {curriculumOptions?.class?.name || "Selected class"} · {curriculumOptions?.subject?.name || selectedBlueprint.subject?.name || "Subject"}{curriculumOptions?.subject?.code ? ` (${curriculumOptions.subject.code})` : ""} · Form {curriculumOptions?.class?.formNumber || "not detected"}
                   </p>
                 </div>
-                <span className="text-xs font-medium text-indigo-700">Select topics to assess</span>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <span className="text-xs font-medium text-indigo-700">Select topics and sub-topics to assess</span>
+                  <button type="button" onClick={selectAllSyllabus} className="rounded-md border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100">Select all</button>
+                  <button type="button" onClick={() => { setSelectedTopicNames([]); setSelectedSubtopicNames([]); }} className="rounded-md border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100">Clear</button>
+                </div>
               </div>
               {curriculumOptions?.topics?.length ? (
                 <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {curriculumOptions.topics.map((topic: any) => {
                     const selected = selectedTopicNames.includes(topic.name);
+                    const subtopicKeys = (topic.subtopics || []).map((subtopic: any) => `${topic.name} — ${subtopic.name}`);
+                    const selectedSubtopics = subtopicKeys.filter((key: string) => selectedSubtopicNames.includes(key)).length;
                     return (
-                      <label key={topic.name} className={`cursor-pointer rounded-lg border px-3 py-2 text-xs ${selected ? "border-indigo-400 bg-white" : "border-indigo-100 bg-indigo-50"}`}>
-                        <input type="checkbox" checked={selected} onChange={() => setSelectedTopicNames(current => selected ? current.filter(name => name !== topic.name) : [...current, topic.name])} className="mr-2" />
-                        <strong>{topic.code ? `${topic.code} · ` : ""}{topic.name}</strong>
-                        {topic.subtopics?.length ? <span className="mt-1 block pl-5 text-indigo-700">{topic.subtopics.map((item: any) => item.name).join(" · ")}</span> : null}
-                        {topic.competencies?.length ? <span className="mt-1 block pl-5 text-slate-500">Competence: {topic.competencies.slice(0, 2).map((item: any) => item.name).join("; ")}</span> : null}
-                        {topic.expectedStandards?.length ? <span className="mt-1 block pl-5 text-slate-500">Standard: {topic.expectedStandards[0]}</span> : null}
-                      </label>
+                      <div key={topic.name} className={`rounded-lg border px-3 py-2 text-xs ${selected ? "border-indigo-400 bg-white" : "border-indigo-100 bg-indigo-50"}`}>
+                        <label className="flex cursor-pointer items-start gap-2">
+                          <input type="checkbox" checked={selected} onChange={() => toggleTopic(topic)} className="mt-0.5" />
+                          <span>
+                            <strong>{topic.code ? `${topic.code} · ` : ""}{topic.name}</strong>
+                            {topic.subtopics?.length ? <span className="mt-0.5 block text-[11px] font-medium text-indigo-600">{selectedSubtopics} of {topic.subtopics.length} sub-topics selected</span> : null}
+                          </span>
+                        </label>
+                        {(topic.subtopics || []).length ? (
+                          <div className="mt-2 space-y-1 border-l-2 border-indigo-100 pl-3">
+                            {topic.subtopics.map((subtopic: any) => {
+                              const key = `${topic.name} — ${subtopic.name}`;
+                              return (
+                                <label key={key} className={`flex items-start gap-2 ${selected ? "cursor-pointer text-slate-700" : "cursor-not-allowed text-slate-400"}`}>
+                                  <input type="checkbox" checked={selectedSubtopicNames.includes(key)} disabled={!selected} onChange={() => toggleSubtopic(topic.name, subtopic.name)} className="mt-0.5" />
+                                  <span>{subtopic.name}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                        {topic.competencies?.length ? <span className="mt-2 block text-slate-500">Competence: {topic.competencies.slice(0, 2).map((item: any) => item.name).join("; ")}</span> : null}
+                        {topic.expectedStandards?.length ? <span className="mt-1 block text-slate-500">Standard: {topic.expectedStandards[0]}</span> : null}
+                      </div>
                     );
                   })}
                 </div>

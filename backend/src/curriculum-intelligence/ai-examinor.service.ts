@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ExaminationComposer } from '../exam-authoring/examination-composer';
 import { renderDiagramSvg } from '../exam-authoring/exam-diagram-renderer';
 import { normalizeBlueprintStructure } from '../exam-authoring/blueprint.types';
+import { getSubjectProfile } from '../exam-authoring/exam-subject-profiles';
 
 export interface AiExaminorSectionRequest {
   id?: string;
@@ -31,6 +32,7 @@ export interface AiExaminorRequest {
   title?: string;
   sections?: AiExaminorSectionRequest[];
   includeTopics?: string[];
+  includeSubtopics?: string[];
   includeEocs?: string[];
   difficultyDistribution?: Record<string, number>;
   cognitiveDistribution?: Record<string, number>;
@@ -39,14 +41,15 @@ export interface AiExaminorRequest {
 }
 
 const SYSTEM_PROMPT = `You are AI-EXAMINOR, the examination authoring and marking-key specialist for Zambia CBC/ECZ examinations.
-Create a fair, syllabus-grounded examination for any subject. Use only the supplied curriculum evidence. Do not invent syllabus codes or claim alignment that is not present.
-Respect every section's answer rule and exact mark budget. Questions must be candidate-ready, culturally appropriate, unambiguous, and use measurable command verbs.
-Follow ECZ item conventions: a question stem introduces one coherent scenario or data set; the tasks beneath it are separately labelled subquestions such as (a), (b), (c). Each task must be independently assessable, carry its own bracketed mark tariff, and never repeat the parent stem. A 10-mark or 20-mark structured item should normally have two or more meaningful tasks unless the assessment demand genuinely justifies one task. Use contexts that require method, accuracy, reasoning, interpretation or communication marks where appropriate. Distribute the section's marks across tasks.
-The marking key must show the expected answer and mark allocation for every task, including method marks, acceptable alternatives and common errors where relevant. Keep marking keys examiner-only.
-When a task asks the candidate to draw, plot, sketch or construct a graph, diagram or scale drawing, the marking key for that task must include a machine-renderable "diagram" object, not a verbal description. Use one of these types: VENN_3_SET, CARTESIAN_GRAPH, SPEED_TIME_GRAPH, DISTANCE_TIME_GRAPH, HISTOGRAM, TRIANGLE_CONSTRUCTION, or SVG for a subject-specific labelled illustration. SVG must contain only static, self-contained drawing elements; never include scripts, event handlers, external resources or executable URLs.
+Create a fair, syllabus-grounded examination for any subject. Use only the supplied curriculum evidence and the selected topics and sub-topics. Do not invent syllabus codes or claim alignment that is not present.
+Respect every section's answer rule and exact mark budget. Questions must be candidate-ready, culturally appropriate to Zambia, unambiguous, and use measurable command verbs. Use local Zambian contexts, places, foods, materials, institutions, currency (Kwacha) and everyday situations instead of foreign examples.
+Follow ECZ item conventions: a question stem introduces one coherent scenario or data set; the tasks beneath it are separately labelled subquestions such as (a), (b), (c). Each task must be independently assessable, carry its own bracketed mark tariff, and never repeat the parent stem. A 10-mark or 20-mark structured item should normally have two or more meaningful tasks unless the assessment demand genuinely justifies one task. Use contexts that require method, accuracy, reasoning, interpretation or communication marks where appropriate. Distribute the section's marks across tasks and across the selected topics and sub-topics. Never build the entire paper from one topic with repeated questions.
+The marking key must show the exact expected answer for every task it belongs to. Never choose an answer from a separate pool, and never write only instructions such as "Award marks for..." or "State the correct..." as an answer. Give method marks, accuracy marks, communication marks, acceptable alternatives and common errors where relevant. Keep marking keys examiner-only.
+All subjects must be handled using their own marking conventions: Mathematics needs method/accuracy/communication and units; Biology, Chemistry, Physics and Agriculture need precise scientific terminology, expected observations, equations and calculations, and labelled diagrams for drawing/identification tasks; Geography, History, Civic Education and Religious Education need specific points, local evidence, dates/places or valid alternatives; Commerce and Accounts need correct calculations in Kwacha and complete workings; practical subjects need correct tools, materials, processes and safety points; languages/literature need textual evidence and valid supported interpretation.
+When a task asks the candidate to draw, label, sketch, illustrate, plot or construct a graph, diagram, table or practical apparatus — especially in Biology, Chemistry, Physics, Agriculture, Geography, Fashion and Fabrics, or Design and Technology — the marking key for that task must include a complete machine-renderable "diagram" object with all expected labels, not a verbal description. Use one of these types: VENN_3_SET, CARTESIAN_GRAPH, SPEED_TIME_GRAPH, DISTANCE_TIME_GRAPH, HISTOGRAM, TRIANGLE_CONSTRUCTION, or SVG for a subject-specific labelled illustration. SVG must contain static, self-contained drawing elements with visible <text> labels; never include scripts, event handlers, external resources or executable URLs.
 Diagram fields: VENN_3_SET {labels:[3 labels], regionValues:{onlyA,onlyB,onlyC,onlyAB,onlyAC,onlyBC,abc,outside}}; CARTESIAN_GRAPH/SPEED_TIME_GRAPH/DISTANCE_TIME_GRAPH {xMin,xMax,yMin,yMax,xLabel,yLabel,lines:[{from:{x,y},to:{x,y},label,dashed}],segments:[{points:[{x,y}],label}],shadedRegion:[{x,y}],points:[{x,y,label,highlight}]}; HISTOGRAM {classes:[{label,frequency}],frequencyPolygon:true}; TRIANGLE_CONSTRUCTION {sideAB,sideAC,angleA,units,scaleLabel,showCircumcircle,showHeight,showConstructionArcs}; SVG {svg,title,caption}.
-Return JSON only with: {"sections":[{"code":"","title":"","instructions":"","questions":[{"number":1,"type":"STRUCTURED","stem":"","marks":0,"difficulty":"MEDIUM","bloomLevel":"APPLY","topic":"","competency":"","tasks":[{"label":"(a)","prompt":"","marks":0}],"traceability":[{"source":"","evidence":""}],"markingKey":[{"task":"(a)","answer":"","markAllocation":[{"marks":1,"criterion":""}],"acceptableAlternatives":[],"diagram":{}}]}]}],"metadata":{"assumptions":[],"qualityChecks":[]}}
-Do not include answers in the candidate stem. Every marking-key answer must state the expected answer explicitly for its task; never write only instructions such as "Award marks for...". If a task requires a diagram, include a complete machine-renderable diagram specification with every expected label, axis, legend, class or construction annotation. Cover the supplied topic plan and cognitive distribution instead of reusing one topic or one command verb for the whole paper.`;
+Return JSON only with: {"sections":[{"code":"","title":"","instructions":"","questions":[{"number":1,"type":"STRUCTURED","stem":"","marks":0,"difficulty":"MEDIUM","bloomLevel":"APPLY","topic":"","subtopic":"","competency":"","tasks":[{"label":"(a)","prompt":"","marks":0}],"traceability":[{"source":"","evidence":""}],"markingKey":[{"task":"(a)","answer":"","markAllocation":[{"marks":1,"criterion":""}],"acceptableAlternatives":[],"diagram":{}}]}]}],"metadata":{"assumptions":[],"qualityChecks":[]}}
+Do not include answers in the candidate stem. Every marking-key answer must state the expected answer explicitly for its own task. If a task requires a diagram, include a complete machine-renderable diagram specification with every expected label, axis, legend, class or construction annotation. Cover every selected topic and sub-topic and the cognitive distribution instead of reusing one topic or one command verb for the whole paper.`;
 
 @Injectable()
 export class AiExaminorService {
@@ -124,9 +127,13 @@ export class AiExaminorService {
     const blueprint = this.normaliseBlueprint(request);
     const curriculum = await this.loadCurriculum(request);
     if (!curriculum.subject) throw new BadRequestException('Subject not found');
-    if (!blueprint.topicPlan.length) {
-      const selected = request.includeTopics?.length
-        ? curriculum.topics.filter(topic => request.includeTopics!.some(value => value === topic.id || this.normalise(value) === this.normalise(topic.name)))
+    const subtopicPairs = this.parseSubtopicSelections(request.includeSubtopics || []);
+    const hasExplicitSelection = Boolean(request.includeTopics?.length || subtopicPairs.length);
+    if (!blueprint.topicPlan.length || hasExplicitSelection) {
+      const pairTopics = Array.from(new Set(subtopicPairs.map(pair => pair.topic || this.findTopicForSubtopic(curriculum, pair.subtopic)).filter(Boolean)));
+      const requestedTopics = request.includeTopics?.length ? request.includeTopics : pairTopics;
+      const selected = requestedTopics?.length
+        ? curriculum.topics.filter(topic => requestedTopics.some(value => value === topic.id || this.normalise(value) === this.normalise(topic.name)))
         : curriculum.topics;
       const topics = selected.length ? selected : curriculum.topics;
       if (topics.length) blueprint.topicPlan = topics.map(topic => ({ topic: topic.name, marks: blueprint.totalMarks / topics.length }));
@@ -148,7 +155,7 @@ export class AiExaminorService {
         const raw = response.choices[0]?.message?.content;
         if (raw) {
           const candidate = this.parseJson(raw);
-           if (this.matchesBlueprintShape(candidate, blueprint) && this.isCandidateReady(candidate) && this.hasTopicCoverage(candidate, curriculum, blueprint)) artifact = candidate;
+           if (this.matchesBlueprintShape(candidate, blueprint) && this.isCandidateReady(candidate, curriculum) && this.hasTopicCoverage(candidate, curriculum, blueprint)) artifact = candidate;
           else this.logger.warn('AI-EXAMINOR returned an incomplete or blueprint-mismatched paper; using deterministic composer.');
         }
       } catch (error) {
@@ -194,24 +201,90 @@ export class AiExaminorService {
       include: { competencies: true },
       orderBy: { sortOrder: 'asc' },
     });
-    const topicRecords = (subject?.Topic || []).map(topic => ({
+    const allEntries = subject?.SyllabusEntry || [];
+    const allTopicRecords = (subject?.Topic || []).map(topic => ({
       id: topic.id,
       name: this.cleanEvidenceText(topic.name),
+      subtopics: [] as any[],
       competencies: topic.competencies.map(c => ({ id: c.id, name: this.cleanEvidenceText(c.name), description: c.description, bloomLevel: c.bloomLevel })),
+      expectedStandards: [] as string[],
     }));
-    const knownTopicNames = new Set(topicRecords.map(topic => this.normalise(topic.name)));
-    const syllabusTopicRecords = (subject?.SyllabusEntry || []).reduce((records: any[], entry) => {
+    const requestedTopics = (request.includeTopics || []).map(String).filter(Boolean);
+    const subtopicPairs = this.parseSubtopicSelections(request.includeSubtopics || []);
+    const topicIdToName = new Map(allTopicRecords.map(topic => [topic.id, topic.name]));
+    const syllabusIdToName = new Map(allEntries.map(entry => {
       const name = this.cleanEvidenceText(entry.topic);
-      if (!name || knownTopicNames.has(this.normalise(name)) || records.some(topic => this.normalise(topic.name) === this.normalise(name))) return records;
-      records.push({ id: `syllabus-${this.normalise(name).replace(/[^a-z0-9]+/g, '-')}`, name, competencies: [] });
+      return [`syllabus-${this.normalise(name).replace(/[^a-z0-9]+/g, '-')}`, name];
+    }));
+    const requestedTopicNames = requestedTopics.map(value => topicIdToName.get(value) || syllabusIdToName.get(value) || value);
+    const allowedTopic = (name: string) => {
+      const topicOk = !requestedTopicNames.length || requestedTopicNames.some(value => this.labelsMatch(name, value));
+      const pairOk = !subtopicPairs.length || subtopicPairs.some(pair => !pair.topic || this.labelsMatch(name, pair.topic)) || requestedTopicNames.some(value => this.labelsMatch(name, value));
+      return topicOk && pairOk;
+    };
+    const filteredEntries = allEntries.filter(entry => {
+      const topicOk = !requestedTopicNames.length || requestedTopicNames.some(value => this.labelsMatch(entry.topic, value));
+      const pairTopicOk = requestedTopicNames.length > 0 || !subtopicPairs.length || subtopicPairs.some(pair => !pair.topic || this.labelsMatch(entry.topic, pair.topic));
+      const topicPairs = subtopicPairs.filter(pair => !pair.topic || this.labelsMatch(entry.topic, pair.topic));
+      const subtopicOk = !subtopicPairs.length || !topicPairs.length || topicPairs.some(pair => !pair.subtopic || this.labelsMatch(entry.subtopic || '', pair.subtopic));
+      return topicOk && pairTopicOk && subtopicOk;
+    });
+    const subtopicsFor = (topicName: string) => {
+      const subtopics = new Map<string, any>();
+      for (const entry of filteredEntries) {
+        if (!this.labelsMatch(entry.topic, topicName)) continue;
+        const name = this.cleanEvidenceText(entry.subtopic);
+        if (!name) continue;
+        const record = subtopics.get(name) || { name, code: entry.subUnitCode, competencies: [] as Array<{ code?: string | null; name: string }>, expectedStandards: [] as string[] };
+        if (entry.competency) record.competencies.push({ code: entry.competencyCode, name: this.cleanEvidenceText(entry.competency) });
+        if (entry.expectedStandard) record.expectedStandards.push(this.cleanEvidenceText(entry.expectedStandard));
+        subtopics.set(name, record);
+      }
+      return Array.from(subtopics.values()).map(subtopic => ({
+        ...subtopic,
+        competencies: this.uniqueEvidence(subtopic.competencies),
+        expectedStandards: [...new Set(subtopic.expectedStandards)],
+      }));
+    };
+    const topicRecords = allTopicRecords
+      .filter(topic => allowedTopic(topic.name))
+      .map(topic => {
+        const subtopics = subtopicsFor(topic.name);
+        return {
+          ...topic,
+          subtopics,
+          expectedStandards: [...new Set(subtopics.flatMap(subtopic => subtopic.expectedStandards))],
+        };
+      });
+    const knownTopicNames = new Set(topicRecords.map(topic => this.normalise(topic.name)));
+    const syllabusTopicRecords = filteredEntries.reduce((records: any[], entry) => {
+      const name = this.cleanEvidenceText(entry.topic);
+      const normalized = this.normalise(name);
+      if (!name || !allowedTopic(name) || knownTopicNames.has(normalized) || records.some(topic => this.normalise(topic.name) === normalized)) return records;
+      records.push({
+        id: `syllabus-${normalized.replace(/[^a-z0-9]+/g, '-')}`,
+        name,
+        subtopics: subtopicsFor(name),
+        competencies: [],
+        expectedStandards: [],
+      });
       return records;
     }, []);
-    const topics = [...topicRecords, ...syllabusTopicRecords].filter(topic => !request.includeTopics?.length || request.includeTopics.includes(topic.id) || request.includeTopics.some(value => this.normalise(value) === this.normalise(topic.name)));
+    const topics = [...topicRecords, ...syllabusTopicRecords];
     return {
       subject: subject ? { id: subject.id, name: subject.name, code: subject.code } : null,
       topics,
       eocs: eocs.map(eoc => ({ id: eoc.id, name: eoc.name, competencies: eoc.competencies.map(c => c.name) })),
-      syllabusEntries: (subject?.SyllabusEntry || []).map(entry => ({ code: entry.competencyCode, topic: this.cleanEvidenceText(entry.topic), subtopic: entry.subtopic ? this.cleanEvidenceText(entry.subtopic) : undefined, competency: entry.competency ? this.cleanEvidenceText(entry.competency) : undefined, standard: entry.expectedStandard ? this.cleanEvidenceText(entry.expectedStandard) : undefined, sourcePage: entry.sourcePage, formNumber: entry.formNumber })),
+      syllabusEntries: filteredEntries.map(entry => ({
+        code: entry.competencyCode,
+        topic: this.cleanEvidenceText(entry.topic),
+        subtopic: entry.subtopic ? this.cleanEvidenceText(entry.subtopic) : undefined,
+        competency: entry.competency ? this.cleanEvidenceText(entry.competency) : undefined,
+        standard: entry.expectedStandard ? this.cleanEvidenceText(entry.expectedStandard) : undefined,
+        learningActivities: this.serializeLearningActivities(entry.learningActivities),
+        sourcePage: entry.sourcePage,
+        formNumber: entry.formNumber,
+      })),
       formNumber,
     };
   }
@@ -228,9 +301,59 @@ export class AiExaminorService {
   private cleanEvidenceText(value: string | null | undefined) {
     return String(value || '')
       .replace(/\s*(?:(?:[.·…]\s*){3,})\d+\s*$/, '')
+      .replace(/\b\d+(?:\.\d+)+\b/g, ' ')
+      .replace(/[•·…]+/g, ' ')
       .replace(/\s+(?:and|in|of|the|a|an)\s*$/i, '')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  private parseSubtopicSelections(values: string[]) {
+    return values
+      .map(value => String(value || '').trim())
+      .filter(Boolean)
+      .map(value => {
+        const parts = value.split(/\s+[—–-]\s+|::|\|\|/);
+        if (parts.length >= 2) {
+          return { topic: this.cleanEvidenceText(parts[0]), subtopic: this.cleanEvidenceText(parts.slice(1).join(' — ')) };
+        }
+        return { topic: '', subtopic: this.cleanEvidenceText(value) };
+      })
+      .filter(item => item.subtopic);
+  }
+
+  private findTopicForSubtopic(curriculum: any, subtopic: string) {
+    const entry = (curriculum.syllabusEntries || []).find((item: any) => item.subtopic && this.labelsMatch(item.subtopic, subtopic));
+    return entry ? this.cleanEvidenceText(entry.topic) : '';
+  }
+
+  private labelsMatch(left: string | null | undefined, right: string | null | undefined) {
+    const a = this.normalise(left);
+    const b = this.normalise(right);
+    if (!a || !b) return false;
+    if (a === b || a.includes(b) || b.includes(a)) return true;
+    const leftTokens = a.split(/[^a-z0-9]+/).filter(Boolean).map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
+    const rightTokens = b.split(/[^a-z0-9]+/).filter(Boolean).map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
+    const shorter = leftTokens.length <= rightTokens.length ? leftTokens : rightTokens;
+    const longer = leftTokens.length <= rightTokens.length ? rightTokens : leftTokens;
+    return shorter.length > 0 && shorter.every((token, index) => token === longer[index]);
+  }
+
+  private serializeLearningActivities(value: unknown): string | undefined {
+    if (!value) return undefined;
+    if (typeof value === 'string') return this.cleanEvidenceText(value) || undefined;
+    if (Array.isArray(value)) {
+      const parts = value.map(item => this.serializeLearningActivities(item)).filter(Boolean) as string[];
+      return parts.length ? parts.join('; ') : undefined;
+    }
+    if (typeof value === 'object') {
+      const parts = Object.values(value as Record<string, unknown>)
+        .flatMap(item => Array.isArray(item) ? item : [item])
+        .map(item => typeof item === 'string' ? this.cleanEvidenceText(item) : '')
+        .filter(Boolean);
+      return parts.length ? parts.join('; ') : undefined;
+    }
+    return undefined;
   }
 
   private buildFallback(blueprint: any, curriculum: any) {
@@ -273,7 +396,8 @@ export class AiExaminorService {
     });
   }
 
-  private isCandidateReady(artifact: any) {
+  private isCandidateReady(artifact: any, curriculum?: any) {
+    const subjectName = curriculum?.subject?.name || '';
     const questions = artifact.sections.flatMap((section: any) => section.questions || []);
     if (!questions.length) return false;
     const stems = questions.map((question: any) => this.normalise(question.stem));
@@ -290,7 +414,7 @@ export class AiExaminorService {
       if (prompts.some(prompt => prompt.length < 12 || prompt === stem || this.isPlaceholderPrompt(prompt))) return false;
       const taskMarks = tasks.reduce((sum: number, task: any) => sum + Number(task.marks || 0), 0);
       if (taskMarks !== Number(question.marks || 0)) return false;
-      return this.markingKeyCoversTasks(question, tasks) && this.diagramsCoverTasks(question, tasks);
+      return this.markingKeyCoversTasks(question, tasks) && this.diagramsCoverTasks(question, tasks, subjectName);
     });
   }
 
@@ -320,9 +444,15 @@ export class AiExaminorService {
   private hasTopicCoverage(artifact: any, curriculum: any, blueprint: any) {
     const questions = artifact.sections.flatMap((section: any) => section.questions || []);
     const generated = questions.map((question: any) => this.normalise(question.topic));
-    const selected = (blueprint.topicPlan?.length ? blueprint.topicPlan.filter((topic: any) => topic.questionCount !== 0) : curriculum.topics || []).map((topic: any) => this.normalise(topic.topic || topic.name || topic));
+    const selected = (blueprint.topicPlan?.length ? blueprint.topicPlan.filter((topic: any) => topic.questionCount !== 0) : curriculum.topics || [])
+      .map((topic: any) => this.normalise(this.baseTopic(topic.topic || topic.name || topic)))
+      .filter(Boolean);
     if (selected.length <= 1) return true;
     return selected.slice(0, questions.length).every(topic => generated.some(value => value.includes(topic) || topic.includes(value)));
+  }
+
+  private baseTopic(value: any) {
+    return String(value || '').split(/\s+[—–-]\s+|::|\|\|/)[0].trim();
   }
 
   private markingKeyCoversTasks(question: any, tasks: any[]) {
@@ -337,23 +467,28 @@ export class AiExaminorService {
     if (/^award marks?\b/.test(value) || /^mark(s)? should be awarded\b/.test(value)) return false;
     if (/^expected answer:\s*apply (knowledge|understanding) of\b/.test(value)) return false;
     if (/use the evidence to (knowledge|understanding)\b/.test(value)) return false;
+    const content = value.replace(/^expected answer:\s*/, '');
+    if (/^(state the (correct|expected|main|key)|describe the expected|explain the expected|give the expected|name the expected|list the expected|outline the expected|apply the (knowledge|understanding)|show your working|award marks?|mark(s)? should be awarded)\b/.test(content)) return false;
     return true;
   }
 
-  private diagramsCoverTasks(question: any, tasks: any[]) {
+  private diagramsCoverTasks(question: any, tasks: any[], subjectName = '') {
     const keys = Array.isArray(question.markingKey) ? question.markingKey : [];
     return tasks.every((task: any) => {
-      if (!this.requiresDiagram(task.prompt)) return true;
+      if (!this.requiresDiagram(task.prompt, subjectName)) return true;
       const key = keys.find((item: any) => this.normalise(item.task) === this.normalise(task.label));
       return this.hasRenderableDiagram(key);
     });
   }
 
-  private requiresDiagram(prompt: string) {
+  private requiresDiagram(prompt: string, subjectName = '') {
     const value = this.normalise(prompt);
-    const drawing = /\b(draw|construct|plot|sketch|represent|illustrate)\b/.test(value);
-    const diagram = /\b(venn|diagram|graph|histogram|frequency polygon|frequency curve|cartesian|feasible region|circumcircle|scale drawing|scale model|construction)\b/.test(value);
-    return drawing && diagram;
+    const family = getSubjectProfile(subjectName).family;
+    const drawing = /\b(draw|construct|plot|sketch|represent|illustrate|label|annotate)\b/.test(value);
+    const diagram = /\b(venn|diagram|graph|histogram|frequency polygon|frequency curve|cartesian|feasible region|circumcircle|scale drawing|scale model|construction|apparatus|table|circuit|ray|cell|flower|seed|microscope|reflex arc|food web|particle|atomic|electrolysis|heart|structure)\b/.test(value);
+    const scienceDrawing = ['biology', 'chemistry', 'physics', 'agriculture', 'fashion-fabrics', 'design-technology', 'geography'].includes(family)
+      && /\b(draw|sketch|illustrate|label|annotate|diagram)\b/.test(value);
+    return (drawing && diagram) || scienceDrawing;
   }
 
   private hasRenderableDiagram(key: any) {
@@ -363,6 +498,7 @@ export class AiExaminorService {
     if (['CARTESIAN_GRAPH', 'SPEED_TIME_GRAPH', 'DISTANCE_TIME_GRAPH'].includes(diagram.type) && (!diagram.xLabel || !diagram.yLabel)) return false;
     if (diagram.type === 'HISTOGRAM' && (!Array.isArray(diagram.classes) || diagram.classes.some((item: any) => !item.label))) return false;
     if (diagram.type === 'TRIANGLE_CONSTRUCTION' && (!diagram.units || !diagram.scaleLabel)) return false;
+    if (diagram.type === 'SVG' && (typeof diagram.svg !== 'string' || !/<text|<tspan/i.test(diagram.svg))) return false;
     try {
       const svg = renderDiagramSvg(diagram);
       return Boolean(svg && svg.includes('<svg'));
@@ -388,7 +524,10 @@ export class AiExaminorService {
       if (expected.answerRule === 'ONE' ? section.questions.some((question: any) => Number(question.marks || 0) !== expected.totalMarks) : sectionMarks !== expected.totalMarks) throw new BadRequestException(`Section ${expected.code} marks do not match its blueprint`);
       return section.questions;
     });
-    const plannedTopics = (blueprint.topicPlan || []).filter((item: any) => item.questionCount !== 0).map((item: any) => this.normalise(item.topic)).filter(Boolean);
+    const plannedTopics = (blueprint.topicPlan || [])
+      .filter((item: any) => item.questionCount !== 0)
+      .map((item: any) => this.normalise(this.baseTopic(item.topic)))
+      .filter(Boolean);
     const availableTopics = plannedTopics.length
       ? plannedTopics
       : curriculum.topics.map((topic: any) => this.normalise(topic.name));
@@ -419,7 +558,7 @@ export class AiExaminorService {
       const keyMarks = question.markingKey.reduce((sum: number, key: any) => sum + (key.markAllocation || []).reduce((inner: number, mark: any) => inner + Number(mark.marks || 0), 0), 0);
       if (tasks.some((task: any) => this.normalise(task.prompt) === normalizedStem)) throw new BadRequestException(`Question ${question.number} repeats its parent text as a task`);
       if (!this.markingKeyCoversTasks(question, tasks)) throw new BadRequestException(`Question ${question.number} marking key does not cover every task`);
-      if (!this.diagramsCoverTasks(question, tasks)) throw new BadRequestException(`Question ${question.number} is missing a required marking-key diagram`);
+      if (!this.diagramsCoverTasks(question, tasks, curriculum.subject?.name || '')) throw new BadRequestException(`Question ${question.number} is missing a required marking-key diagram`);
       if (taskMarks !== Number(question.marks) || keyMarks !== taskMarks) throw new BadRequestException(`Question ${question.number} marking allocations do not equal its marks`);
       question.markingKey = (question.markingKey || []).map((key: any) => {
         const diagramSvg = key.diagram ? renderDiagramSvg(key.diagram) : key.diagramSvg;

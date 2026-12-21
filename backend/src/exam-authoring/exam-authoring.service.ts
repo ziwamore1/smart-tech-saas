@@ -43,7 +43,7 @@ export class ExamAuthoringService {
     const structure = normalizeBlueprintStructure(input.structure);
     const findings = this.validateBlueprint(structure);
     if (findings.some(finding => finding.severity === ExamValidationSeverity.ERROR)) throw new BadRequestException({ message: 'Blueprint is invalid', findings });
-    return this.prisma.examBlueprint.create({ data: { name: input.name, description: input.description, subjectId: input.subjectId, academicStageId: input.academicStageId, schoolId, createdById, structure } });
+    return this.prisma.examBlueprint.create({ data: { name: input.name, description: input.description, subjectId: input.subjectId, academicStageId: input.academicStageId, schoolId, createdById, structure: structure as any } });
   }
 
   async listBlueprints(schoolId: string, filters?: { subjectId?: string; status?: string }) {
@@ -204,7 +204,7 @@ export class ExamAuthoringService {
 
   async replaceGeneratedQuestion(schoolId: string, versionId: string, questionNumber: number, userId: string, question: any) {
     const version = await this.getVersion(schoolId, versionId);
-    if ([ExamAuthoringStatus.APPROVED, ExamAuthoringStatus.PUBLISHED].includes(version.status)) throw new ForbiddenException('Approved examination versions are immutable. Create a working copy before regenerating a question.');
+    if (([ExamAuthoringStatus.APPROVED, ExamAuthoringStatus.PUBLISHED] as ExamAuthoringStatus[]).includes(version.status)) throw new ForbiddenException('Approved examination versions are immutable. Create a working copy before regenerating a question.');
     const snapshot: any = JSON.parse(JSON.stringify(version.snapshot));
     const snapshotQuestion = (snapshot.sections || []).flatMap((section: any) => section.questions || []).find((item: any) => Number(item.number) === Number(questionNumber));
     if (!snapshotQuestion) throw new NotFoundException(`Question ${questionNumber} was not found in this version`);
@@ -225,7 +225,7 @@ export class ExamAuthoringService {
 
   async regenerateVersion(schoolId: string, versionId: string, userId: string, artifact: any, summary = 'Full draft regenerated from the approved blueprint.') {
     const version = await this.getVersion(schoolId, versionId);
-    if ([ExamAuthoringStatus.APPROVED, ExamAuthoringStatus.PUBLISHED, ExamAuthoringStatus.MODERATION].includes(version.status)) {
+    if (([ExamAuthoringStatus.APPROVED, ExamAuthoringStatus.PUBLISHED, ExamAuthoringStatus.MODERATION] as ExamAuthoringStatus[]).includes(version.status)) {
       throw new ForbiddenException('Only draft or rejected examination versions can be regenerated.');
     }
     const blueprint = version.exam?.blueprintId ? await this.prisma.examBlueprint.findFirst({ where: { id: version.exam.blueprintId, schoolId } }) : null;
@@ -347,7 +347,7 @@ export class ExamAuthoringService {
   async updateMarkingEntry(schoolId: string, entryId: string, userId: string, data: { expectedAnswer?: string; solution?: string; criteria?: any; alternatives?: any; commonErrors?: any; specialInstructions?: string; marks?: number }) {
     const entry = await this.prisma.examinationMarkingEntry.findUnique({ where: { id: entryId }, include: { scheme: { include: { version: true } } } });
     if (!entry || entry.scheme.version.schoolId !== schoolId) throw new NotFoundException('Marking-key entry not found');
-    if ([ExamAuthoringStatus.APPROVED, ExamAuthoringStatus.PUBLISHED].includes(entry.scheme.version.status)) throw new ForbiddenException('Approved marking schemes are immutable. Create a working copy before editing.');
+    if (([ExamAuthoringStatus.APPROVED, ExamAuthoringStatus.PUBLISHED] as ExamAuthoringStatus[]).includes(entry.scheme.version.status)) throw new ForbiddenException('Approved marking schemes are immutable. Create a working copy before editing.');
     return this.prisma.$transaction(async tx => {
       const updated = await tx.examinationMarkingEntry.update({ where: { id: entryId }, data });
       await tx.examinationMarkingScheme.update({ where: { id: entry.schemeId }, data: { status: 'DRAFT', schemeVersion: { increment: 1 } } });
