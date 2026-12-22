@@ -28,7 +28,7 @@ export function syllabusRowCompleteness(row: ExtractedSyllabusRow) {
 const COLUMN_NAMES = [
   ['concepts', 'topic'],
   ['sub-topics', 'sub-topic', 'subtopics', 'subtopic'],
-  ['specific competences', 'specific', 'competences'],
+  ['competences', 'specific competences', 'specific'],
   ['learning activities'],
   ['expected standard', 'expected', 'standard'],
 ];
@@ -118,15 +118,24 @@ function cellActivities(items: any[], start: number, end: number) {
 }
 
 function headerPositions(items: any[]) {
+  const normalizeHeader = (value: string) => value.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
   const found = COLUMN_NAMES.map((names, index) => {
-    const item = items.find(candidate => names.some(name => {
-      const value = candidate.text.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
-      const target = name.replace(/[^a-z]+/g, ' ');
-      if (index === 0) return (target === 'topic' && value === 'topic') || (target !== 'topic' && value.startsWith(target));
-      if (index === 1) return value.startsWith(target);
-      return value === target || value.startsWith(`${target} `);
-    }));
-    return item?.column;
+    const candidates = items.map(item => {
+      const value = normalizeHeader(item.text);
+      let score = 0;
+      names.forEach((name, nameIndex) => {
+        const target = normalizeHeader(name);
+        if (index === 0) {
+          if (value === target) score = Math.max(score, 100 - nameIndex);
+          else if (value.startsWith(`${target} `)) score = Math.max(score, 60 - nameIndex);
+        } else if (value === target || value.startsWith(`${target} `)) {
+          score = Math.max(score, 100 - nameIndex);
+        }
+      });
+      return { column: item.column, score };
+    }).filter(candidate => candidate.score > 0 && typeof candidate.column === 'number')
+      .sort((left, right) => right.score - left.score);
+    return candidates[0]?.column;
   });
   return found.every(position => typeof position === 'number') ? found as number[] : null;
 }

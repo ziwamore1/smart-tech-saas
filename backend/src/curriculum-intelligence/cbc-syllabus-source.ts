@@ -51,6 +51,26 @@ const COMMON_WORDS = new Set([
   'flowering', 'pollination', 'seeds', 'frogs', 'viruses', 'protozoa', 'bacteria', 'fungi', 'gaseous', 'exchange', 'disposal',
   'reproduction', 'types', 'relationships', 'relationship', 'feasibility', 'energy', 'flow', 'cycles', 'carbon', 'nitrogen',
   'phosphorus', 'oxygen', 'photosynthesis', 'respiration', 'transpiration', 'digestion', 'absorption', 'assimilation',
+  'not', 'you', 'can', 'will', 'may', 'use', 'used', 'using', 'into', 'that', 'this', 'these', 'those', 'their', 'they', 'them',
+  'then', 'than', 'when', 'where', 'which', 'while', 'what', 'who', 'how', 'why', 'each', 'both', 'more', 'most', 'some', 'such',
+  'only', 'also', 'other', 'between', 'through', 'during', 'under', 'over', 'after', 'before', 'about', 'within', 'without',
+  'chemistry', 'chemical', 'reaction', 'reactions', 'substance', 'substances', 'element', 'elements', 'compound', 'compounds',
+  'mixture', 'mixtures', 'atom', 'atoms', 'molecule', 'molecules', 'ion', 'ions', 'bonding', 'bond', 'bonds', 'acids', 'bases',
+  'salts', 'heat', 'temperature', 'pressure', 'volume', 'mass', 'density', 'concentration', 'solution', 'solutions', 'gas', 'gases',
+  'liquid', 'liquids', 'solid', 'solids', 'matter', 'particle', 'particles', 'electron', 'electrons', 'proton', 'protons',
+  'neutron', 'neutrons', 'nucleus', 'atomic', 'periodic', 'carbon', 'nitrogen', 'chlorine', 'metal', 'metals', 'nonmetal',
+  'nonmetals', 'metalloid', 'oxide', 'oxides', 'rate', 'rates', 'equilibrium', 'electrolysis', 'electrochemistry', 'organic',
+  'inorganic', 'explain', 'explaining', 'describing', 'exploring', 'investigating', 'analysing', 'analyzing', 'determining',
+  'preparing', 'demonstrating', 'understanding', 'identify', 'identifying', 'classify', 'classifying', 'calculate', 'calculating',
+  'apply', 'applying', 'evaluate', 'evaluating', 'construct', 'constructing', 'measure', 'measuring', 'relate', 'relating', 'discuss',
+  'discussing', 'design', 'designing', 'predict', 'predicting', 'distinguish', 'examining', 'compare', 'comparing', 'properties',
+  'property', 'structure', 'structures', 'process', 'processes', 'changes', 'change', 'methods', 'method', 'uses', 'application',
+  'applications', 'environment', 'environmental', 'sustainability', 'sustainable',
+  'sulphur', 'sulfur', 'dioxide', 'monoxide', 'stoichiometry', 'thermochemistry', 'thermochemical',
+  'product', 'products', 'reactant', 'reactants', 'formula', 'formulae', 'molecular',
+  'polymer', 'polymers', 'macromolecules', 'monomers', 'plastics', 'alcohol', 'alcohols', 'carboxylic',
+  'hydrocarbon', 'hydrocarbons', 'allotropes', 'allotrope', 'isotopes', 'isotope', 'limestone',
+  'quicklime', 'electrochemistry', 'electrolysis', 'electrodes', 'electrode',
 ]);
 
 const extractionCache = new Map<string, Promise<ExtractedSyllabusRow[]>>();
@@ -67,13 +87,6 @@ function shiftText(value: string, delta: number) {
   }).join('');
 }
 
-function wordScore(value: string) {
-  const token = value.toLowerCase().replace(/[^a-z]/g, '');
-  if (!token) return 0;
-  if (COMMON_WORDS.has(token)) return token.length >= 3 ? 3 : 1;
-  return 0;
-}
-
 function formatDecoded(original: string, decoded: string) {
   const lower = decoded.toLowerCase();
   const startsUpper = /^[A-Z]/.test(original);
@@ -82,17 +95,53 @@ function formatDecoded(original: string, decoded: string) {
   return lower;
 }
 
+function legacyWordScore(value: string) {
+  const trimmed = value.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
+  if (!trimmed) return -100;
+  const letters = trimmed.replace(/[^A-Za-z]/g, '');
+  if (letters.length < 2) return -50;
+  let score = -(trimmed.length - letters.length) * 10;
+  score += letters.length >= 3 ? 8 : 2;
+  if (/[a-z]/.test(trimmed)) score += 8;
+  const words = trimmed.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  for (const word of words) {
+    if (COMMON_WORDS.has(word)) score += 12 + Math.min(word.length, 10);
+    if (word.length >= 3 && /[aeiouy]/.test(word)) score += 4;
+    if (/q(?!u)/.test(word)) score -= 5;
+    if (/[bcdfghjklmnpqrstvwxz]{4,}/.test(word)) score -= 6;
+    if (/([a-z])\1{2,}/.test(word)) score -= 4;
+  }
+  return score;
+}
+
+function decodeLegacyToken(part: string) {
+  const originalScore = legacyWordScore(part);
+  const hasSymbol = /[^A-Za-z]/.test(part);
+  const originalIsShortUppercaseWord = !hasSymbol && part === part.toUpperCase() && part.length <= 5;
+  const originalIsSlashAcronym = /^[A-Z]{1,6}(?:\/[A-Z]{1,6})+$/.test(part);
+  if (originalIsShortUppercaseWord || originalIsSlashAcronym) return part;
+  let best = { text: part, score: originalScore };
+  for (const delta of DECODE_DELTAS) {
+    const candidate = shiftText(part, delta);
+    const words = candidate.toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    if (!hasSymbol && words.some(word => !COMMON_WORDS.has(word))) continue;
+    const score = legacyWordScore(candidate);
+    if (score > best.score + 2) best = { text: formatDecoded(part, candidate), score };
+  }
+  return best.text;
+}
+
 function decodeEncodedWords(value: string) {
   return value.split(/(\s+)/).map(part => {
-    if (!/[A-Za-z]/.test(part)) return part;
-    const originalScore = wordScore(part);
-    let best = { text: part, score: originalScore };
-    for (const delta of DECODE_DELTAS) {
-      const candidate = shiftText(part, delta);
-      const score = wordScore(candidate);
-      if (score > best.score) best = { text: formatDecoded(part, candidate), score };
+    if (!/[A-Za-z0-9]/.test(part) || /^\d+(?:[.,]\d+)*\.?$/.test(part)) return part;
+    let current = part;
+    for (let pass = 0; pass < 3; pass += 1) {
+      const next = decodeLegacyToken(current);
+      if (next === current) break;
+      current = next;
     }
-    return best.score > originalScore ? best.text : part;
+    return current;
   }).join('');
 }
 
@@ -100,6 +149,12 @@ function cleanSourceText(value: string | null | undefined) {
   let text = String(value || '')
     .replace(/[]/g, ' ')
     .replace(/[\u0000-\u001f]+/g, ' ')
+    .replace(/[൵ৼ]/g, 'ff')
+    .replace(/¿/g, 'fi')
+    .replace(/À/g, 'fl')
+    .replace(/¶/g, "'")
+    .replace(/ĺ/g, ' -> ')
+    .replace(/[«⿡]/g, '')
     .replace(/\s*(?:(?:[.·…]\s*){3,})\d+\s*$/g, '')
     .replace(/^[•x](?:=)?\s*/i, '')
     .replace(/\s+[•x](?:=)?\s*$/i, '')
@@ -107,7 +162,14 @@ function cleanSourceText(value: string | null | undefined) {
     .trim();
   text = decodeEncodedWords(text);
   text = text
+    .replace(/\bSTOICHIOMET RY\b/gi, 'STOICHIOMETRY')
+    .replace(/\b3TOICHIOMETRY\b/gi, 'STOICHIOMETRY')
+    .replace(/\bThermochemi cal\b/gi, 'Thermochemical')
+    .replace(/(^|\s)=+(?=\s|[A-Za-z])/g, '$1')
+    .replace(/([A-Za-z])=+(?=[A-Za-z])/g, '$1 ')
+    .replace(/=+(?=\s|$)/g, '')
     .replace(/^\d+(?:\s*\.\s*\d+)+\s*/, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
   return text;
@@ -137,12 +199,43 @@ function normalizeTopicForSubject(subjectName: string, row: ExtractedSyllabusRow
 export function normalizeCbcSyllabusRows(rows: ExtractedSyllabusRow[], subjectName: string): ExtractedSyllabusRow[] {
   const normalized: ExtractedSyllabusRow[] = [];
   const seen = new Set<string>();
+  let lastConcept = '';
+  let lastSubtopic = '';
+  const unitKey = (row: ExtractedSyllabusRow) => String(row.competencyCode || '').split('.').slice(0, 2).join('.');
+  const conceptCounts = new Map<string, Map<string, number>>();
+  if (!/biology/i.test(subjectName)) {
+    for (const row of rows) {
+      const rawConcept = cleanSourceText(row.concept);
+      if (!rawConcept || rawConcept === '=' || /syllabus\s+\d{4}/i.test(rawConcept)) continue;
+      const key = unitKey(row);
+      if (!key) continue;
+      const counts = conceptCounts.get(key) || new Map<string, number>();
+      counts.set(rawConcept, (counts.get(rawConcept) || 0) + 1);
+      conceptCounts.set(key, counts);
+    }
+  }
+  const canonicalConcept = new Map<string, string>();
+  const chemistryTopicLabels: Record<string, string> = {
+    '3.2': 'THERMOCHEMISTRY',
+    '4.4': 'ENVIRONMENTAL CHEMISTRY',
+  };
+  for (const [key, counts] of conceptCounts) {
+    let label = [...counts.entries()]
+      .sort((left, right) => right[1] - left[1] || right[0].length - left[0].length)[0]?.[0];
+    if (label && /chemistry/i.test(subjectName)) label = chemistryTopicLabels[key] || label;
+    if (label) canonicalConcept.set(key, label === label.toLowerCase() ? label.toUpperCase() : label);
+  }
   for (const row of rows) {
-    const concept = normalizeTopicForSubject(subjectName, row);
-    const subtopic = cleanSubtopic(row.subtopic);
+    const rawConcept = cleanSourceText(row.concept);
+    let concept = canonicalConcept.get(unitKey(row)) || normalizeTopicForSubject(subjectName, row);
+    if (!concept || concept === '=' || /syllabus\s+\d{4}/i.test(rawConcept)) concept = lastConcept;
+    let subtopic = cleanSubtopic(row.subtopic);
+    if (!subtopic || subtopic === '=') subtopic = lastSubtopic;
     const competency = cleanSourceText(row.competency);
     if (!concept || !subtopic || !competency) continue;
     if (/^sub-?topics?$/i.test(subtopic) || /^concepts?$/i.test(concept)) continue;
+    lastConcept = concept;
+    lastSubtopic = subtopic;
     const formNumber = row.formNumber || Number(String(row.competencyCode || '').split('.')[0]) || undefined;
     const key = [formNumber ?? '', row.conceptCode || concept, row.subtopicCode || subtopic, row.competencyCode || competency].join('|');
     if (seen.has(key)) continue;
@@ -214,6 +307,20 @@ export async function extractCbcSyllabusRowsFromFile(filePath: string, subjectNa
   return normalizeCbcSyllabusRows(rows, subjectName);
 }
 
+async function loadCbcSyllabusRowsFromFile(
+  filePath: string,
+  subjectName: string,
+  formNumber?: number,
+) {
+  try {
+    const normalized = await extractCbcSyllabusRowsFromFile(filePath, subjectName);
+    if (!formNumber) return normalized;
+    return normalized.filter(row => row.formNumber === formNumber);
+  } catch {
+    return [];
+  }
+}
+
 export async function loadCbcSyllabusRows(
   subject: CbcSubjectReference,
   formNumber?: number,
@@ -221,15 +328,13 @@ export async function loadCbcSyllabusRows(
 ): Promise<ExtractedSyllabusRow[]> {
   const match = findSyllabusFile(subject);
   const override = options.filePath && existsSync(options.filePath) ? options.filePath : null;
-  const filePath = override || match?.filePath;
   const subjectName = subject.name || match?.name;
-  if (!filePath || !subjectName) return [];
-  try {
-    const normalized = await extractCbcSyllabusRowsFromFile(filePath, subjectName);
-    if (!formNumber) return normalized;
-    const formRows = normalized.filter(row => row.formNumber === formNumber);
-    return formRows.length ? formRows : normalized;
-  } catch {
-    return [];
+  if (!subjectName) return [];
+  if (override) {
+    const overrideRows = await loadCbcSyllabusRowsFromFile(override, subjectName, formNumber);
+    if (overrideRows.length || !match?.filePath || override === match.filePath) return overrideRows;
   }
+  const filePath = match?.filePath;
+  if (!filePath) return [];
+  return loadCbcSyllabusRowsFromFile(filePath, subjectName, formNumber);
 }
