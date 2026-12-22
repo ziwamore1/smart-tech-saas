@@ -3,6 +3,7 @@
 import Link from 'next/link';
 
 const sections = [
+  { name: 'Syllabus PDF Library', href: '/dashboard/curriculum/syllabus-library', icon: 'fa-file-pdf', color: '#0891b2', desc: 'Upload, review, and publish authoritative CBC syllabus PDFs for AI-EXAMINOR' },
   { name: 'Education Levels', href: '/dashboard/curriculum/education-levels', icon: 'fa-layer-group', color: '#3b82f6', desc: 'Configure ECE, Primary, Secondary, Advanced Secondary levels' },
   { name: 'Curriculum Versions', href: '/dashboard/curriculum/versions', icon: 'fa-code-branch', color: '#10b981', desc: 'Manage curriculum versions and effective periods' },
   { name: 'Academic Stages', href: '/dashboard/curriculum/stages', icon: 'fa-stairs', color: '#8b5cf6', desc: 'Define grades, forms, and academic stages per level' },

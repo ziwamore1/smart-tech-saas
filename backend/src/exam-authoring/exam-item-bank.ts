@@ -1,5 +1,7 @@
 import { DiagramSpec } from './exam-diagram-renderer';
 import { SubjectFamily } from './exam-subject-profiles';
+import { BankItem, BankTask } from './exam-item-bank.types';
+import { biologyBankItems } from './exam-biology-bank';
 import {
   apparatusDiagram,
   atomicStructureDiagram,
@@ -17,25 +19,7 @@ import {
   tableDiagram,
 } from './exam-subject-diagrams';
 
-export interface BankTask {
-  prompt: string;
-  answer: string;
-  criterion: string;
-  marks: number;
-  alternatives?: string[];
-  diagram?: DiagramSpec;
-}
-
-export interface BankItem {
-  family: SubjectFamily;
-  keywords: string[];
-  subtopic: string;
-  stem: string;
-  competency: string;
-  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
-  bloomLevel: string;
-  tasks: BankTask[];
-}
+export type { BankItem, BankTask } from './exam-item-bank.types';
 
 const task = (prompt: string, answer: string, criterion: string, marks: number, diagram?: DiagramSpec, alternatives?: string[]): BankTask => ({
   prompt,
@@ -1549,6 +1533,7 @@ const items: BankItem[] = [
       ),
     ],
   },
+  ...biologyBankItems,
 ];
 
 export function getBankItems(family: SubjectFamily): BankItem[] {

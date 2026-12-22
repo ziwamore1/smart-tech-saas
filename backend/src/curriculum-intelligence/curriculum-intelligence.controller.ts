@@ -1,11 +1,14 @@
 import {
-  Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, Request, UseGuards, UploadedFile, UseInterceptors,
+  Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, Request, Res, UseGuards, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { createReadStream } from 'fs';
+import { memoryStorage } from 'multer';
 import { CurriculumIntelligenceService } from './curriculum-intelligence.service';
+import { CbcSyllabusUploadService } from './cbc-syllabus-upload.service';
 import { PdfImportService } from './pdf-import.service';
 import { AiContextService } from './ai-context.service';
 import { ExaminationGeneratorService } from './examination-generator.service';
@@ -19,6 +22,7 @@ import { AiExaminorRequest, AiExaminorService } from './ai-examinor.service';
 export class CurriculumIntelligenceController {
   constructor(
     private readonly service: CurriculumIntelligenceService,
+    private readonly cbcSyllabusUpload: CbcSyllabusUploadService,
     private readonly pdfImport: PdfImportService,
     private readonly aiContext: AiContextService,
     private readonly examGenerator: ExaminationGeneratorService,
@@ -225,6 +229,56 @@ export class CurriculumIntelligenceController {
   @UseGuards(AuthGuard('jwt'))
   deleteSyllabusDocument(@Param('id') id: string) {
     return this.service.deleteSyllabusDocument(id);
+  }
+
+  // ===================== CBC SYLLABUS PDF LIBRARY =====================
+
+  @Get('cbc-syllabi')
+  @UseGuards(AuthGuard('jwt'))
+  listCbcSyllabi(@Request() req: any) {
+    return this.cbcSyllabusUpload.listDocuments(req.user);
+  }
+
+  @Post('cbc-syllabi/upload')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('SuperAdmin', 'Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'Deputy', 'HOD')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }))
+  uploadCbcSyllabus(
+    @Request() req: any,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: { subjectId?: string; title?: string; version?: string },
+  ) {
+    return this.cbcSyllabusUpload.uploadDocument(req.user, file, body);
+  }
+
+  @Get('cbc-syllabi/:id/preview')
+  @UseGuards(AuthGuard('jwt'))
+  previewCbcSyllabus(@Request() req: any, @Param('id') id: string) {
+    return this.cbcSyllabusUpload.getPreview(req.user, id);
+  }
+
+  @Post('cbc-syllabi/:id/publish')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('SuperAdmin', 'Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'Deputy', 'HOD')
+  publishCbcSyllabus(@Request() req: any, @Param('id') id: string, @Body() body: { acknowledgeWarnings?: boolean | string }) {
+    return this.cbcSyllabusUpload.publishDocument(req.user, id, body);
+  }
+
+  @Post('cbc-syllabi/:id/archive')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('SuperAdmin', 'Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'Deputy', 'HOD')
+  archiveCbcSyllabus(@Request() req: any, @Param('id') id: string) {
+    return this.cbcSyllabusUpload.archiveDocument(req.user, id);
+  }
+
+  @Get('cbc-syllabi/:id/download')
+  @UseGuards(AuthGuard('jwt'))
+  async downloadCbcSyllabus(@Request() req: any, @Param('id') id: string, @Res() response: any) {
+    const file = await this.cbcSyllabusUpload.getDocumentDownload(req.user, id);
+    const asciiName = file.fileName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, "'");
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Disposition', `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`);
+    createReadStream(file.filePath).pipe(response);
   }
 
   // ===================== PDF IMPORT =====================

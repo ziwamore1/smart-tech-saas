@@ -2784,6 +2784,20 @@ export const curriculumIntelligenceApi = {
   // Syllabus Documents
   getSyllabusDocuments: (schoolId?: string) => api.get('/curriculum-intelligence/syllabus-documents', { params: { schoolId } }),
 
+  // CBC Syllabus PDF Library
+  getCbcSyllabi: () => api.get('/curriculum-intelligence/cbc-syllabi'),
+  uploadCbcSyllabus: (formData: FormData) =>
+    api.post('/curriculum-intelligence/cbc-syllabi/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180000,
+    }),
+  getCbcSyllabusPreview: (id: string) => api.get(`/curriculum-intelligence/cbc-syllabi/${id}/preview`),
+  publishCbcSyllabus: (id: string, data?: { acknowledgeWarnings?: boolean }) =>
+    api.post(`/curriculum-intelligence/cbc-syllabi/${id}/publish`, data || {}),
+  archiveCbcSyllabus: (id: string) => api.post(`/curriculum-intelligence/cbc-syllabi/${id}/archive`),
+  downloadCbcSyllabus: (id: string) =>
+    api.get(`/curriculum-intelligence/cbc-syllabi/${id}/download`, { responseType: 'blob', timeout: 120000 }),
+
   // SBA Tasks
   getSbaTasks: (subjectId?: string) => api.get('/curriculum-intelligence/sba/tasks', { params: { subjectId } }),
   createSbaTask: (data: { title: string; description?: string; taskNumber: number; subjectId: string; academicStageId?: string; termId?: string; maxMarks?: number; weight?: number; competencyId?: string; eocId?: string; dueDate?: string; schoolId?: string }) =>

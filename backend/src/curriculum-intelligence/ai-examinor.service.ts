@@ -5,7 +5,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ExaminationComposer } from '../exam-authoring/examination-composer';
 import { renderDiagramSvg } from '../exam-authoring/exam-diagram-renderer';
 import { normalizeBlueprintStructure } from '../exam-authoring/blueprint.types';
-import { getSubjectProfile } from '../exam-authoring/exam-subject-profiles';
+import { canonicalSubjectTopicLabel, getSubjectProfile } from '../exam-authoring/exam-subject-profiles';
+import { loadCbcSyllabusRows } from './cbc-syllabus-source';
+import {
+  CBC_SYLLABUS_CURRICULUM,
+  CBC_SYLLABUS_DOCUMENT_TYPE,
+  isPublishedCbcSyllabusMetadata,
+  resolveCbcSyllabusUploadPath,
+} from './cbc-syllabus-storage';
 
 export interface AiExaminorSectionRequest {
   id?: string;
@@ -73,7 +80,7 @@ export class AiExaminorService {
     const [subject, classRecord] = await Promise.all([
       this.prisma.subject.findFirst({
         where: { id: subjectId, ...(schoolId ? { schoolId } : {}) },
-        select: { id: true, name: true, code: true },
+        select: { id: true, name: true, code: true, schoolId: true },
       }),
       this.prisma.class.findFirst({
         where: { id: classId, ...(schoolId ? { schoolId } : {}) },
@@ -84,13 +91,32 @@ export class AiExaminorService {
     if (!classRecord) throw new BadRequestException('Class not found');
 
     const formNumber = this.classFormNumber(classRecord.name, classRecord.levelType?.name);
-    const entries = await this.prisma.syllabusEntry.findMany({
-      where: { subjectId, ...(formNumber ? { formNumber } : {}) },
-      orderBy: [{ formNumber: 'asc' }, { sourcePage: 'asc' }, { unitCode: 'asc' }],
-    });
+    const uploadedSyllabusPath = await this.resolvePublishedSyllabusFile(subject, schoolId || subject.schoolId);
+    const pdfRows = await loadCbcSyllabusRows(subject, formNumber, { filePath: uploadedSyllabusPath });
+    const entries: any[] = pdfRows.length
+      ? pdfRows.map(row => ({
+        formNumber: row.formNumber,
+        sourcePage: row.sourcePage,
+        unitCode: row.conceptCode,
+        subUnitCode: row.subtopicCode,
+        competencyCode: row.competencyCode,
+        topic: row.concept,
+        subtopic: row.subtopic,
+        competency: row.competency,
+        expectedStandard: row.expectedStandard,
+        learningActivities: row.learningActivities.join(' '),
+        rawText: row.rawText,
+      }))
+      : await this.prisma.syllabusEntry.findMany({
+        where: { subjectId, ...(formNumber ? { formNumber } : {}) },
+        orderBy: [{ formNumber: 'asc' }, { sourcePage: 'asc' }, { unitCode: 'asc' }],
+      });
+    const topicLabels = entries.map(entry => canonicalSubjectTopicLabel(subject.name, entry.topic)).filter(Boolean);
+    const subtopicLabels = entries.map(entry => this.cleanEvidenceText(entry.subtopic)).filter(Boolean);
     const topics = new Map<string, any>();
     for (const entry of entries) {
-      const topicName = this.cleanEvidenceText(entry.topic);
+      const topicName = this.canonicalLabel(canonicalSubjectTopicLabel(subject.name, entry.topic), topicLabels);
+      if (!topicName) continue;
       const topic = topics.get(topicName) || {
         name: topicName,
         code: entry.unitCode,
@@ -99,7 +125,7 @@ export class AiExaminorService {
         expectedStandards: [],
       };
       if (entry.subtopic) {
-        const subtopicName = this.cleanEvidenceText(entry.subtopic);
+        const subtopicName = this.canonicalLabel(entry.subtopic, subtopicLabels);
         const subtopic = topic.subtopics.get(subtopicName) || { name: subtopicName, code: entry.subUnitCode, competencies: [], expectedStandards: [] };
         if (entry.competency) subtopic.competencies.push({ code: entry.competencyCode, name: this.cleanEvidenceText(entry.competency) });
         if (entry.expectedStandard) subtopic.expectedStandards.push(this.cleanEvidenceText(entry.expectedStandard));
@@ -118,7 +144,9 @@ export class AiExaminorService {
         competencies: this.uniqueEvidence(topic.competencies),
         expectedStandards: [...new Set(topic.expectedStandards)],
       })),
-      source: entries.length ? 'CBC syllabus entries' : 'No form-specific syllabus entries found',
+      source: entries.length
+        ? (pdfRows.length ? 'CBC syllabus PDF (authoritative)' : 'CBC syllabus entries')
+        : 'No form-specific syllabus entries found',
     };
   }
 
@@ -139,7 +167,7 @@ export class AiExaminorService {
       if (topics.length) blueprint.topicPlan = topics.map(topic => ({ topic: topic.name, marks: blueprint.totalMarks / topics.length }));
     }
     blueprint.topicPlan = this.assignTopicQuestionCounts(blueprint.topicPlan, blueprint.sections);
-    let artifact = this.buildFallback(blueprint, curriculum);
+    let artifact: any;
 
     if (this.openai) {
       try {
@@ -155,13 +183,14 @@ export class AiExaminorService {
         const raw = response.choices[0]?.message?.content;
         if (raw) {
           const candidate = this.parseJson(raw);
-           if (this.matchesBlueprintShape(candidate, blueprint) && this.isCandidateReady(candidate, curriculum) && this.hasTopicCoverage(candidate, curriculum, blueprint)) artifact = candidate;
-          else this.logger.warn('AI-EXAMINOR returned an incomplete or blueprint-mismatched paper; using deterministic composer.');
+          if (this.matchesBlueprintShape(candidate, blueprint) && this.isCandidateReady(candidate, curriculum) && this.hasTopicCoverage(candidate, curriculum, blueprint)) artifact = candidate;
+          else this.logger.warn('AI-EXAMINOR returned an incomplete, generic or blueprint-mismatched paper; using verified item-bank composer.');
         }
       } catch (error) {
-        this.logger.warn(`AI-EXAMINOR enrichment failed; using validated fallback: ${(error as Error).message}`);
+        this.logger.warn(`AI-EXAMINOR enrichment failed; using verified item-bank composer: ${(error as Error).message}`);
       }
     }
+    if (!artifact) artifact = this.buildFallback(blueprint, curriculum);
     return this.validateArtifact(artifact, blueprint, curriculum);
   }
 
@@ -184,6 +213,23 @@ export class AiExaminorService {
     };
   }
 
+  private async resolvePublishedSyllabusFile(subject: { id: string; schoolId?: string | null }, schoolId?: string | null) {
+    const scopeSchoolId = subject.schoolId || schoolId;
+    if (!scopeSchoolId) return null;
+    const documents = await this.prisma.syllabusDocument.findMany({
+      where: {
+        schoolId: scopeSchoolId,
+        documentType: CBC_SYLLABUS_DOCUMENT_TYPE,
+        curriculum: CBC_SYLLABUS_CURRICULUM,
+        subjects: { some: { subjectId: subject.id } },
+      },
+      select: { filePath: true, metadata: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const published = documents.find(document => isPublishedCbcSyllabusMetadata(document.metadata));
+    return published ? resolveCbcSyllabusUploadPath(published.filePath) : null;
+  }
+
   private async loadCurriculum(request: AiExaminorRequest) {
     const classRecord = request.classId
       ? await this.prisma.class.findFirst({ where: { id: request.classId, ...(request.schoolId ? { schoolId: request.schoolId } : {}) }, include: { levelType: { select: { name: true } } } })
@@ -201,10 +247,42 @@ export class AiExaminorService {
       include: { competencies: true },
       orderBy: { sortOrder: 'asc' },
     });
-    const allEntries = subject?.SyllabusEntry || [];
-    const allTopicRecords = (subject?.Topic || []).map(topic => ({
+    const subjectName = subject?.name;
+    const uploadedSyllabusPath = subject
+      ? await this.resolvePublishedSyllabusFile({ id: subject.id, schoolId: subject.schoolId }, request.schoolId || subject.schoolId)
+      : null;
+    const pdfRows = subject ? await loadCbcSyllabusRows({ name: subject.name, code: subject.code }, formNumber, { filePath: uploadedSyllabusPath }) : [];
+    const usingPdf = pdfRows.length > 0;
+    const rawAllEntries = usingPdf
+      ? pdfRows.map(row => ({
+        formNumber: row.formNumber,
+        sourcePage: row.sourcePage,
+        unitCode: row.conceptCode,
+        subUnitCode: row.subtopicCode,
+        competencyCode: row.competencyCode,
+        topic: row.concept,
+        subtopic: row.subtopic,
+        competency: row.competency,
+        expectedStandard: row.expectedStandard,
+        learningActivities: row.learningActivities.join(' '),
+        rawText: row.rawText,
+      }))
+      : subject?.SyllabusEntry || [];
+    const rawAllTopicRecords = usingPdf ? [] : subject?.Topic || [];
+    const topicCandidateLabels = [
+      ...rawAllTopicRecords.map(topic => this.cleanEvidenceText(topic.name)),
+      ...rawAllEntries.map(entry => this.cleanEvidenceText(entry.topic)),
+    ].map(label => canonicalSubjectTopicLabel(subjectName, label)).filter(Boolean);
+    const subtopicCandidateLabels = rawAllEntries.map(entry => this.cleanEvidenceText(entry.subtopic)).filter(Boolean);
+    const canonicalTopic = (value: string | null | undefined) => this.canonicalLabel(canonicalSubjectTopicLabel(subjectName, this.cleanEvidenceText(value)), topicCandidateLabels);
+    const allEntries = rawAllEntries.map(entry => ({
+      ...entry,
+      topic: canonicalTopic(entry.topic),
+      subtopic: entry.subtopic ? this.canonicalLabel(entry.subtopic, subtopicCandidateLabels) : entry.subtopic,
+    }));
+    const allTopicRecords = rawAllTopicRecords.map(topic => ({
       id: topic.id,
-      name: this.cleanEvidenceText(topic.name),
+      name: canonicalTopic(topic.name),
       subtopics: [] as any[],
       competencies: topic.competencies.map(c => ({ id: c.id, name: this.cleanEvidenceText(c.name), description: c.description, bloomLevel: c.bloomLevel })),
       expectedStandards: [] as string[],
@@ -213,7 +291,7 @@ export class AiExaminorService {
     const subtopicPairs = this.parseSubtopicSelections(request.includeSubtopics || []);
     const topicIdToName = new Map(allTopicRecords.map(topic => [topic.id, topic.name]));
     const syllabusIdToName = new Map(allEntries.map(entry => {
-      const name = this.cleanEvidenceText(entry.topic);
+      const name = entry.topic;
       return [`syllabus-${this.normalise(name).replace(/[^a-z0-9]+/g, '-')}`, name];
     }));
     const requestedTopicNames = requestedTopics.map(value => topicIdToName.get(value) || syllabusIdToName.get(value) || value);
@@ -255,10 +333,11 @@ export class AiExaminorService {
           subtopics,
           expectedStandards: [...new Set(subtopics.flatMap(subtopic => subtopic.expectedStandards))],
         };
-      });
+      })
+      .filter((topic, index, records) => records.findIndex(candidate => this.normalise(candidate.name) === this.normalise(topic.name)) === index);
     const knownTopicNames = new Set(topicRecords.map(topic => this.normalise(topic.name)));
     const syllabusTopicRecords = filteredEntries.reduce((records: any[], entry) => {
-      const name = this.cleanEvidenceText(entry.topic);
+      const name = canonicalTopic(entry.topic);
       const normalized = this.normalise(name);
       if (!name || !allowedTopic(name) || knownTopicNames.has(normalized) || records.some(topic => this.normalise(topic.name) === normalized)) return records;
       records.push({
@@ -277,8 +356,8 @@ export class AiExaminorService {
       eocs: eocs.map(eoc => ({ id: eoc.id, name: eoc.name, competencies: eoc.competencies.map(c => c.name) })),
       syllabusEntries: filteredEntries.map(entry => ({
         code: entry.competencyCode,
-        topic: this.cleanEvidenceText(entry.topic),
-        subtopic: entry.subtopic ? this.cleanEvidenceText(entry.subtopic) : undefined,
+        topic: entry.topic,
+        subtopic: entry.subtopic || undefined,
         competency: entry.competency ? this.cleanEvidenceText(entry.competency) : undefined,
         standard: entry.expectedStandard ? this.cleanEvidenceText(entry.expectedStandard) : undefined,
         learningActivities: this.serializeLearningActivities(entry.learningActivities),
@@ -286,6 +365,7 @@ export class AiExaminorService {
         formNumber: entry.formNumber,
       })),
       formNumber,
+      source: usingPdf ? 'CBC syllabus PDF (authoritative)' : 'Database syllabus entries',
     };
   }
 
@@ -303,9 +383,61 @@ export class AiExaminorService {
       .replace(/\s*(?:(?:[.·…]\s*){3,})\d+\s*$/, '')
       .replace(/\b\d+(?:\.\d+)+\b/g, ' ')
       .replace(/[•·…]+/g, ' ')
-      .replace(/\s+(?:and|in|of|the|a|an)\s*$/i, '')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  private canonicalLabel(value: string | null | undefined, candidates: string[]) {
+    const cleaned = this.cleanEvidenceText(value);
+    if (!cleaned) return '';
+    const list = Array.from(new Set([cleaned, ...candidates.map(candidate => this.cleanEvidenceText(candidate))].filter(Boolean)));
+    const normalized = this.normalise(cleaned);
+    const exact = list.filter(candidate => this.normalise(candidate) === normalized);
+    if (exact.length) return this.preferredLabel(exact);
+    const tokenKey = (text: string) => text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(token => token.replace(/ies$/, 'y').replace(/s$/, ''))
+      .join(' ');
+    const key = tokenKey(cleaned);
+    const equivalent = list.filter(candidate => tokenKey(candidate) === key);
+    if (equivalent.length) return this.preferredLabel(equivalent);
+    const abbreviated = list.filter(candidate => this.tokenPrefixMatch(candidate, cleaned));
+    if (abbreviated.length) return this.preferredLabel(abbreviated);
+    return cleaned;
+  }
+
+  private preferredLabel(labels: string[]) {
+    return [...labels].sort((a, b) => {
+      const incompleteA = /\b(?:and|in|of|the|a|an)$/i.test(a) ? 1 : 0;
+      const incompleteB = /\b(?:and|in|of|the|a|an)$/i.test(b) ? 1 : 0;
+      if (incompleteA !== incompleteB) return incompleteA - incompleteB;
+      const tokenDifference = this.labelTokens(b).length - this.labelTokens(a).length;
+      if (tokenDifference !== 0) return tokenDifference;
+      return b.length - a.length;
+    })[0];
+  }
+
+  private tokenPrefixMatch(left: string, right: string) {
+    const a = this.labelTokens(left);
+    const b = this.labelTokens(right);
+    if (!a.length || !b.length) return false;
+    const shorter = a.length <= b.length ? a : b;
+    const longer = a.length <= b.length ? b : a;
+    return shorter.every((token, index) => token === longer[index]);
+  }
+
+  private labelTokens(value: string) {
+    return value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
   }
 
   private parseSubtopicSelections(values: string[]) {
@@ -331,12 +463,8 @@ export class AiExaminorService {
     const a = this.normalise(left);
     const b = this.normalise(right);
     if (!a || !b) return false;
-    if (a === b || a.includes(b) || b.includes(a)) return true;
-    const leftTokens = a.split(/[^a-z0-9]+/).filter(Boolean).map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
-    const rightTokens = b.split(/[^a-z0-9]+/).filter(Boolean).map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
-    const shorter = leftTokens.length <= rightTokens.length ? leftTokens : rightTokens;
-    const longer = leftTokens.length <= rightTokens.length ? rightTokens : leftTokens;
-    return shorter.length > 0 && shorter.every((token, index) => token === longer[index]);
+    if (a === b) return true;
+    return this.tokenPrefixMatch(a, b) || this.tokenPrefixMatch(b, a);
   }
 
   private serializeLearningActivities(value: unknown): string | undefined {
@@ -414,6 +542,13 @@ export class AiExaminorService {
       if (prompts.some(prompt => prompt.length < 12 || prompt === stem || this.isPlaceholderPrompt(prompt))) return false;
       const taskMarks = tasks.reduce((sum: number, task: any) => sum + Number(task.marks || 0), 0);
       if (taskMarks !== Number(question.marks || 0)) return false;
+      if (this.hasMalformedLabel(question.topic) || this.hasMalformedLabel(question.subtopic)) return false;
+      const keys = Array.isArray(question.markingKey) ? question.markingKey : [];
+      const answerProblem = keys.some((key: any) => {
+        const task = tasks.find((candidate: any) => this.normalise(candidate.label) === this.normalise(key.task));
+        return task && (this.hasGenericAnswerLanguage(key.answer) || this.answerRepeatsPrompt(task.prompt, key.answer));
+      });
+      if (answerProblem) return false;
       return this.markingKeyCoversTasks(question, tasks) && this.diagramsCoverTasks(question, tasks, subjectName);
     });
   }
@@ -469,7 +604,49 @@ export class AiExaminorService {
     if (/use the evidence to (knowledge|understanding)\b/.test(value)) return false;
     const content = value.replace(/^expected answer:\s*/, '');
     if (/^(state the (correct|expected|main|key)|describe the expected|explain the expected|give the expected|name the expected|list the expected|outline the expected|apply the (knowledge|understanding)|show your working|award marks?|mark(s)? should be awarded)\b/.test(content)) return false;
+    if (this.hasGenericAnswerLanguage(content)) return false;
+    if (/^(state|describe|explain|define|identify|name|list|outline|discuss|analyse|analyze|compare|calculate|draw|label|give|show|use|apply)\b/.test(content) && content.split(/\s+/).length <= 8) return false;
     return true;
+  }
+
+  private hasGenericAnswerLanguage(answer: any) {
+    const value = this.normalise(answer).replace(/^expected answer:\s*/, '').replace(/[.!?;:,]+$/, '');
+    if (!value) return true;
+    const patterns = [
+      /apply the key ideas? of\b/,
+      /knowledge and processes through which\b/,
+      /expected standard is to\b/,
+      /demonstrate the expected competence\b/,
+      /the learner should\b/,
+      /important idea .* is that\b/,
+      /precise meaning .* is the understanding\b/,
+      /this is the expected understanding of\b/,
+      /understanding and skill required to\b/,
+      /key idea of .* is that\b/,
+      /\bpropagate different plants using\b/,
+      /\b(?:using|with|from|of|to|for|and|or|the|a|an)$/,
+    ];
+    return patterns.some(pattern => pattern.test(value));
+  }
+
+  private answerRepeatsPrompt(prompt: any, answer: any) {
+    const stopWords = new Set(['the', 'a', 'an', 'of', 'in', 'on', 'to', 'and', 'or', 'is', 'are', 'be', 'state', 'give', 'name', 'list', 'describe', 'explain', 'define', 'identify', 'outline', 'two', 'three', 'four', 'five', 'one', 'following', 'your', 'answer']);
+    const tokenise = (value: any) => Array.from(new Set(this.normalise(value).replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(token => token.length > 2 && !stopWords.has(token))));
+    const promptTokens = new Set(tokenise(prompt));
+    const answerTokens = tokenise(answer);
+    if (!answerTokens.length) return true;
+    const shared = answerTokens.filter(token => promptTokens.has(token)).length;
+    return answerTokens.length <= 10 && shared / answerTokens.length >= 0.75;
+  }
+
+  private hasMalformedLabel(label: any) {
+    const value = this.normalise(label);
+    if (!value) return false;
+    if (/\b(?:and|in|of|the|a|an)$/.test(value)) return true;
+    if (/^(principles of cellular|maintenance of)$/.test(value)) return true;
+    if (/^(.+?)\s+in\s+\1$/.test(value)) return true;
+    const tokens = this.labelTokens(value);
+    return tokens.length >= 4 && tokens.slice(0, Math.floor(tokens.length / 2)).join(' ') === tokens.slice(Math.floor(tokens.length / 2)).join(' ');
   }
 
   private diagramsCoverTasks(question: any, tasks: any[], subjectName = '') {
@@ -558,6 +735,12 @@ export class AiExaminorService {
       const keyMarks = question.markingKey.reduce((sum: number, key: any) => sum + (key.markAllocation || []).reduce((inner: number, mark: any) => inner + Number(mark.marks || 0), 0), 0);
       if (tasks.some((task: any) => this.normalise(task.prompt) === normalizedStem)) throw new BadRequestException(`Question ${question.number} repeats its parent text as a task`);
       if (!this.markingKeyCoversTasks(question, tasks)) throw new BadRequestException(`Question ${question.number} marking key does not cover every task`);
+      if (this.hasMalformedLabel(question.topic) || this.hasMalformedLabel(question.subtopic)) throw new BadRequestException(`Question ${question.number} has a malformed or truncated topic label`);
+      const answerProblem = question.markingKey.some((key: any) => {
+        const task = tasks.find((candidate: any) => this.normalise(candidate.label) === this.normalise(key.task));
+        return task && (this.hasGenericAnswerLanguage(key.answer) || this.answerRepeatsPrompt(task.prompt, key.answer));
+      });
+      if (answerProblem) throw new BadRequestException(`Question ${question.number} contains a generic or prompt-restating marking-key answer`);
       if (!this.diagramsCoverTasks(question, tasks, curriculum.subject?.name || '')) throw new BadRequestException(`Question ${question.number} is missing a required marking-key diagram`);
       if (taskMarks !== Number(question.marks) || keyMarks !== taskMarks) throw new BadRequestException(`Question ${question.number} marking allocations do not equal its marks`);
       question.markingKey = (question.markingKey || []).map((key: any) => {

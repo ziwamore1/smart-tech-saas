@@ -44,6 +44,41 @@ export interface InstitutionProfile {
   identityLine: string;
 }
 
+export const BIOLOGY_TOPIC_LABELS = [
+  'Concepts and Methods in Biology',
+  'Principles of Cellular Life',
+  'Maintenance of the Organism',
+  'Continuity of Life',
+  'Coordination and Response',
+  'Ecological Relationships and Evolution',
+];
+
+function labelTokens(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
+}
+
+export function canonicalSubjectTopicLabel(subjectName: string | undefined, value: string) {
+  const cleaned = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned || !/biology/i.test(subjectName || '')) return cleaned;
+  const tokens = labelTokens(cleaned);
+  if (!tokens.length) return cleaned;
+  const exact = BIOLOGY_TOPIC_LABELS.find(label => labelTokens(label).join(' ') === tokens.join(' '));
+  if (exact) return exact;
+  const prefixed = BIOLOGY_TOPIC_LABELS
+    .filter(label => {
+      const target = labelTokens(label);
+      return tokens.join(' ').startsWith(target.join(' ')) || target.join(' ').startsWith(tokens.join(' '));
+    })
+    .sort((a, b) => b.length - a.length)[0];
+  return prefixed || cleaned;
+}
+
 const LOCAL_CONTEXTS: Record<SubjectFamily, string[]> = {
   mathematics: [
     'a market trader in Lusaka buying and selling mealie meal',

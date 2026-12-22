@@ -88,42 +88,61 @@ describe('ExaminationComposer', () => {
     expect(questions.every((question: any) => question.tasks.length >= 2)).toBe(true);
   });
 
-  it('keeps non-mathematics questions distinct and distributes available syllabus topics', () => {
+  it('keeps verified non-mathematics questions distinct across the official Biology topics', () => {
+    const topics = [
+      { topic: 'Concepts and Methods in Biology', subtopic: 'Research Project in Biology' },
+      { topic: 'Principles of Cellular Life', subtopic: 'Cell Division' },
+      { topic: 'Maintenance of the Organism', subtopic: 'Excretion in Plants and Animals' },
+      { topic: 'Continuity of Life', subtopic: 'Heredity' },
+      { topic: 'Coordination and Response', subtopic: 'Sense Organs in Human beings' },
+      { topic: 'Ecological Relationships and Evolution', subtopic: 'Biodiversity' },
+    ];
     const result = new ExaminationComposer().compose({
       ...blueprint,
       sections: [{ code: 'A', title: 'Section A', totalMarks: 100, itemCount: 6, answerRule: 'ALL' as const }],
-      topicPlan: [
-        { topic: 'Cells', marks: 17 }, { topic: 'Nutrition', marks: 17 }, { topic: 'Ecology', marks: 17 },
-        { topic: 'Genetics', marks: 17 }, { topic: 'Reproduction', marks: 16 }, { topic: 'Health', marks: 16 },
-      ],
+      topicPlan: topics.map((item, index) => ({ topic: item.topic, marks: index === 5 ? 15 : 17 })),
     }, {
       subject: { id: 'biology', name: 'Biology', code: '4012' },
-      topics: ['Cells', 'Nutrition', 'Ecology', 'Genetics', 'Reproduction', 'Health'].map((name, index) => ({ id: `topic-${index}`, name, competencies: [{ id: `competency-${index}`, name: `Apply ${name}` }] })),
+      topics: topics.map((item, index) => ({ id: `topic-${index}`, name: item.topic, competencies: [{ id: `competency-${index}`, name: `Apply ${item.topic}` }] })),
       eocs: [],
-      syllabusEntries: [],
+      syllabusEntries: topics.map((item, index) => ({ code: `B${index}`, topic: item.topic, subtopic: item.subtopic, competency: `Apply ${item.subtopic}` })),
     });
     const questions = result.sections[0].questions;
 
     expect(new Set(questions.map((question: any) => question.stem)).size).toBe(6);
     expect(new Set(questions.map((question: any) => question.topic)).size).toBe(6);
+    expect(questions.every((question: any) => !/genetic|DNA|allele/i.test(question.stem) || /heredity/i.test(question.topic))).toBe(true);
+  });
+
+  it('rejects topics without verified item-bank evidence instead of emitting generic answers', () => {
+    expect(() => new ExaminationComposer().compose({
+      ...blueprint,
+      sections: [{ code: 'A', title: 'Section A', totalMarks: 100, itemCount: 1, answerRule: 'ALL' as const }],
+      topicPlan: [{ topic: 'Genetics', marks: 100 }],
+    }, {
+      subject: { id: 'biology', name: 'Biology', code: '4012' },
+      topics: [{ id: 'topic-1', name: 'Genetics', competencies: [] }],
+      eocs: [],
+      syllabusEntries: [{ code: 'B1', topic: 'Genetics', subtopic: 'Inheritance', competency: 'Apply genetics' }],
+    })).toThrow(/No verified Biology item/);
   });
 
   it('uses full curriculum topic labels and grammatical marking keys for abbreviated biology plans', () => {
     const biologyCurriculum = {
-      subject: { id: 'biology', name: 'Biology', code: '4021' },
+      subject: { id: 'biology', name: 'Biology', code: '4012' },
       topics: [
-        { id: 'topic-1', name: 'Concepts and Methods in Biology', competencies: [{ id: 'competency-1', name: 'Apply knowledge of concepts and methods in biology' }] },
-        { id: 'topic-2', name: 'Principles of Cellular Life', competencies: [{ id: 'competency-2', name: 'Apply knowledge of principles of cellular life' }] },
+        { id: 'topic-1', name: 'Concepts and Methods in Biology', competencies: [{ id: 'competency-1', name: 'Conduct a research project' }] },
+        { id: 'topic-2', name: 'Principles of Cellular Life', competencies: [{ id: 'competency-2', name: 'Demonstrate understanding of cell division' }] },
       ],
       eocs: [],
       syllabusEntries: [
-        { code: 'B1', topic: 'Concepts and Method in Biology', subtopic: 'Concepts and Methods in Biology', competency: 'Apply knowledge of concepts and methods in biology', standard: 'demonstrate the expected competence in concepts and methods in biology', sourcePage: 1 },
-        { code: 'B2', topic: 'Principles of Cellular', subtopic: 'Principles of Cellular', competency: 'Apply knowledge of principles of cellular life', standard: 'demonstrate the expected competence in principles of cellular life', sourcePage: 2 },
+        { code: 'B1', topic: 'Concepts and Methods in Biology', subtopic: 'Research Project in Biology', competency: 'Conduct a research project', standard: 'Research project data conducted accordingly', sourcePage: 54 },
+        { code: 'B2', topic: 'Principles of Cellular Life', subtopic: 'Cell Division', competency: 'Demonstrate understanding of the process of cell division', standard: 'Cell division stages described correctly', sourcePage: 54 },
       ],
     };
     const result = new ExaminationComposer().compose({
       ...blueprint,
-      sections: [{ code: 'A', title: 'Section A', totalMarks: 100, itemCount: 4, answerRule: 'ALL' as const }],
+      sections: [{ code: 'A', title: 'Section A', totalMarks: 100, itemCount: 2, answerRule: 'ALL' as const }],
       topicPlan: [
         { topic: 'Concepts and Method in Biology', marks: 50 },
         { topic: 'Principles of Cellular', marks: 50 },
@@ -137,8 +156,8 @@ describe('ExaminationComposer', () => {
     expect(paperText).toContain('Principles of Cellular Life');
     expect(paperText).not.toMatch(/Concepts and Method(?!s)/);
     expect(paperText).not.toMatch(/Principles of Cellular(?! Life)/);
-    expect(answers).not.toContain('Use the evidence to knowledge');
-    expect(answers).not.toContain('benefit Explain');
-    expect(answers).toContain('Expected answer: A microscope is used');
+    expect(answers).not.toMatch(/the learner should|apply the key ideas|demonstrate the expected competence/i);
+    expect(answers).toContain('Expected answer: The aim is to find out whether light affects the germination of bean seeds');
+    expect(answers).toContain('Expected answer: Mitosis');
   });
 });

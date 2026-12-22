@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { CurriculumIntelligenceController } from './curriculum-intelligence.controller';
 import { CurriculumIntelligenceService } from './curriculum-intelligence.service';
+import { CbcSyllabusUploadService } from './cbc-syllabus-upload.service';
 import { PdfImportService } from './pdf-import.service';
 import { AiContextService } from './ai-context.service';
 import { ExaminationGeneratorService } from './examination-generator.service';
@@ -16,6 +17,7 @@ import { AiExaminorService } from './ai-examinor.service';
   controllers: [CurriculumIntelligenceController],
   providers: [
     CurriculumIntelligenceService,
+    CbcSyllabusUploadService,
     PdfImportService,
     AiContextService,
     ExaminationGeneratorService,

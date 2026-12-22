@@ -1,6 +1,7 @@
+import { BadRequestException } from '@nestjs/common';
 import { MarkAllocationEngine } from './mark-allocation.engine';
 import { DiagramSpec, renderDiagramSvg } from './exam-diagram-renderer';
-import { getSubjectProfile, SubjectProfile } from './exam-subject-profiles';
+import { canonicalSubjectTopicLabel, getSubjectProfile, SubjectProfile } from './exam-subject-profiles';
 import { getBankItems, BankItem } from './exam-item-bank';
 
 interface ComposerSection {
@@ -87,7 +88,8 @@ export class ExaminationComposer {
     const sections = blueprint.sections.map(section => {
       const questions = Array.from({ length: section.itemCount }, (_, index) => {
         const marks = this.questionMarks(section, index);
-        const template = selectedTemplates[questionNumber - 1] || this.genericTemplate(curriculum, profile, questionNumber - 1);
+        const template = selectedTemplates[questionNumber - 1] || (mathematics ? this.mathematicsGenericTemplate(curriculum, 'General Mathematics', questionNumber - 1) : undefined);
+        if (!template) throw new BadRequestException(`No verified ${profile.name} item-bank question is available for question ${questionNumber}`);
         const question = this.composeQuestion(template, questionNumber, marks, curriculum, mathematics);
         questionNumber += 1;
         return question;
@@ -111,8 +113,8 @@ export class ExaminationComposer {
             'Mathematics contexts and task tariffs follow the ECZ pilot-paper item structure.',
           ]
           : [
-            `This paper was composed deterministically from the approved blueprint and ${profile.name} curriculum evidence.`,
-            'Every question and marking-key answer is paired from the subject-aligned item bank or from the matching syllabus evidence.',
+            `This paper was composed deterministically from the approved blueprint and verified ${profile.name} item-bank content.`,
+            'Every question and marking-key answer is paired from the subject-aligned item bank.',
             profile.markingSchemeGuidance,
             'A qualified subject examiner must review contexts, calculations and marking criteria before moderation.',
           ],
@@ -189,6 +191,7 @@ export class ExaminationComposer {
       }));
     const usedStems = new Set<string>();
     const usedSubtopicsByTopic = new Map<string, Set<string>>();
+    let planCursor = 0;
 
     return slots.map((slot, offset) => {
       const marks = this.questionMarks(slot.section, slot.index);
@@ -201,15 +204,16 @@ export class ExaminationComposer {
         questionCount: undefined as number | undefined,
       };
       if (usesPlan && pool.length) {
-        if (pool.some(item => item.questionCount !== undefined)) {
-          target = pool.find(item => Number(item.questionCount) > 0) || pool[offset % pool.length];
-        } else {
-          target = pool.find(item => item.remaining > 0) || pool[offset % pool.length];
-        }
+        const eligible = pool.filter(item => item.questionCount !== undefined
+          ? Number(item.questionCount) > 0
+          : item.remaining > 0);
+        const activePool = eligible.length ? eligible : pool;
+        target = activePool[planCursor % activePool.length] || pool[offset % pool.length];
+        planCursor += 1;
       }
 
       const usedSubtopics = usedSubtopicsByTopic.get(target.topic) || new Set<string>();
-      const template = this.nonMathematicsTemplate(curriculum, profile, target.topic, target.rawTopic, offset, usedStems, usedSubtopics, target.selectedSubtopic);
+      const template = this.nonMathematicsTemplate(curriculum, profile, target.topic, target.rawTopic, offset, usedStems, usedSubtopics, marks, target.selectedSubtopic);
       usedSubtopics.add(this.normaliseText(template.subtopic || target.topic));
       usedSubtopicsByTopic.set(target.topic, usedSubtopics);
       usedStems.add(this.normaliseText(template.stem));
@@ -230,8 +234,10 @@ export class ExaminationComposer {
     offset: number,
     usedStems: Set<string>,
     usedSubtopics: Set<string>,
+    marks: number,
     selectedSubtopic?: string,
   ): QuestionTemplate {
+    const quickMode = marks <= 1;
     const topicEntries = curriculum.syllabusEntries.filter(entry => this.topicMatches(topic, entry.topic || '') || this.topicMatches(rawTopic, entry.topic || ''));
     const availableSubtopics = Array.from(new Map(topicEntries
       .filter(entry => entry.subtopic)
@@ -239,31 +245,54 @@ export class ExaminationComposer {
         const label = this.resolveSubtopicLabel(entry.subtopic, topic);
         return [this.normaliseText(label), label] as const;
       })).values());
-    const effectiveSubtopic = selectedSubtopic
-      || availableSubtopics.find(subtopic => !usedSubtopics.has(this.normaliseText(subtopic)))
-      || availableSubtopics[Math.abs(offset) % Math.max(1, availableSubtopics.length)];
-    const subtopicEntries = effectiveSubtopic
-      ? topicEntries.filter(entry => entry.subtopic && this.topicMatches(effectiveSubtopic, entry.subtopic))
-      : [];
-    const matchingEntries = subtopicEntries.length ? subtopicEntries : topicEntries;
-    const contextText = [topic, rawTopic, effectiveSubtopic || '', ...matchingEntries.flatMap(entry => [entry.subtopic || '', entry.competency || '', entry.standard || '', entry.learningActivities || ''])].join(' ');
-    const bankItems = getBankItems(profile.family);
-    const candidates = bankItems
-      .filter(item => !usedStems.has(this.normaliseText(item.stem)))
-      .filter(item => !effectiveSubtopic || this.subtopicMatches(item.subtopic, effectiveSubtopic))
-      .map(item => ({
-        item,
-        score: this.bankMatchScore(item, contextText),
-        subtopicScore: effectiveSubtopic ? this.bankMatchScore(item, effectiveSubtopic) : 1,
-      }))
-      .filter(candidate => candidate.score > 0 && candidate.subtopicScore > 0)
-      .sort((a, b) => (b.score + b.subtopicScore) - (a.score + a.subtopicScore));
-    const chosen = candidates.find(candidate => !usedSubtopics.has(this.normaliseText(candidate.item.subtopic)))?.item || candidates[0]?.item;
+    const bankItems = getBankItems(profile.family).filter(item => Boolean(item.quick) === quickMode);
 
-    if (chosen) {
-      return this.templateFromBankItem(chosen, topic, matchingEntries, offset, effectiveSubtopic);
+    const candidatesFor = (subtopic?: string) => {
+      const subtopicEntries = subtopic
+        ? topicEntries.filter(entry => entry.subtopic && this.topicMatches(subtopic, entry.subtopic))
+        : [];
+      const matchingEntries = subtopicEntries.length ? subtopicEntries : topicEntries;
+      const contextText = [topic, rawTopic, subtopic || '', ...matchingEntries.flatMap(entry => [entry.subtopic || '', entry.competency || '', entry.standard || '', entry.learningActivities || ''])].join(' ');
+      return bankItems
+        .filter(item => !usedStems.has(this.normaliseText(item.stem)))
+        .filter(item => subtopic
+          ? this.subtopicMatches(item.subtopic, subtopic)
+          : availableSubtopics.length
+            ? availableSubtopics.some(option => this.subtopicMatches(item.subtopic, option))
+            : this.subtopicMatches(item.subtopic, topic))
+        .map(item => ({
+          item,
+          matchingEntries,
+          score: this.bankMatchScore(item, contextText),
+          subtopicScore: subtopic ? Math.max(1, this.bankMatchScore(item, subtopic)) : 1,
+        }))
+        .filter(candidate => candidate.score > 0 && candidate.subtopicScore > 0)
+        .sort((a, b) => (b.score + b.subtopicScore) - (a.score + a.subtopicScore));
+    };
+
+    const subtopicOptions = selectedSubtopic ? [selectedSubtopic] : availableSubtopics;
+    const orderedOptions = [
+      ...subtopicOptions.filter(subtopic => !usedSubtopics.has(this.normaliseText(subtopic))),
+      ...subtopicOptions.filter(subtopic => usedSubtopics.has(this.normaliseText(subtopic))),
+    ];
+    let selection: { subtopic?: string; candidates: ReturnType<typeof candidatesFor> } | undefined;
+    for (const option of orderedOptions) {
+      const candidates = candidatesFor(option);
+      if (candidates.length) {
+        selection = { subtopic: option, candidates };
+        break;
+      }
     }
-    return this.groundedTemplate(curriculum, profile, topic, rawTopic, matchingEntries, offset, usedStems, effectiveSubtopic);
+    if (!selection && !availableSubtopics.length && !selectedSubtopic) {
+      const candidates = candidatesFor(undefined);
+      if (candidates.length) selection = { subtopic: undefined, candidates };
+    }
+    if (!selection) {
+      const label = selectedSubtopic || availableSubtopics.join(', ') || topic;
+      throw new BadRequestException(`No verified ${profile.name} ${quickMode ? 'quick-check ' : ''}item is available for ${topic}${label && label !== topic ? ` — ${label}` : ''}`);
+    }
+    const chosen = selection.candidates.find(candidate => !usedSubtopics.has(this.normaliseText(candidate.item.subtopic))) || selection.candidates[0];
+    return this.templateFromBankItem(chosen.item, topic, chosen.matchingEntries, offset, selection.subtopic);
   }
 
   private subtopicMatches(left: string | undefined, right: string | undefined) {
@@ -305,134 +334,6 @@ export class ExaminationComposer {
     };
   }
 
-  private groundedTemplate(
-    curriculum: ComposerCurriculum,
-    profile: SubjectProfile,
-    topic: string,
-    rawTopic: string,
-    matchingEntries: ComposerCurriculum['syllabusEntries'],
-    offset: number,
-    usedStems: Set<string>,
-    selectedSubtopic?: string,
-  ): QuestionTemplate {
-    const topicRecord = curriculum.topics.find(item => item.name === topic || this.topicMatches(topic, item.name));
-    const usableEntries = matchingEntries.filter(entry => entry.subtopic || entry.competency || entry.standard || entry.learningActivities);
-    const evidence = usableEntries.length ? usableEntries[Math.abs(offset) % usableEntries.length] : undefined;
-    const competency = evidence?.competency || topicRecord?.competencies?.[Math.abs(offset) % Math.max(1, topicRecord?.competencies?.length || 1)]?.name || `Apply the key ideas of ${topic}`;
-    const standard = evidence?.standard || `demonstrate the expected competence in ${topic}`;
-    const rawSubtopic = selectedSubtopic || evidence?.subtopic || topic;
-    let subtopic = this.resolveSubtopicLabel(rawSubtopic, topic);
-    if (!subtopic) subtopic = topic;
-    const learning = evidence?.learningActivities;
-    const context = this.capitalize(profile.localContexts[Math.abs(offset) % profile.localContexts.length]);
-    const variant = Math.abs(offset);
-
-    const knowledgeAnswer = learning
-      ? `${learning} This is the learning activity through which ${subtopic} is studied.`
-      : `${this.learnerShould(competency)}. This is the expected understanding of ${subtopic} within ${topic}.`;
-    const knowledgeVariants = [
-      { prompt: `State the key idea of ${subtopic} as studied in ${topic}.`, answer: `The key idea of ${subtopic} is that ${this.lowerFirst(competency)}.` },
-      { prompt: `Describe the main idea of ${subtopic} in ${topic} using a local example.`, answer: `${this.capitalize(competency)}. For example, ${context.toLowerCase()} is a local situation in which ${subtopic} can be observed or applied.` },
-      { prompt: `Identify the key principle of ${subtopic} in ${topic} and explain what it means.`, answer: `A key principle of ${subtopic} is that ${this.lowerFirst(competency)}. This means the learner can use the principle to explain or solve problems involving ${subtopic}.` },
-      { prompt: `Define ${subtopic} in the context of ${topic}, using correct subject terms.`, answer: `In ${topic}, ${subtopic} refers to the knowledge and processes through which ${this.lowerFirst(competency)}.` },
-      { prompt: `Outline the important idea of ${subtopic} as it applies in ${topic}.`, answer: `The important idea of ${subtopic} is that ${this.lowerFirst(competency)}; the expected standard is to ${this.lowerFirst(standard)}.` },
-      { prompt: `Give the precise meaning of ${subtopic} in ${topic} using appropriate terminology.`, answer: `The precise meaning of ${subtopic} is the understanding and skill required to ${this.lowerFirst(competency)}.` },
-    ];
-    const applicationAnswer = learning
-      ? `${this.learnerShould(competency)}. In this situation, apply the learning activity: ${learning.toLowerCase()} The expected outcome is to ${this.lowerFirst(standard)}.`
-      : `${this.learnerShould(competency)} in this situation. The expected standard is to ${this.lowerFirst(standard)}.`;
-    const applicationVariants = [
-      { prompt: `Explain how ${subtopic} applies in this situation: ${context}.`, answer: applicationAnswer },
-      { prompt: `Use ${subtopic} to explain what happens in this situation: ${context}.`, answer: applicationAnswer },
-      { prompt: `Apply your knowledge of ${subtopic} to this situation: ${context}.`, answer: applicationAnswer },
-      { prompt: `Show how ${subtopic} is used in this situation: ${context}.`, answer: applicationAnswer },
-      { prompt: `Describe how ${subtopic} would be used to respond to this situation: ${context}.`, answer: applicationAnswer },
-      { prompt: `Demonstrate the correct use of ${subtopic} in this situation: ${context}.`, answer: applicationAnswer },
-    ];
-    const analysisAnswer = learning
-      ? `${this.learnerShould(competency)}. Use the activity "${learning}" to connect the cause or process in ${topic} with its expected outcome.`
-      : `${this.learnerShould(competency)}. This explains how ${subtopic} causes or influences an outcome in ${topic}, with the standard to ${this.lowerFirst(standard)}.`;
-    const analysisVariants = [
-      { prompt: `Use ${subtopic} to explain one cause and one effect in ${topic}.`, answer: analysisAnswer },
-      { prompt: `With reference to ${subtopic}, explain one relationship between two factors in ${topic}.`, answer: analysisAnswer },
-      { prompt: `Analyse how ${subtopic} contributes to an outcome in ${topic}.`, answer: analysisAnswer },
-      { prompt: `Compare two effects of ${subtopic} in ${topic} and explain one reason for the difference.`, answer: analysisAnswer },
-      { prompt: `Explain how a change in ${subtopic} would affect an outcome in ${topic}.`, answer: analysisAnswer },
-      { prompt: `Use an example from ${topic} to examine the importance of ${subtopic}.`, answer: analysisAnswer },
-    ];
-    const precautionAnswer = `The learner should check that the conditions match the expected standard for ${subtopic}, then ${this.lowerFirst(standard)}. The recorded evidence or working should justify the conclusion.`;
-    const precautionVariants = [
-      { prompt: `State one precaution when working with ${subtopic} and explain the correct approach.`, answer: precautionAnswer },
-      { prompt: `Describe one safety or accuracy precaution for an activity involving ${subtopic} and justify it.`, answer: precautionAnswer },
-      { prompt: `Explain one error that may occur when studying ${subtopic} and how it can be avoided.`, answer: precautionAnswer },
-      { prompt: `State one rule for the responsible use of ${subtopic} and explain why it matters.`, answer: precautionAnswer },
-      { prompt: `Identify one risk in an activity involving ${subtopic} and state how to reduce it.`, answer: precautionAnswer },
-      { prompt: `Suggest one way to improve accuracy when investigating ${subtopic} and explain your suggestion.`, answer: precautionAnswer },
-    ];
-    const pickVariant = (variants: Array<{ prompt: string; answer: string }>) => variants[variant % variants.length];
-    const knowledgeVariant = pickVariant(knowledgeVariants);
-    const applicationVariant = pickVariant(applicationVariants);
-    const analysisVariant = pickVariant(analysisVariants);
-    const precautionVariant = pickVariant(precautionVariants);
-
-    const tasks: ComposedTask[] = [
-      {
-        label: '',
-        prompt: `${knowledgeVariant.prompt} ${learning ? `Use the learning activity: ${learning}` : ''}`.trim(),
-        marks: 4,
-        answer: `${knowledgeVariant.answer}${learning ? ` ${knowledgeAnswer}` : ''}`.trim(),
-        criterion: `Correct statement of the key idea using ${profile.name} terminology; ${standard}.`,
-      },
-      {
-        label: '',
-        prompt: applicationVariant.prompt,
-        marks: 8,
-        answer: applicationVariant.answer,
-        criterion: 'Correct application to the local situation and reference to the expected standard.',
-      },
-      {
-        label: '',
-        prompt: analysisVariant.prompt,
-        marks: 5,
-        answer: analysisVariant.answer,
-        criterion: 'Correct cause-and-effect explanation linked to the syllabus competency.',
-      },
-      {
-        label: '',
-        prompt: precautionVariant.prompt,
-        marks: 3,
-        answer: precautionVariant.answer,
-        criterion: 'Relevant precaution with a correct explanation.',
-      },
-    ];
-
-    let stem = `${context}. The class is studying ${subtopic}.`;
-    let attempt = 0;
-    while (usedStems.has(this.normaliseText(stem)) && attempt < 20) {
-      attempt += 1;
-      const alternate = this.capitalize(profile.localContexts[(Math.abs(offset) + attempt) % profile.localContexts.length]);
-      stem = `${alternate}. In this lesson the class investigates ${subtopic} within ${topic}.`;
-    }
-    if (usedStems.has(this.normaliseText(stem))) stem = `${stem} (Study ${offset + 1})`;
-
-    return {
-      stem,
-      topic,
-      subtopic,
-      competency,
-      expectedCompetency: standard,
-      difficulty: offset % 3 === 0 ? 'EASY' : offset % 3 === 1 ? 'MEDIUM' : 'HARD',
-      bloomLevel: offset % 3 === 0 ? 'UNDERSTAND' : offset % 3 === 1 ? 'APPLY' : 'ANALYSE',
-      useExpectedPrefix: true,
-      tasks,
-    };
-  }
-
-  private genericTemplate(curriculum: ComposerCurriculum, profile: SubjectProfile, offset: number): QuestionTemplate {
-    const topic = curriculum.topics[offset % Math.max(1, curriculum.topics.length)]?.name || 'General syllabus content';
-    return this.groundedTemplate(curriculum, profile, topic, topic, [], offset, new Set());
-  }
-
   private bankMatchScore(item: BankItem, context: string): number {
     const normalized = this.normaliseText(context);
     let score = 0;
@@ -455,6 +356,7 @@ export class ExaminationComposer {
   }
 
   private resolveTopicName(rawTopic: string, curriculum: ComposerCurriculum): string {
+    const subjectName = curriculum.subject?.name || '';
     const normalized = this.normaliseText(rawTopic);
     const direct = curriculum.topics.find(topic => this.normaliseText(topic.name) === normalized);
     if (direct) return direct.name;
@@ -467,7 +369,7 @@ export class ExaminationComposer {
       const matchingTopic = curriculum.topics.find(topic => this.topicMatches(entry.topic || '', topic.name) || this.topicMatches(topic.name, entry.topic || ''));
       if (matchingTopic) return matchingTopic.name;
     }
-    return rawTopic;
+    return canonicalSubjectTopicLabel(subjectName, rawTopic);
   }
 
   private resolveSubtopicLabel(raw: string | undefined, fallbackTopic: string): string {
@@ -478,8 +380,6 @@ export class ExaminationComposer {
       .replace(/^[\s\-–—:]+|[\s\-–—:]+$/g, '')
       .trim();
     if (!value || value.length < 3) return fallbackTopic;
-    value = value.replace(/\s+(?:and|in|of|the|a|an)$/i, '').trim();
-    if (!value) return fallbackTopic;
     const normalized = this.normaliseText(value);
     const normalizedTopic = this.normaliseText(fallbackTopic);
     if (normalized === normalizedTopic) return fallbackTopic;
@@ -493,24 +393,6 @@ export class ExaminationComposer {
     const b = this.normaliseText(right);
     if (!a || !b) return false;
     return a === b || a.includes(b) || b.includes(a) || this.isAbbreviatedLabel(left, right) || this.isAbbreviatedLabel(right, left);
-  }
-
-  private lowerFirst(value: string) {
-    const text = String(value || '').trim();
-    return text ? text.charAt(0).toLowerCase() + text.slice(1) : text;
-  }
-
-  private learnerShould(value: string) {
-    const text = String(value || '').trim().replace(/[.!?]+$/, '');
-    if (/^(use|apply|explain|describe|identify|demonstrate|analyse|analyze|calculate|solve|interpret|compare|evaluate|show|state|give|name|outline|discuss|justify|construct|draw|select|record|choose|distinguish|define|list|relate|examine|investigate|perform|plan)\b/i.test(text)) {
-      return `The learner should ${this.lowerFirst(text)}`;
-    }
-    return `The learner should show understanding of ${this.lowerFirst(text)}`;
-  }
-
-  private capitalize(value: string) {
-    const text = String(value || '').trim();
-    return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
   }
 
   private ensureUniqueTemplate(template: QuestionTemplate, curriculum: ComposerCurriculum, offset: number, usedStems: Set<string>) {
@@ -559,8 +441,9 @@ export class ExaminationComposer {
   }
 
   private isAbbreviatedLabel(value: string, fullLabel: string) {
-    const labelTokens = this.normaliseText(value).split(' ').filter(Boolean).map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
-    const fullTokens = this.normaliseText(fullLabel).split(' ').filter(Boolean).map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
+    const tokenise = (label: string) => this.normaliseText(label).replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean).map(token => token.replace(/ies$/, 'y').replace(/s$/, ''));
+    const labelTokens = tokenise(value);
+    const fullTokens = tokenise(fullLabel);
     return value !== fullLabel && labelTokens.length > 0 && labelTokens.length <= fullTokens.length && labelTokens.every((token, index) => token === fullTokens[index]);
   }
 
