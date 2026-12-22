@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, unlinkSync, writeFileSync } from 'fs';
 import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { clearCbcSyllabusCache, extractCbcSyllabusRowsFromFile } from './cbc-syllabus-source';
@@ -9,9 +9,9 @@ import {
   CBC_SYLLABUS_CURRICULUM,
   CBC_SYLLABUS_DOCUMENT_TYPE,
   cbcSyllabusUploadStatus,
+  ensureWritableCbcSyllabusDirectory,
   parseCbcSyllabusMetadata,
   resolveCbcSyllabusUploadPath,
-  uploadedCbcSyllabusDirectory,
   type CbcSyllabusExtractionSummary,
   type CbcSyllabusUploadMetadata,
 } from './cbc-syllabus-storage';
@@ -77,8 +77,7 @@ export class CbcSyllabusUploadService {
     }
 
     const schoolId = subject.schoolId || userSchoolId;
-    const directory = uploadedCbcSyllabusDirectory(schoolId);
-    if (!existsSync(directory)) mkdirSync(directory, { recursive: true });
+    const directory = ensureWritableCbcSyllabusDirectory(schoolId);
     const safeCode = (String(subject.code || subject.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'subject').slice(0, 40);
     const fileName = `cbc-${safeCode}-${Date.now()}-${randomUUID().slice(0, 8)}.pdf`;
     const filePath = path.join(directory, fileName);

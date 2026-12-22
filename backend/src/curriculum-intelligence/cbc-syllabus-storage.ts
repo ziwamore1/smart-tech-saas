@@ -1,4 +1,5 @@
-import { existsSync } from 'fs';
+import { accessSync, constants, existsSync, mkdirSync } from 'fs';
+import { tmpdir } from 'os';
 import * as path from 'path';
 
 export const CBC_SYLLABUS_DOCUMENT_TYPE = 'SYLLABUS';
@@ -52,8 +53,30 @@ export function isPublishedCbcSyllabusMetadata(value: unknown) {
 }
 
 export function uploadedCbcSyllabusDirectory(schoolId?: string | null) {
-  const base = path.join(process.cwd(), 'uploads', 'cbc-syllabi');
+  const configured = process.env.CBC_SYLLABI_UPLOAD_DIR?.trim();
+  const base = configured
+    ? (path.isAbsolute(configured) ? configured : path.resolve(process.cwd(), configured))
+    : path.join(process.cwd(), 'uploads', 'cbc-syllabi');
   return schoolId ? path.join(base, schoolId) : base;
+}
+
+export function ensureWritableCbcSyllabusDirectory(schoolId?: string | null) {
+  const candidates = [
+    uploadedCbcSyllabusDirectory(schoolId),
+    path.join(process.cwd(), 'uploads', 'cbc-syllabi', schoolId || ''),
+    path.join(tmpdir(), 'smart-tech', 'cbc-syllabi', schoolId || ''),
+  ];
+  let lastError: unknown;
+  for (const directory of candidates) {
+    try {
+      mkdirSync(directory, { recursive: true });
+      accessSync(directory, constants.W_OK);
+      return directory;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('No writable directory available for CBC syllabus uploads');
 }
 
 export function resolveCbcSyllabusUploadPath(filePath: string | null | undefined) {

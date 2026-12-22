@@ -66,15 +66,15 @@ RUN apk del .build-deps
 # Generate Prisma client from schema (OpenSSL 3 detection)
 RUN npx prisma generate
 
-# Create logs directory
-RUN mkdir -p logs
+# Create logs and uploads directory
+RUN mkdir -p logs uploads/cbc-syllabi
 
 # Port auto-detected by Railway via PORT env var
 
 # Run as non-root user
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nodejs -u 1001 && \
-    chown -R nodejs:nodejs /app/logs
+    chown -R nodejs:nodejs /app/logs /app/uploads
 USER nodejs
 
 # Railway runs migrations in preDeployCommand; the container only starts the API.
