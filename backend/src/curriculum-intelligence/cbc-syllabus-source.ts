@@ -96,6 +96,7 @@ const COMMON_WORDS = new Set([
   'mozambique', 'balkans', 'versailles', 'respect', 'humanitarian', 'scotland', 'radio', 'stations', 'lumpa',
   'church', 'problem', 'destruction', 'national', 'leaders', 'policy', 'policies', 'democratically', 'democracy',
   'economic', 'economics', 'challenges', 'resolution', 'epidemics', 'epidemic', 'communicable', 'principles', 'genocide',
+  'classes', 'presentation', 'skillfully', 'holiday', 'biscuits',
   'cooperating', 'issues', 'contemporary', 'peace', 'war', 'wars', 'further', 'missionary',
 ]);
 
@@ -164,7 +165,7 @@ function decodeLegacyToken(part: string) {
   const mixedCandidate = shiftMixedLegacyToken(part);
   if (mixedCandidate) {
     const mixedWords = mixedCandidate.toLowerCase().split(/[^a-z]+/).filter(Boolean);
-    if (mixedWords.every(word => COMMON_WORDS.has(word)) || /^[^A-Za-z][A-Z][A-Za-z]{3,}$/.test(part)) {
+    if (mixedWords.every(word => COMMON_WORDS.has(word)) || (/^[^A-Za-z]/.test(part) && /^[A-Z][A-Za-z]{3,}$/.test(mixedCandidate))) {
       best = { text: mixedCandidate, score: legacyWordScore(mixedCandidate) + 20 };
     }
   }
@@ -222,6 +223,8 @@ function cleanSourceText(value: string | null | undefined) {
     .replace(/\bDPELD\b/gi, 'ZAMBIA')
     .replace(/\b0XV\s+KDOD\b/gi, 'MUSHALA')
     .replace(/\b0RINCIPLES\b/gi, 'PRINCIPLES')
+    .replace(/%NTERTAINING/gi, 'ENTERTAINING')
+    .replace(/%NTERTAINMENT/gi, 'ENTERTAINMENT')
     .replace(/AD\\CE/gi, 'AD/CE')
     .replace(/HIV=\\AIDS/gi, 'HIV/AIDS')
     .replace(/COOPORATING/gi, 'COOPERATING')

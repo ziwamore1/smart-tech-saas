@@ -136,4 +136,35 @@ describe('CBC syllabus source', () => {
     ]);
     expect(rows[0].expectedStandard).toBe('CONTEMPORARY ISSUES');
   });
+
+  it('repairs Food and Nutrition mixed-font encodings', () => {
+    const rows = normalizeCbcSyllabusRows([
+      {
+        formNumber: 4,
+        conceptCode: '4.2.0',
+        concept: 'FOOD SERVICE',
+        subtopicCode: '4.2.3',
+        subtopic: 'The Art of %NTERTAINING',
+        competencyCode: '4.2.3.1',
+        competency: '3UHSDUH',
+        learningActivities: [
+          'Discussing FODVVHV and %LVFXLWV',
+          'Explaining +ROLGD\\ classics',
+        ],
+        expectedStandard: 'Apply SUHVHQWDWLRQ VNLOOIXOO\\',
+        sourcePage: 38,
+        rawText: '',
+      },
+    ], 'Food and Nutrition');
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].concept).toBe('FOOD SERVICE');
+    expect(rows[0].subtopic).toBe('The Art of ENTERTAINING');
+    expect(rows[0].competency).toBe('PREPARE');
+    expect(rows[0].learningActivities).toEqual([
+      'Discussing classes and BISCUITS',
+      'Explaining HOLIDAY classics',
+    ]);
+    expect(rows[0].expectedStandard).toBe('Apply presentation skillfully');
+  });
 });
