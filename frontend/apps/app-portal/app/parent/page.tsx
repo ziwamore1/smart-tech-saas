@@ -6,6 +6,7 @@ import Link from 'next/link';
 import ReactECharts from 'echarts-for-react';
 import { useAuth } from '@/lib/auth-context';
 import { parentApi, termApi, schoolApi, notificationsApi, messagesApi } from '@/lib/api';
+import { termAcademicYearName } from '@/lib/term-utils';
 
 interface ChildResult {
   child: {
@@ -524,7 +525,7 @@ export default function ParentDashboard() {
                       }`}
                     >
                       <p className={`font-semibold text-sm ${active ? 'text-indigo-700' : 'text-gray-800'}`}>{t.name}</p>
-                      <p className="text-xs text-gray-500 mt-0.5">{t.isCurrent ? 'Current term' : t.academicYear?.name || 'Past term'}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">{[termAcademicYearName(t), t.isCurrent ? 'Current term' : null].filter(Boolean).join(' · ') || 'Past term'}</p>
                     </button>
                   );
                 })}

@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth-context';
 import { EXAM_TYPE_OPTIONS, examTypeLabel } from '@/lib/exam-types';
 import { openMarkScheduleReport, ReportStudent, ReportMeta, openTeacherMarkSchedulesReport } from '@/lib/report-utils';
+import { TermOptions } from '@/components/term-options';
 
 export default function MarkSchedulesPage() {
   const { user } = useAuth();
@@ -194,9 +195,7 @@ export default function MarkSchedulesPage() {
             }}
           >
             <option value="">Select Term</option>
-            {terms.map((t: any) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
+            <TermOptions terms={terms} />
           </select>
         </div>
         <div style={{ flex: '1', minWidth: '140px' }}>

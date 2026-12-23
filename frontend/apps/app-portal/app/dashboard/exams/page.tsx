@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { examApi, classApi, subjectApi, termApi } from '@/lib/api';
 import { useSchoolSocket } from '@/lib/use-school-socket';
+import { TermOptions } from '@/components/term-options';
+import { formatTermLabel } from '@/lib/term-utils';
 
 type TabType = 'exams' | 'question-bank' | 'templates' | 'uploaded';
 type QuestionType = 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SHORT_ANSWER' | 'ESSAY' | 'MATCHING' | 'FILL_IN_BLANK' | 'STRUCTURED' | 'PRACTICAL';
@@ -428,7 +430,7 @@ export default function ExamsPage() {
               <div><input placeholder="Title" value={uploadForm.title} onChange={e => setUploadForm({ ...uploadForm, title: e.target.value })} style={{ width: '100%', padding: '8px 12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px' }} /></div>
               <div><select value={uploadForm.subjectId} onChange={e => setUploadForm({ ...uploadForm, subjectId: e.target.value })} style={{ width: '100%', padding: '8px 12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px', background: '#fefcf9' }}><option value="">Subject</option>{subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
               <div><select value={uploadForm.classId} onChange={e => setUploadForm({ ...uploadForm, classId: e.target.value })} style={{ width: '100%', padding: '8px 12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px', background: '#fefcf9' }}><option value="">Class</option>{classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-              <div><select value={uploadForm.termId} onChange={e => setUploadForm({ ...uploadForm, termId: e.target.value })} style={{ width: '100%', padding: '8px 12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px', background: '#fefcf9' }}><option value="">Term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
+              <div><select value={uploadForm.termId} onChange={e => setUploadForm({ ...uploadForm, termId: e.target.value })} style={{ width: '100%', padding: '8px 12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px', background: '#fefcf9' }}><option value="">Term</option><TermOptions terms={terms} /></select></div>
             </div>
             <div style={{ marginBottom: '12px' }}>
               <input type="file" accept=".docx,.doc,.pdf" onChange={e => setUploadFile(e.target.files?.[0] || null)} style={{ fontSize: '14px' }} />
@@ -470,7 +472,7 @@ export default function ExamsPage() {
               <div>{sInput('Passing Score', examForm.passingScore, v => setExamForm({ ...examForm, passingScore: v }), { type: 'number' })}</div>
               <div>{sInput('Class', examForm.classId, v => setExamForm({ ...examForm, classId: v }), { type: 'select', options: classes.map(c => ({ value: c.id, label: c.name })) })}</div>
               <div>{sInput('Subject', examForm.subjectId, v => setExamForm({ ...examForm, subjectId: v }), { type: 'select', options: subjects.map(s => ({ value: s.id, label: s.name })) })}</div>
-              <div>{sInput('Term', examForm.termId, v => setExamForm({ ...examForm, termId: v }), { type: 'select', options: terms.map(t => ({ value: t.id, label: t.name })) })}</div>
+              <div>{sInput('Term', examForm.termId, v => setExamForm({ ...examForm, termId: v }), { type: 'select', options: terms.map(t => ({ value: t.id, label: formatTermLabel(t) })) })}</div>
               <div>{sInput('Starts At', examForm.startsAt, v => setExamForm({ ...examForm, startsAt: v }), { inputType: 'datetime-local' })}</div>
               <div>{sInput('Ends At', examForm.endsAt, v => setExamForm({ ...examForm, endsAt: v }), { inputType: 'datetime-local' })}</div>
               <div style={{ gridColumn: '1 / -1' }}>{sInput('Instructions', examForm.instructions, v => setExamForm({ ...examForm, instructions: v }), { type: 'textarea', rows: 3 })}</div>

@@ -6,6 +6,7 @@ import { api, classApi, termApi } from '@/lib/api';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth-context';
 import { EXAM_TYPE_OPTIONS, examTypeLabel } from '@/lib/exam-types';
+import { TermOptions } from '@/components/term-options';
 
 const STATUS_STYLES: Record<string, { bg: string; color: string }> = {
   DRAFT: { bg: '#f3f4f6', color: '#6b7280' },
@@ -231,9 +232,7 @@ export default function ResultsManagementPage() {
             }}
           >
             <option value="">All Terms</option>
-            {terms.map((t: any) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
+            <TermOptions terms={terms} />
           </select>
         </div>
         <div style={{ flex: '1', minWidth: '140px' }}>
@@ -530,7 +529,7 @@ export default function ResultsManagementPage() {
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: '#6b7280', marginBottom: '6px' }}>Academic Year</label>
                 <select
                   value={createForm.academicYearId}
-                  onChange={e => setCreateForm({ ...createForm, academicYearId: e.target.value })}
+                  onChange={e => setCreateForm({ ...createForm, academicYearId: e.target.value, termId: '' })}
                   style={{
                     width: '100%', padding: '10px 14px', fontSize: '14px',
                     border: '1px solid #e8ddd0', borderRadius: '8px', background: '#fefcf9'
@@ -554,9 +553,7 @@ export default function ResultsManagementPage() {
                   }}
                 >
                   <option value="">Select Term</option>
-                  {filteredTerms.map((t: any) => (
-                    <option key={t.id} value={t.id}>{t.name} {t.isCurrent ? '(Current)' : ''}</option>
-                  ))}
+                  <TermOptions terms={filteredTerms} />
                 </select>
               </div>
 

@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth-context';
 import { EXAM_TYPE_OPTIONS, examTypeLabel } from '@/lib/exam-types';
 import { openAnalysisReport, AnalysisData, ReportMeta } from '@/lib/report-utils';
+import { TermOptions } from '@/components/term-options';
 
 export default function AnalysisPage() {
   const { user } = useAuth();
@@ -195,7 +196,7 @@ export default function AnalysisPage() {
             style={{ width: '100%', padding: '10px 14px', fontSize: '14px', border: '1px solid #e8ddd0', borderRadius: '8px', background: '#fefcf9' }}
           >
             <option value="">Select Term</option>
-            {terms.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            <TermOptions terms={terms} />
           </select>
         </div>
         <div style={{ flex: '1', minWidth: '140px' }}>

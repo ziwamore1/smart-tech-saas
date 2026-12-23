@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { examTypeLabel } from '@/lib/exam-types';
 import { useExamTypes } from '@/lib/use-exam-types';
 import { openSubjectPerformanceReport, ReportMeta } from '@/lib/report-utils';
+import { TermOptions } from '@/components/term-options';
 
 const REPORT_TYPES = [
   { type: 'REPORT_CARD', label: 'Report Card', icon: 'fa-file-text', color: '#3b82f6', desc: 'Individual student report card with charts and analysis', bulk: false },
@@ -317,9 +318,7 @@ export default function ReportHubPage() {
                   className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm"
                 >
                   <option value="">Select term...</option>
-                  {(Array.isArray(terms) ? terms : []).map((t: any) => (
-                    <option key={t.id} value={t.id}>{t.name}</option>
-                  ))}
+                  <TermOptions terms={Array.isArray(terms) ? terms : []} />
                 </select>
               </div>
             )}

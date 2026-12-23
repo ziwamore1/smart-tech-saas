@@ -2305,6 +2305,23 @@ export class ResultsManagementService {
     createdBy: string;
   }) {
     const examType = normalizeExamType(data.examType);
+    const term = await this.prisma.term.findUnique({
+      where: { id: data.termId },
+      select: {
+        id: true,
+        academicYearId: true,
+        academicYear: { select: { schoolId: true } },
+      },
+    });
+    if (!term) throw new NotFoundException('Term not found');
+    if (term.academicYear.schoolId !== data.schoolId) {
+      throw new BadRequestException('Selected term does not belong to this school');
+    }
+    if (data.academicYearId && data.academicYearId !== term.academicYearId) {
+      throw new BadRequestException('Selected academic year does not match the selected term');
+    }
+    const academicYearId = term.academicYearId;
+
     const existing = await this.prisma.resultSheet.findUnique({
       where: {
         classId_termId_examType: {
@@ -2318,12 +2335,6 @@ export class ResultsManagementService {
     if (existing) {
       const counts = await this.recalculateSheetCounts(existing.id);
       return { ...existing, totalStudents: counts.totalStudents, enteredCount: counts.enteredCount };
-    }
-
-    let academicYearId = data.academicYearId;
-    if (!academicYearId) {
-      const term = await this.prisma.term.findUnique({ where: { id: data.termId }, select: { academicYearId: true } });
-      if (term) academicYearId = term.academicYearId;
     }
 
     const totalStudents = await this.prisma.enrollment.count({

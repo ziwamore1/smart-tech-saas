@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { staffPositionApi, assessmentEngineApi, termApi } from '@/lib/api';
 import TeacherDetailDialog from './TeacherDetailDialog';
+import { TermOptions } from '@/components/term-options';
 import { socket } from '@/lib/socket';
 
 function generateHtmlReport(teachers: any[], date: string) {
@@ -257,11 +258,7 @@ export default function AssessmentOversightPage() {
             className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white text-gray-700 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
           >
             <option value="">All Terms</option>
-            {terms.map((t: any) => (
-              <option key={t.id} value={t.id}>
-                {t.name} {t.isCurrent ? '(Current)' : ''}
-              </option>
-            ))}
+            <TermOptions terms={terms} />
           </select>
           <button
             onClick={handleExportCSV}

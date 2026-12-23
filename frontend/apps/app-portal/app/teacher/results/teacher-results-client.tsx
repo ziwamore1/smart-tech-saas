@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { api, teacherApi, resultApi, termApi, assessmentApi, assessmentEngineApi, studentApi } from '@/lib/api';
 import { socket } from '@/lib/socket';
 import { EXAM_TYPE_OPTIONS } from '@/lib/exam-types';
+import { TermOptions } from '@/components/term-options';
 
 const PASS_THRESHOLD = 50;
 
@@ -335,8 +336,6 @@ export default function TeacherResultsPage() {
   const hasSavedResults = existingResultsMap.size > 0 || sheetResultsMap.size > 0;
   const pendingScoreCount = Object.keys(scores).length + absentCells.size;
 
-  const currentTerm = terms?.find((t: any) => t.isCurrent);
-
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
       <div className="mb-6">
@@ -425,10 +424,7 @@ export default function TeacherResultsPage() {
               className="w-full px-3 py-2 border rounded-lg"
             >
               <option value="">Select Term</option>
-              {currentTerm && <option value={currentTerm.id}>{currentTerm.name} (Current)</option>}
-              {terms?.filter((t: any) => !t.isCurrent).map((term: any) => (
-                <option key={term.id} value={term.id}>{term.name}</option>
-              ))}
+              <TermOptions terms={terms ?? []} />
             </select>
           </div>
 

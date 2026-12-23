@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { resultAnalyticsApi, rankingApi, classApi, termApi, resultApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { TermOptions } from '@/components/term-options';
 import { checkEczEligibility, detectEczGradingSystem } from '@/lib/ecz-eligibility';
 
 export default function ResultAnalyticsPage() {
@@ -146,9 +147,7 @@ export default function ResultAnalyticsPage() {
               onChange={e => setSelectedTerm(e.target.value)}
             >
               <option value="">Select Term</option>
-              {terms?.map((t: any) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
+              <TermOptions terms={terms ?? []} />
             </select>
           </div>
         </div>

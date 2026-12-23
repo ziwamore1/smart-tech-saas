@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { intelligenceApi, classApi, termApi } from '@/lib/api';
+import { TermOptions } from '@/components/term-options';
 import ComparisonChart from '@/components/charts-echarts/ComparisonChart';
 import TrendChart from '@/components/charts-echarts/TrendChart';
 import RadarChart from '@/components/charts-echarts/RadarChart';
@@ -94,9 +95,7 @@ export default function BenchmarkingPage() {
             <label className="block text-sm font-medium text-gray-700 mb-2">Term</label>
             <select value={selectedTerm} onChange={(e) => setSelectedTerm(e.target.value)} className="w-full px-3 py-2 border rounded-lg">
               <option value="">Select Term</option>
-              {(terms || []).map((t: any) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
+              <TermOptions terms={terms ?? []} />
             </select>
           </div>
           <div>

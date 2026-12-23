@@ -35,13 +35,30 @@ export class LessonPlanningService {
     if (apiKey) this.openai = new OpenAI({ apiKey });
   }
 
+  private async resolveAcademicPeriod(data: { termId?: string | null; academicYearId?: string | null; schoolId?: string | null }): Promise<string | undefined> {
+    if (!data.termId) return data.academicYearId || undefined;
+    const term = await this.prisma.term.findUnique({
+      where: { id: data.termId },
+      select: { academicYearId: true, academicYear: { select: { schoolId: true } } },
+    });
+    if (!term) throw new BadRequestException('Selected term was not found');
+    if (data.schoolId && term.academicYear.schoolId !== data.schoolId) {
+      throw new BadRequestException('Selected term does not belong to this school');
+    }
+    if (data.academicYearId && data.academicYearId !== term.academicYearId) {
+      throw new BadRequestException('Selected academic year does not match the selected term');
+    }
+    return term.academicYearId;
+  }
+
   async createLessonPlan(data: {
     title: string; subjectId: string; topicId?: string; subtopicId?: string;
     classId?: string; teacherId?: string; duration?: number; weekNumber?: number;
     termId?: string; academicYearId?: string; schoolId?: string;
   }) {
+    const academicYearId = await this.resolveAcademicPeriod(data);
     return this.prisma.curriculumLessonPlan.create({
-      data: { ...data, status: 'DRAFT', isGenerated: false },
+      data: { ...data, academicYearId, status: 'DRAFT', isGenerated: false },
       include: { activities: true },
     });
   }
@@ -54,6 +71,7 @@ export class LessonPlanningService {
     if (!this.openai) {
       throw new ServiceUnavailableException('CBC lesson planning AI requires OPENAI_API_KEY');
     }
+    const academicYearId = await this.resolveAcademicPeriod(data);
 
     const sourcePlan = data.sourceLessonPlanId
       ? await this.prisma.curriculumLessonPlan.findUnique({ where: { id: data.sourceLessonPlanId } })
@@ -149,7 +167,7 @@ export class LessonPlanningService {
         duration: data.duration || 40,
         weekNumber: data.weekNumber,
         termId: data.termId,
-        academicYearId: data.academicYearId,
+        academicYearId,
         schoolId: data.schoolId,
         status: 'DRAFT',
         isGenerated: true,
@@ -238,6 +256,20 @@ export class LessonPlanningService {
   }
 
   async updateLessonPlan(id: string, data: any) {
+    if (data?.termId !== undefined || data?.academicYearId !== undefined) {
+      const existing = await this.prisma.curriculumLessonPlan.findUnique({
+        where: { id },
+        select: { termId: true, academicYearId: true, schoolId: true },
+      });
+      if (existing) {
+        const academicYearId = await this.resolveAcademicPeriod({
+          termId: data.termId !== undefined ? data.termId : existing.termId,
+          academicYearId: data.academicYearId !== undefined ? data.academicYearId : existing.academicYearId,
+          schoolId: data.schoolId !== undefined ? data.schoolId : existing.schoolId,
+        });
+        data = { ...data, academicYearId };
+      }
+    }
     return this.prisma.curriculumLessonPlan.update({ where: { id }, data, include: { activities: true } });
   }
 }

@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { reportEngineApi, classApi, termApi, studentApi } from '@/lib/api';
 import { toast } from 'sonner';
 import { ReportCardViewer } from '@/components/report-card-viewer';
+import { TermOptions } from '@/components/term-options';
 
 export default function ReportCardsPage() {
   const queryClient = useQueryClient();
@@ -158,9 +159,7 @@ export default function ReportCardsPage() {
               onChange={e => setSelectedTerm(e.target.value)}
             >
               <option value="">Select Term</option>
-              {terms?.map((t: any) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
+              <TermOptions terms={terms ?? []} />
             </select>
           </div>
 

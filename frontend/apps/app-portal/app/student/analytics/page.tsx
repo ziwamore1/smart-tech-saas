@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import ReactECharts from 'echarts-for-react';
 import { studentApi, termApi, resultApi, intelligenceApi, attendanceApi } from '@/lib/api';
+import { formatTermLabel } from '@/lib/term-utils';
 
 interface ResultRow {
   id: string;
@@ -208,7 +209,7 @@ export default function StudentAnalytics() {
                 activeTermId === t.id ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
               }`}
             >
-              {t.name}{t.isCurrent ? ' · Current' : ''}
+              {formatTermLabel(t)}
             </button>
           ))}
         </div>

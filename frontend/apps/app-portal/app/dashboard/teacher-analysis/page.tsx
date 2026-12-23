@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { teacherAnalyticsApi, reportEngineApi, termApi } from '@/lib/api';
 import { openTeacherMarkSchedulesReport, writeReportWindow } from '@/lib/report-utils';
 import TrendChart from '@/components/charts-echarts/TrendChart';
+import { TermOptions } from '@/components/term-options';
 
 const RISK_COLOR: Record<string, string> = {
   HIGH: 'bg-red-50 text-red-700 border-red-200',
@@ -509,9 +510,7 @@ export default function TeacherAnalysisPage() {
             className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white text-gray-700 focus:ring-2 focus:ring-pink-500"
           >
             <option value="">Select Term</option>
-            {terms.map((t: any) => (
-              <option key={t.id} value={t.id}>{t.name} {t.isCurrent ? '(Current)' : ''}</option>
-            ))}
+            <TermOptions terms={terms} />
           </select>
           {canSelectTeacher && (
             <select

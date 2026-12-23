@@ -11,6 +11,7 @@ import { accessApi } from '@/lib/api';
 import { useSchoolSocket } from '@/lib/use-school-socket';
 import { mergeLiveActivities } from '@/lib/live-results';
 import SchoolPerformanceOverview from '@/components/dashboard/SchoolPerformanceOverview';
+import { TermOptions } from '@/components/term-options';
 
 export default function DashboardPage() {
   const { user, allRoles, isSuperAdmin, isPureSuperAdmin, isDirector } = useAuth();
@@ -591,11 +592,7 @@ export default function DashboardPage() {
                 disabled={!currentYearId || currentYearTerms.length === 0}
               >
                 <option value="">Select Term</option>
-                {currentYearTerms.map((term: any) => (
-                  <option key={term.id} value={term.id}>
-                    {term.name} {term.isCurrent ? '(Current)' : ''}
-                  </option>
-                ))}
+                <TermOptions terms={currentYearTerms} />
               </select>
             </div>
 

@@ -6,6 +6,7 @@ import { studentApi, classApi, termApi, enrollmentApi, academicYearApi, parentAp
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolSocket } from '@/lib/use-school-socket';
 import { ReadOnlyBanner } from '@/components/permissions/ReadOnlyBanner';
+import { TermOptions } from '@/components/term-options';
 
 const gradBlue = 'linear-gradient(135deg, #3b82f6, #2563eb)';
 const gradGreen = 'linear-gradient(135deg, #10b981, #059669)';
@@ -1281,11 +1282,7 @@ export default function StudentsPage() {
                   className="w-full px-3 py-2 border rounded-lg"
                 >
                   <option value="">Select Term (Optional)</option>
-                  {terms
-                    .filter((term: any) => term.academicYearId === enrollmentForm.academicYearId)
-                    .map((term: any) => (
-                      <option key={term.id} value={term.id}>{term.name}</option>
-                    ))}
+                  <TermOptions terms={terms} academicYearId={enrollmentForm.academicYearId} />
                 </select>
               </div>
 

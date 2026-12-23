@@ -6,6 +6,7 @@ import { resultApi, termApi, studentApi } from '@/lib/api';
 import Link from 'next/link';
 import { checkEczEligibility, detectEczGradingSystem } from '@/lib/ecz-eligibility';
 import { useSchoolSocket } from '@/lib/use-school-socket';
+import { formatTermLabel } from '@/lib/term-utils';
 
 export default function StudentResultsPage() {
   const [selectedTermId, setSelectedTermId] = useState<string | null>(null);
@@ -134,7 +135,7 @@ export default function StudentResultsPage() {
                     }`}
                   >
                     <div className="flex justify-between items-center">
-                      <span className="font-medium">{term.name}</span>
+                      <span className="font-medium">{formatTermLabel(term)}</span>
                       {term.resultsLocked ? (
                         <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded">Published</span>
                       ) : (

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { assessmentEngineApi, classApi, subjectApi, termApi, classSubjectApi, getApiErrorMessage } from '@/lib/api';
 import { EXAM_TYPE_OPTIONS } from '@/lib/exam-types';
+import { TermOptions } from '@/components/term-options';
 import { toast } from 'sonner';
 import { ReadOnlyBanner } from '@/components/permissions/ReadOnlyBanner';
 
@@ -222,9 +223,7 @@ export default function AssessmentConfigPage() {
               onChange={e => setSelectedTerm(e.target.value)}
             >
               <option value="">Select Term</option>
-              {terms?.map((t: any) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
+              <TermOptions terms={terms ?? []} />
             </select>
           </div>
         </div>

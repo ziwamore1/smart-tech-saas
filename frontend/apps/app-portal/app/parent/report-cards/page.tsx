@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { parentApi, termApi, resultApi, reportEngineApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { ReportCardViewer } from '@/components/report-card-viewer';
+import { formatTermLabel } from '@/lib/term-utils';
 
 export default function ParentReportCards() {
   const { user } = useAuth();
@@ -227,7 +228,7 @@ export default function ParentReportCards() {
                   }`}
                 >
                   <p className={`font-semibold text-sm ${selectedTermId === t.id ? 'text-emerald-700' : 'text-gray-800'}`}>
-                    {t.name}
+                    {formatTermLabel(t)}
                   </p>
                   <p className={`text-xs mt-0.5 ${t.resultsLocked ? 'text-emerald-600' : 'text-gray-400'}`}>
                     {t.resultsLocked ? '✓ Results Published' : 'Results Pending'}

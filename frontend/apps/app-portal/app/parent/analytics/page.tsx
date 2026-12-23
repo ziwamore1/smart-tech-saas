@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import ReactECharts from 'echarts-for-react';
 import { parentApi, termApi, intelligenceApi } from '@/lib/api';
+import { termAcademicYearName } from '@/lib/term-utils';
 
 interface ParentResult {
   id: string;
@@ -486,7 +487,7 @@ export default function ParentAnalytics() {
                 <p className={`font-semibold text-sm ${currentTermId === t.id ? 'text-indigo-700' : 'text-gray-800'}`}>
                   {t.name}
                 </p>
-                <p className="text-xs text-gray-500 mt-0.5">{t.isCurrent ? 'Current term' : t.academicYear?.name || 'Past term'}</p>
+                <p className="text-xs text-gray-500 mt-0.5">{[termAcademicYearName(t), t.isCurrent ? 'Current term' : null].filter(Boolean).join(' · ') || 'Past term'}</p>
               </button>
             ))}
           </div>

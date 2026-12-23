@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { curriculumApi, classApi, termApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { TermOptions } from '@/components/term-options';
 
 export default function SelectionAnalyticsPage() {
   const { user } = useAuth();
@@ -95,7 +96,7 @@ export default function SelectionAnalyticsPage() {
               </select>
               <select value={selectedTermId} onChange={(e) => setSelectedTermId(e.target.value)} className="border rounded-lg px-3 py-2">
                 <option value="">Select Term</option>
-                {(terms as any[])?.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                <TermOptions terms={terms ?? []} />
               </select>
             </div>
           </div>
@@ -161,7 +162,7 @@ export default function SelectionAnalyticsPage() {
               <input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="District name (e.g. Lusaka)" className="border rounded-lg px-3 py-2" />
               <select value={selectedTermId} onChange={(e) => setSelectedTermId(e.target.value)} className="border rounded-lg px-3 py-2">
                 <option value="">Select Term</option>
-                {(terms as any[])?.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                <TermOptions terms={terms ?? []} />
               </select>
             </div>
           </div>
@@ -207,7 +208,7 @@ export default function SelectionAnalyticsPage() {
               <input value={province} onChange={(e) => setProvince(e.target.value)} placeholder="Province name (e.g. Central)" className="border rounded-lg px-3 py-2" />
               <select value={selectedTermId} onChange={(e) => setSelectedTermId(e.target.value)} className="border rounded-lg px-3 py-2">
                 <option value="">Select Term</option>
-                {(terms as any[])?.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                <TermOptions terms={terms ?? []} />
               </select>
             </div>
           </div>

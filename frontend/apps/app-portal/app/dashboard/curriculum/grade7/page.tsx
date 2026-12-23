@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { curriculumApi, classApi, termApi } from '@/lib/api';
+import { TermOptions } from '@/components/term-options';
 
 export default function Grade7Page() {
   const [selectedClassId, setSelectedClassId] = useState('');
@@ -19,11 +20,6 @@ export default function Grade7Page() {
   const { data: terms } = useQuery({
     queryKey: ['terms'],
     queryFn: async () => { const res = await termApi.getAll(); return res.data?.data || res.data || []; },
-  });
-
-  const { data: currentTerm } = useQuery({
-    queryKey: ['current-term'],
-    queryFn: async () => { const res = await termApi.getCurrent(); return res.data?.data || res.data; },
   });
 
   const { data: grade7Results, refetch: refetchResults, isLoading: resultsLoading } = useQuery({
@@ -77,7 +73,6 @@ export default function Grade7Page() {
     batchComputeMutation.mutate({ classId: selectedClassId, termId: selectedTermId });
   };
 
-  const currentTermId = currentTerm?.id || '';
 
   return (
     <div className="space-y-6">
@@ -111,9 +106,7 @@ export default function Grade7Page() {
             <label className="block text-sm font-medium text-gray-700 mb-1">Term</label>
             <select value={selectedTermId} onChange={(e) => setSelectedTermId(e.target.value)} className="w-full border rounded-lg px-3 py-2">
               <option value="">Select Term</option>
-              {(terms as any[])?.map((t: any) => (
-                <option key={t.id} value={t.id}>{t.name}{t.id === currentTermId ? ' (Current)' : ''}</option>
-              ))}
+              <TermOptions terms={terms ?? []} />
             </select>
           </div>
           <div className="flex items-end gap-2">

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { studentApi, termApi, resultApi } from '@/lib/api';
 import { checkEczEligibility, detectEczGradingSystem } from '@/lib/ecz-eligibility';
 import { useSchoolSocket } from '@/lib/use-school-socket';
+import { formatTermLabel } from '@/lib/term-utils';
 
 export default function ParentResultsPage() {
   const [selectedChild, setSelectedChild] = useState<string | null>(null);
@@ -138,7 +139,7 @@ export default function ParentResultsPage() {
                           : 'bg-gray-50 border-2 border-transparent hover:border-gray-300'
                       }`}
                     >
-                      <p className="font-medium">{term.name}</p>
+                      <p className="font-medium">{formatTermLabel(term)}</p>
                       <p className="text-xs text-gray-500">
                         {term.resultsLocked ? '✓ Results Published' : 'Results Pending'}
                       </p>

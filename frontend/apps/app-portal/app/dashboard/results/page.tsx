@@ -6,6 +6,7 @@ import { api, resultApi, classApi, termApi, assessmentEngineApi, bulkSaveResults
 import { getSubjectShortcut } from '@/config/subjectColors';
 import { EXAM_TYPE_OPTIONS, examTypeLabel } from '@/lib/exam-types';
 import { openTeacherMarkSchedulesReport } from '@/lib/report-utils';
+import { TermOptions } from '@/components/term-options';
 
 async function downloadTemplateFile(termId: string, classId: string | undefined) {
   const response = await resultApi.getTemplate(termId, { classId: classId || undefined });
@@ -180,9 +181,7 @@ function UploadResultsTab({
               className="w-full px-3 py-2 border rounded-lg"
             >
               <option value="">Select Term</option>
-              {terms.map((term: any) => (
-                <option key={term.id} value={term.id}>{term.name}</option>
-              ))}
+              <TermOptions terms={terms} />
             </select>
           </div>
 
@@ -1649,9 +1648,7 @@ export default function ResultsPage() {
                 className="w-full px-3 py-2 border rounded-lg"
               >
                 <option value="">Select Term</option>
-                {terms.map((term: any) => (
-                  <option key={term.id} value={term.id}>{term.name} {term.isCurrent ? '(Current)' : ''}</option>
-                ))}
+                <TermOptions terms={terms} />
               </select>
             )}
           </div>

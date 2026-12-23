@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { analyticsApi } from '@/lib/api';
 import { classApi } from '@/lib/api';
 import { termApi } from '@/lib/api';
+import { TermOptions } from '@/components/term-options';
 import PieChart from '@/components/charts/PieChart';
 import LineChart from '@/components/charts/LineChart';
 import BarChart from '@/components/charts/BarChart';
@@ -223,11 +224,7 @@ export default function AnalyticsPage() {
                   className="w-full px-3 py-2 border rounded-lg"
                 >
                   <option value="">Select Term</option>
-                  {terms?.map((term: any) => (
-                    <option key={term.id} value={term.id}>
-                      {term.name}
-                    </option>
-                  ))}
+                  <TermOptions terms={terms ?? []} />
                 </select>
               </div>
             </div>
@@ -293,11 +290,7 @@ export default function AnalyticsPage() {
                   className="w-full px-3 py-2 border rounded-lg"
                 >
                   <option value="">Select Term</option>
-                  {terms?.map((term: any) => (
-                    <option key={term.id} value={term.id}>
-                      {term.name}
-                    </option>
-                  ))}
+                  <TermOptions terms={terms ?? []} />
                 </select>
               </div>
             </div>
@@ -531,11 +524,7 @@ export default function AnalyticsPage() {
                   className="w-full px-3 py-2 border rounded-lg"
                 >
                   <option value="">Select Term</option>
-                  {terms?.map((term: any) => (
-                    <option key={term.id} value={term.id}>
-                      {term.name}
-                    </option>
-                  ))}
+                  <TermOptions terms={terms ?? []} />
                 </select>
               </div>
             </div>

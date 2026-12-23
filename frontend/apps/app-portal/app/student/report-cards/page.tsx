@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { termApi, resultApi, reportEngineApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { ReportCardViewer } from '@/components/report-card-viewer';
+import { formatTermLabel } from '@/lib/term-utils';
 
 export default function StudentReportCards() {
   const { user } = useAuth();
@@ -117,7 +118,7 @@ export default function StudentReportCards() {
           {termsList.map((t: any) => (
             <button key={t.id} onClick={() => setSelectedTermId(t.id)}
               className={`px-4 py-2 rounded-lg text-sm font-medium ${defaultTermId === t.id ? 'bg-green-600 text-white' : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'}`}>
-              {t.name} {t.resultsLocked ? '✓' : ''}
+              {formatTermLabel(t)} {t.resultsLocked ? '✓' : ''}
             </button>
           ))}
         </div>

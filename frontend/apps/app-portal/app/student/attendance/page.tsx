@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { attendanceApi, studentApi, termApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { formatTermLabel } from '@/lib/term-utils';
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
   PRESENT: { label: 'Present', color: 'bg-green-100 text-green-800' },
@@ -93,7 +94,7 @@ export default function StudentAttendance() {
                   termId === t.id ? 'bg-blue-600 text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
                 }`}
               >
-                {t.name}{t.isCurrent ? ' · Current' : ''}
+                {formatTermLabel(t)}
               </button>
             ))}
           </div>

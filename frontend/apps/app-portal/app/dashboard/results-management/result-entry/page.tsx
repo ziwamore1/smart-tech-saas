@@ -10,6 +10,7 @@ import { examTypeLabel } from '@/lib/exam-types';
 import { useExamTypes } from '@/lib/use-exam-types';
 import { socket } from '@/lib/socket';
 import { openTeacherMarkSchedulesReport } from '@/lib/report-utils';
+import { TermOptions } from '@/components/term-options';
 
 const PASS_THRESHOLD = 50;
 
@@ -1193,12 +1194,12 @@ function ResultEntryContent() {
             {classes.map((c: any) => (<option key={c.id} value={c.id}>{c.name}</option>))}
           </select>
         </div>
-        <div style={{ flex: '1', minWidth: '160px' }}>
+        <div style={{ flex: '1', minWidth: '220px' }}>
           <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: '#374151', marginBottom: '6px' }}>Term</label>
           <select value={selectedTerm} onChange={e => setSelectedTerm(e.target.value)}
             style={{ width: '100%', padding: '10px 14px', fontSize: '14px', border: '1px solid #d1d5db', borderRadius: '8px', background: '#ffffff' }}>
             <option value="">Select Term</option>
-            {terms.map((t: any) => (<option key={t.id} value={t.id}>{t.name}</option>))}
+            <TermOptions terms={terms} />
           </select>
         </div>
         <div style={{ flex: '1', minWidth: '160px' }}>

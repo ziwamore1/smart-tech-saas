@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { studentApi, classApi, enrollmentApi, academicYearApi, termApi, api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { Student } from '@/types/student';
+import { TermOptions } from '@/components/term-options';
 
 const INTAKE_TYPES = [
   { value: 'admission', label: 'New Admission', desc: 'Direct entry new student (any grade)' },
@@ -542,11 +543,7 @@ export default function PrimaryStudentsPage() {
                     className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
                   >
                     <option value="">Select term (optional)</option>
-                    {termList
-                      .filter((t: any) => t.academicYearId === formData.academicYearId)
-                      .map((t: any) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
+                    <TermOptions terms={termList} academicYearId={formData.academicYearId} />
                   </select>
                 </div>
               </div>

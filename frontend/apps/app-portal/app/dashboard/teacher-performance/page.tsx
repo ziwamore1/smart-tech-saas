@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { analyticsApi, termApi, teachingAssignmentApi } from '@/lib/api';
+import { TermOptions } from '@/components/term-options';
 
 const SUPERVISOR_ROLES = ['Director', 'Deputy Director', 'HOD', 'Head Teacher', 'Deputy', 'SuperAdmin', 'Lower Primary Senior Teacher', 'Upper Primary Senior Teacher'];
 
@@ -209,9 +210,7 @@ export default function TeacherPerformancePage() {
             className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white text-gray-700 focus:ring-2 focus:ring-indigo-500"
           >
             <option value="">Select Term</option>
-            {terms.map((t: any) => (
-              <option key={t.id} value={t.id}>{t.name} {t.isCurrent ? '(Current)' : ''}</option>
-            ))}
+            <TermOptions terms={terms} />
           </select>
           <button onClick={handleExportCSV} disabled={teachers.length === 0}
             className="px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium disabled:opacity-50">

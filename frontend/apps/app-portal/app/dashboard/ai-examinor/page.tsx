@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { TermOptions } from "@/components/term-options";
 import {
   AlertTriangle,
   ArrowRight,
@@ -817,11 +818,7 @@ export default function AiExaminorPage() {
                 className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case text-slate-800"
               >
                 <option value="">Select term</option>
-                {terms.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
+                <TermOptions terms={terms} />
               </select>
             </label>
             <button

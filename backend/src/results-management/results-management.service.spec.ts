@@ -162,3 +162,59 @@ describe('ResultsManagementService result sheet reads', () => {
     expect(prisma.computedResult.deleteMany).not.toHaveBeenCalled();
   });
 });
+
+describe('ResultsManagementService result sheet creation', () => {
+  function createService(prisma: any) {
+    const service = Object.create(ResultsManagementService.prototype) as ResultsManagementService;
+    (service as any).prisma = prisma;
+    return service;
+  }
+
+  function createPrisma(term: any) {
+    return {
+      term: { findUnique: jest.fn().mockResolvedValue(term) },
+      resultSheet: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'sheet-1', ...data })),
+      },
+      enrollment: { count: jest.fn().mockResolvedValue(0) },
+      computedResult: { groupBy: jest.fn().mockResolvedValue([]) },
+    };
+  }
+
+  const payload = {
+    schoolId: 'school-1',
+    classId: 'class-1',
+    termId: 'term-1',
+    academicYearId: 'year-1',
+    examType: 'END_TERM',
+    createdBy: 'user-1',
+  };
+
+  it('rejects a term and academic year mismatch before creating a sheet', async () => {
+    const prisma = createPrisma({ id: 'term-1', academicYearId: 'year-1', academicYear: { schoolId: 'school-1' } });
+
+    await expect(createService(prisma).createOrGetSheet({ ...payload, academicYearId: 'year-2' }))
+      .rejects.toThrow('Selected academic year does not match the selected term');
+    expect(prisma.resultSheet.create).not.toHaveBeenCalled();
+  });
+
+  it('derives the sheet academic year from the term', async () => {
+    const prisma = createPrisma({ id: 'term-1', academicYearId: 'year-1', academicYear: { schoolId: 'school-1' } });
+
+    const sheet = await createService(prisma).createOrGetSheet(payload);
+
+    expect(sheet.academicYearId).toBe('year-1');
+    expect(prisma.resultSheet.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ termId: 'term-1', academicYearId: 'year-1' }),
+    }));
+  });
+
+  it('rejects a term belonging to another school', async () => {
+    const prisma = createPrisma({ id: 'term-1', academicYearId: 'year-1', academicYear: { schoolId: 'school-2' } });
+
+    await expect(createService(prisma).createOrGetSheet(payload))
+      .rejects.toThrow('Selected term does not belong to this school');
+    expect(prisma.resultSheet.create).not.toHaveBeenCalled();
+  });
+});

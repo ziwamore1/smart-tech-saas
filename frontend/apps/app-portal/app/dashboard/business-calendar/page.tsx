@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { academicYearApi, businessCalendarApi, schoolMembershipApi, staffPositionApi, termApi } from '@/lib/api';
+import { TermOptions } from '@/components/term-options';
 
 const fmt = (value?: string) =>
   value ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(value)) : 'TBC';
@@ -426,7 +427,7 @@ export default function BusinessCalendarPage() {
               <span className={LABEL_CLS}>Term</span>
               <select className={INPUT_CLS} value={calForm.termId} onChange={(e) => setCalForm({ ...calForm, termId: e.target.value })}>
                 <option value="">No term (whole year)</option>
-                {(terms.data || []).filter((item: any) => !calForm.academicYearId || item.academicYearId === calForm.academicYearId).map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                <TermOptions terms={terms.data || []} academicYearId={calForm.academicYearId} />
               </select>
             </label>
             <Field label="Start date" type="date" required value={calForm.startDate} onChange={(v) => setCalForm({ ...calForm, startDate: v })} />

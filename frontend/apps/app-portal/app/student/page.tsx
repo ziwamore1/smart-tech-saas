@@ -7,6 +7,7 @@ import ReactECharts from 'echarts-for-react';
 import { studentApi, resultApi, termApi, homeworkApi, assessmentApi, attendanceApi, examApi, notificationsApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolSocket } from '@/lib/use-school-socket';
+import { formatTermLabel } from '@/lib/term-utils';
 
 interface NotificationItem {
   id: string;
@@ -369,7 +370,7 @@ export default function StudentDashboard() {
                 termId === t.id ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
               }`}
             >
-              {t.name}{t.isCurrent ? ' · Current' : ''}
+              {formatTermLabel(t)}
             </button>
           ))}
         </div>

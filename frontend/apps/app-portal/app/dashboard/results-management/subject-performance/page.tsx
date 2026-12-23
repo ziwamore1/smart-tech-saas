@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, classApi, classSubjectApi, schoolApi, termApi } from '@/lib/api';
 import { EXAM_TYPE_OPTIONS, examTypeLabel } from '@/lib/exam-types';
 import { openSubjectPerformanceReport, ReportMeta } from '@/lib/report-utils';
+import { TermOptions } from '@/components/term-options';
 
 const unwrap = (response: any) => response?.data?.data ?? response?.data ?? response;
 
@@ -72,7 +73,7 @@ export default function SubjectPerformanceReportPage() {
     </div>
     <section className="no-print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 14, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 18, marginBottom: 24 }}>
       <label>Class<select value={classId} onChange={e => { setClassId(e.target.value); setSubjectId(''); setReport(null); }} style={{ display: 'block', width: '100%', marginTop: 6, padding: 10, border: '1px solid #cbd5e1', borderRadius: 7 }}><option value="">Select class</option>{classes.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <label>Term<select value={termId} onChange={e => { setTermId(e.target.value); setReport(null); }} style={{ display: 'block', width: '100%', marginTop: 6, padding: 10, border: '1px solid #cbd5e1', borderRadius: 7 }}><option value="">Select term</option>{terms.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>Term<select value={termId} onChange={e => { setTermId(e.target.value); setReport(null); }} style={{ display: 'block', width: '100%', marginTop: 6, padding: 10, border: '1px solid #cbd5e1', borderRadius: 7 }}><option value="">Select term</option><TermOptions terms={terms} /></select></label>
       <label>Exam type<select value={examType} onChange={e => setExamType(e.target.value)} style={{ display: 'block', width: '100%', marginTop: 6, padding: 10, border: '1px solid #cbd5e1', borderRadius: 7 }}><option value="">Latest result sheet</option>{EXAM_TYPE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
       <label>Subject<select value={subjectId} onChange={e => setSubjectId(e.target.value)} disabled={!classId} style={{ display: 'block', width: '100%', marginTop: 6, padding: 10, border: '1px solid #cbd5e1', borderRadius: 7 }}><option value="">Select class subject</option>{subjects.map((subject: any) => <option key={subject.id} value={subject.id}>{subject.name}{subject.code ? ` (${subject.code})` : ''}</option>)}</select></label>
       <button className="no-print" onClick={loadReport} disabled={loading || !classId || !termId || !subjectId} style={{ alignSelf: 'end', padding: 11, border: 0, borderRadius: 7, background: '#2563eb', color: '#fff', fontWeight: 700, cursor: 'pointer', opacity: loading || !classId || !termId || !subjectId ? .5 : 1 }}>{loading ? 'Loading...' : 'Generate Report'}</button>

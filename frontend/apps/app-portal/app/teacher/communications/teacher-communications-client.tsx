@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
 import { messagesApi, resultsSmsApi, teacherApi, termApi } from '@/lib/api';
+import { TermOptions } from '@/components/term-options';
 
 const unwrap = (value: any) => value?.data?.data || value?.data || value || [];
 
@@ -91,7 +92,7 @@ export default function TeacherCommunicationsPage() {
     <section className="bg-white rounded-xl border shadow-sm p-4 mb-6">
       <div className="flex flex-wrap gap-3 items-end">
         <label className="text-sm font-medium text-gray-700">Class<select value={classId} onChange={e => setClassId(e.target.value)} className="block mt-1 min-w-[180px] border rounded-lg px-3 py-2"><option value="">Select class</option>{visibleClasses.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label className="text-sm font-medium text-gray-700">Term<select value={termId} onChange={e => setTermId(e.target.value)} className="block mt-1 min-w-[180px] border rounded-lg px-3 py-2"><option value="">Select term</option>{terms.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label className="text-sm font-medium text-gray-700">Term<select value={termId} onChange={e => setTermId(e.target.value)} className="block mt-1 min-w-[180px] border rounded-lg px-3 py-2"><option value="">Select term</option><TermOptions terms={terms} /></select></label>
         <button onClick={() => send()} disabled={!eligible.length || previewLoading} className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium disabled:opacity-50">Send unresolved valid results ({eligible.length})</button>
       </div>
       <p className="text-xs text-gray-500 mt-3">Previously sent result versions are protected. Network interruptions do not create a duplicate send.</p>

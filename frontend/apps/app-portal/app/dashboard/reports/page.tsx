@@ -5,6 +5,7 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import Link from 'next/link';
 import { classApi, termApi, studentApi, publishingApi, analyticsApi, resultApi } from '@/lib/api';
 import { api } from '@/lib/api';
+import { TermOptions } from '@/components/term-options';
 
 type ReportType = 'student-report' | 'class-summary' | 'class-report-cards' | 'transcript' | 'performance' | 'class-rankings' | 'teacher-performance';
 
@@ -530,11 +531,7 @@ export default function ReportsPage() {
                 className="w-full px-3 py-2 border rounded-lg"
               >
                 <option value="">Select Term</option>
-                {terms.map((term: any) => (
-                  <option key={term.id} value={term.id}>
-                    {term.name} {term.academicYear?.name && `(${term.academicYear.name})`}
-                  </option>
-                ))}
+                <TermOptions terms={terms} />
               </select>
             </div>
 

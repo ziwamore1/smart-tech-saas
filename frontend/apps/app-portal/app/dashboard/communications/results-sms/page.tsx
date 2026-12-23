@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { resultsSmsApi, classApi, termApi } from '@/lib/api';
 import { PermissionGuard } from '@/components/permissions/PermissionGuard';
+import { formatTermLabel } from '@/lib/term-utils';
 
 const statusStyles: Record<string, string> = {
   VALID: 'bg-emerald-50 text-emerald-700', MISSING: 'bg-amber-50 text-amber-700', INVALID: 'bg-rose-50 text-rose-700',
@@ -120,7 +121,7 @@ export default function ResultsSmsPage() {
 
       {tab === 'compose' && <>
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold text-slate-950">Create Results SMS</h2><p className="text-sm text-slate-500">Only published, verified academic results are used.</p></div><div className={`rounded-full px-3 py-1 text-xs font-semibold ${settings?.smsEnabled ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{settings?.smsEnabled ? `Provider online · ${settings.smsProvider || 'configured'}` : 'SMS disabled'}</div></div>
-          <div className="grid gap-4 md:grid-cols-3"><Select label="Academic class" value={classId} onChange={(v: string) => { setClassId(v); setSelectedStudents([]); }} options={classes || []} placeholder="Select class" /><Select label="Term / assessment" value={termId} onChange={setTermId} options={terms || []} placeholder="Select assessment" /><div><label className="mb-2 block text-sm font-medium text-slate-700">Recipients</label><div className="flex rounded-xl border border-slate-200 p-1">{[['all', 'Entire class'], ['selected', 'Selected']].map(([key, label]) => <button key={key} onClick={() => setScope(key as any)} className={`flex-1 rounded-lg px-2 py-2 text-sm ${scope === key ? 'bg-indigo-600 text-white' : 'text-slate-600'}`}>{label}</button>)}</div></div></div>
+          <div className="grid gap-4 md:grid-cols-3"><Select label="Academic class" value={classId} onChange={(v: string) => { setClassId(v); setSelectedStudents([]); }} options={classes || []} placeholder="Select class" /><Select label="Term / assessment" value={termId} onChange={setTermId} options={(terms || []).map((t: any) => ({ ...t, name: formatTermLabel(t) }))} placeholder="Select assessment" /><div><label className="mb-2 block text-sm font-medium text-slate-700">Recipients</label><div className="flex rounded-xl border border-slate-200 p-1">{[['all', 'Entire class'], ['selected', 'Selected']].map(([key, label]) => <button key={key} onClick={() => setScope(key as any)} className={`flex-1 rounded-lg px-2 py-2 text-sm ${scope === key ? 'bg-indigo-600 text-white' : 'text-slate-600'}`}>{label}</button>)}</div></div></div>
         </section>
 
         {isLoading && <div className="rounded-2xl bg-white p-12 text-center text-sm text-slate-500">Loading published results and validating parent contacts...</div>}
