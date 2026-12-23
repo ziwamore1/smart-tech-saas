@@ -91,6 +91,12 @@ const COMMON_WORDS = new Set([
   'grouping', 'presenting', 'formulating', 'modelling', 'expressing', 'investigating', 'exploring',
   'identifying', 'determining', 'distinguishing', 'describing', 'finding', 'calculating', 'computing',
   'converting', 'reading', 'drawing', 'using', 'utilizing', 'applying', 'creating', 'solving', 'making',
+  'history', 'historical', 'origins', 'stone', 'age', 'zambia', 'rhodesia', 'southern', 'africa', 'being',
+  'administration', 'federation', 'chronology', 'chronologically', 'theory', 'way', 'speaking', 'struggle',
+  'mozambique', 'balkans', 'versailles', 'respect', 'humanitarian', 'scotland', 'radio', 'stations', 'lumpa',
+  'church', 'problem', 'destruction', 'national', 'leaders', 'policy', 'policies', 'democratically', 'democracy',
+  'economic', 'economics', 'challenges', 'resolution', 'epidemics', 'epidemic', 'communicable', 'principles', 'genocide',
+  'cooperating', 'issues', 'contemporary', 'peace', 'war', 'wars', 'further', 'missionary',
 ]);
 
 const extractionCache = new Map<string, Promise<ExtractedSyllabusRow[]>>();
@@ -111,6 +117,15 @@ function shiftText(value: string, delta: number) {
     return String.fromCharCode(shiftedCode);
   }).join('');
   return valid ? shifted : null;
+}
+
+function shiftMixedLegacyToken(value: string) {
+  if (value.length < 3) return null;
+  const first = value.charCodeAt(0) + 29;
+  if (first < 65 || first > 90) return null;
+  const rest = shiftText(value.slice(1), -3);
+  if (!rest || !/^[A-Za-z]+$/.test(rest)) return null;
+  return String.fromCharCode(first) + rest;
 }
 
 function formatDecoded(original: string, decoded: string) {
@@ -146,12 +161,23 @@ function decodeLegacyToken(part: string) {
   const originalIsSlashAcronym = /^[A-Z]{1,6}(?:\/[A-Z]{1,6})+$/.test(part);
   if (originalIsSlashAcronym) return part;
   let best = { text: part, score: originalScore };
+  const mixedCandidate = shiftMixedLegacyToken(part);
+  if (mixedCandidate) {
+    const mixedWords = mixedCandidate.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    if (mixedWords.every(word => COMMON_WORDS.has(word)) || /^[^A-Za-z][A-Z][A-Za-z]{3,}$/.test(part)) {
+      best = { text: mixedCandidate, score: legacyWordScore(mixedCandidate) + 20 };
+    }
+  }
   for (const delta of DECODE_DELTAS) {
     const candidate = shiftText(part, delta);
     if (!candidate) continue;
     const words = candidate.toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(/\s+/).filter(Boolean);
     if (!words.length) continue;
-    if (words.some(word => !COMMON_WORDS.has(word))) continue;
+    const encodedUppercase = delta === 29
+      && /^[A-Z]+$/.test(candidate)
+      && /[^A-Za-z]/.test(part)
+      && !/^=+\d+$/.test(part);
+    if (words.some(word => !COMMON_WORDS.has(word)) && !encodedUppercase) continue;
     const score = legacyWordScore(candidate);
     if (score > best.score + 2) {
       best = { text: delta === 29 ? candidate : formatDecoded(part, candidate), score };
@@ -192,8 +218,21 @@ function cleanSourceText(value: string | null | undefined) {
     .trim();
   text = decodeEncodedWords(text);
   text = text
+    .replace(/\bJ>K\b/g, 'THE')
+    .replace(/\bDPELD\b/gi, 'ZAMBIA')
+    .replace(/\b0XV\s+KDOD\b/gi, 'MUSHALA')
+    .replace(/\b0RINCIPLES\b/gi, 'PRINCIPLES')
+    .replace(/AD\\CE/gi, 'AD/CE')
+    .replace(/HIV=\\AIDS/gi, 'HIV/AIDS')
+    .replace(/COOPORATING/gi, 'COOPERATING')
+    .replace(/ADMINISTRATIO\s+N\b/gi, 'ADMINISTRATION')
+    .replace(/,668\(6/gi, ' ISSUES')
+    .replace(/=+(?=\d)/g, '')
+    .replace(/=+(?=-)/g, '')
+    .replace(/±/g, '-')
     .replace(/(^|\s)\$([A-Z]{2,})/g, (_match, lead, rest) => `${lead}D${rest.toLowerCase()}`)
     .replace(/(^|\s)%XPLORING\b/gi, '$1Exploring')
+    .replace(/CONTEMPORARY,?\s*ISSUES/gi, 'CONTEMPORARY ISSUES')
     .replace(/\bTRA=VEL\b/gi, 'TRAVEL')
     .replace(/\bSTOICHIOMET RY\b/gi, 'STOICHIOMETRY')
     .replace(/\b3TOICHIOMETRY\b/gi, 'STOICHIOMETRY')
@@ -216,6 +255,9 @@ function cleanSubtopic(value: string | null | undefined) {
 }
 
 function normalizeTopicForSubject(subjectName: string, row: ExtractedSyllabusRow) {
+  if (/history/i.test(subjectName)) {
+    return cleanSourceText(row.concept).toUpperCase();
+  }
   if (/biology/i.test(subjectName)) {
     const topicIndex = Number(String(row.conceptCode || '').split('.')[1]);
     if (topicIndex >= 1 && topicIndex <= BIOLOGY_TOPIC_LABELS.length) return BIOLOGY_TOPIC_LABELS[topicIndex - 1];
@@ -257,7 +299,10 @@ export function normalizeCbcSyllabusRows(rows: ExtractedSyllabusRow[], subjectNa
     let label = [...counts.entries()]
       .sort((left, right) => right[1] - left[1] || right[0].length - left[0].length)[0]?.[0];
     if (label && /chemistry/i.test(subjectName)) label = chemistryTopicLabels[key] || label;
-    if (label) canonicalConcept.set(key, label === label.toLowerCase() ? label.toUpperCase() : label);
+    if (label) {
+      if (/history/i.test(subjectName)) label = label.toUpperCase();
+      canonicalConcept.set(key, label === label.toLowerCase() ? label.toUpperCase() : label);
+    }
   }
   for (const row of rows) {
     const rawConcept = cleanSourceText(row.concept);

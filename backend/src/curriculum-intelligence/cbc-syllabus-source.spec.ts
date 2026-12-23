@@ -103,4 +103,37 @@ describe('CBC syllabus source', () => {
     ]);
     expect(rows[0].expectedStandard).toBe('Interpreted correctly');
   });
+
+  it('repairs History legacy font encodings', () => {
+    const rows = normalizeCbcSyllabusRows([
+      {
+        formNumber: 1,
+        conceptCode: '1.1.0',
+        concept: 'MEASURING TIME IN +,6725<',
+        subtopicCode: '1.1.1',
+        subtopic: 'Stone Age Sites in DPELD',
+        competencyCode: '1.1.1.1',
+        competency: 'Explain HFRQRPLF history and J>K human %(,1*',
+        learningActivities: [
+          'LIBERATION STRUGGLE IN 6287+(51 AFRICA',
+          'Countries include 0R]DPELTXH',
+          'Adamson 0XV KDOD',
+        ],
+        expectedStandard: 'CONTEMPORARY,668(6',
+        sourcePage: 10,
+        rawText: '',
+      },
+    ], 'History');
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].concept).toBe('MEASURING TIME IN HISTORY');
+    expect(rows[0].subtopic).toBe('Stone Age Sites in ZAMBIA');
+    expect(rows[0].competency).toBe('Explain economic history and THE human BEING');
+    expect(rows[0].learningActivities).toEqual([
+      'LIBERATION STRUGGLE IN SOUTHERN AFRICA',
+      'Countries include MOZAMBIQUE',
+      'Adamson MUSHALA',
+    ]);
+    expect(rows[0].expectedStandard).toBe('CONTEMPORARY ISSUES');
+  });
 });
