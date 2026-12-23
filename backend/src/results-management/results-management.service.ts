@@ -246,7 +246,7 @@ export class ResultsManagementService {
 
   async getResultSheets(
     schoolId: string,
-    filters: { status?: string; classId?: string; termId?: string; examType?: string },
+    filters: { status?: string; classId?: string; termId?: string; academicYearId?: string; examType?: string },
   ) {
     const targetTermId = filters.termId;
     const examType = normalizeExamType(filters.examType);
@@ -311,6 +311,7 @@ export class ResultsManagementService {
     if (filters.status) where.status = filters.status;
     if (filters.classId) where.classId = filters.classId;
     if (filters.termId) where.termId = filters.termId;
+    if (filters.academicYearId) where.term = { academicYearId: filters.academicYearId };
     if (filters.examType) where.examType = normalizeExamType(filters.examType);
 
     let sheets = await this.prisma.resultSheet.findMany({
@@ -356,7 +357,7 @@ export class ResultsManagementService {
         where: { id: targetTermId },
         include: { academicYear: { select: { id: true } } },
       });
-      if (term && term.academicYear) {
+      if (term && term.academicYear && (!filters.academicYearId || term.academicYear.id === filters.academicYearId)) {
         const totalStudents = await this.prisma.enrollment.count({
           where: { classId: filters.classId, academicYearId: term.academicYear.id, status: 'ACTIVE', student: { status: 'ACTIVE' } },
         });

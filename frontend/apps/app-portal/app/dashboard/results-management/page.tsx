@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth-context';
 import { EXAM_TYPE_OPTIONS, examTypeLabel } from '@/lib/exam-types';
 import { TermOptions } from '@/components/term-options';
+import { formatTermLabel } from '@/lib/term-utils';
 
 const STATUS_STYLES: Record<string, { bg: string; color: string }> = {
   DRAFT: { bg: '#f3f4f6', color: '#6b7280' },
@@ -20,6 +21,7 @@ export default function ResultsManagementPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [filterClass, setFilterClass] = useState('');
+  const [filterAcademicYear, setFilterAcademicYear] = useState('');
   const [filterTerm, setFilterTerm] = useState('');
   const [filterExamType, setFilterExamType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -68,10 +70,11 @@ export default function ResultsManagementPage() {
   const academicYears = useMemo(() => Array.isArray(academicYearsData) ? academicYearsData : [], [academicYearsData]);
 
   const { data: sheetsData, isLoading: sheetsLoading } = useQuery({
-    queryKey: ['result-sheets', filterClass, filterTerm, filterExamType, filterStatus, searchQuery],
+    queryKey: ['result-sheets', filterClass, filterAcademicYear, filterTerm, filterExamType, filterStatus, searchQuery],
     queryFn: async () => {
       const params: Record<string, string> = {};
       if (filterClass) params.classId = filterClass;
+      if (filterAcademicYear) params.academicYearId = filterAcademicYear;
       if (filterTerm) params.termId = filterTerm;
       if (filterExamType) params.examType = filterExamType;
       if (filterStatus) params.status = filterStatus;
@@ -89,7 +92,7 @@ export default function ResultsManagementPage() {
       queryClient.invalidateQueries({ queryKey: ['result-sheets'] });
       queryClient.refetchQueries({ queryKey: ['result-sheets'] });
       setShowCreateModal(false);
-      setCreateForm({ classId: '', termId: '', examType: 'Exam', academicYearId: '', title: '' });
+      setCreateForm({ classId: '', termId: '', examType: 'END_TERM', academicYearId: '', title: '' });
       toast.success('Result sheet created successfully');
     },
     onError: (err: any) => {
@@ -222,6 +225,25 @@ export default function ResultsManagementPage() {
           </select>
         </div>
         <div style={{ flex: '1', minWidth: '160px' }}>
+          <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: '#6b7280', marginBottom: '6px' }}>Academic Year</label>
+          <select
+            value={filterAcademicYear}
+            onChange={e => {
+              setFilterAcademicYear(e.target.value);
+              setFilterTerm('');
+            }}
+            style={{
+              width: '100%', padding: '10px 14px', fontSize: '14px',
+              border: '1px solid #e8ddd0', borderRadius: '8px', background: '#fefcf9'
+            }}
+          >
+            <option value="">All Academic Years</option>
+            {academicYears.map((year: any) => (
+              <option key={year.id} value={year.id}>{year.name} {year.isCurrent ? '(Current)' : ''}</option>
+            ))}
+          </select>
+        </div>
+        <div style={{ flex: '1', minWidth: '160px' }}>
           <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: '#6b7280', marginBottom: '6px' }}>Term</label>
           <select
             value={filterTerm}
@@ -232,7 +254,7 @@ export default function ResultsManagementPage() {
             }}
           >
             <option value="">All Terms</option>
-            <TermOptions terms={terms} />
+            <TermOptions terms={terms} academicYearId={filterAcademicYear} />
           </select>
         </div>
         <div style={{ flex: '1', minWidth: '140px' }}>
@@ -347,7 +369,7 @@ export default function ResultsManagementPage() {
                     >
                       <td style={{ padding: '14px 20px', fontWeight: 600, color: '#1f2937' }}>{sheet.title || `${sheet.class?.name || ''} ${examTypeLabel(sheet.examType) || ''}`}</td>
                       <td style={{ padding: '14px 20px', color: '#374151' }}>{sheet.class?.name || '-'}</td>
-                      <td style={{ padding: '14px 20px', color: '#374151' }}>{sheet.term?.name || '-'}</td>
+                      <td style={{ padding: '14px 20px', color: '#374151' }}>{sheet.term ? formatTermLabel(sheet.term) : '-'}</td>
                       <td style={{ padding: '14px 20px', color: '#374151' }}>{examTypeLabel(sheet.examType) || '-'}</td>
                       <td style={{ padding: '14px 20px' }}>
                         <span style={{
@@ -408,7 +430,7 @@ export default function ResultsManagementPage() {
                                   onMouseEnter={e => e.currentTarget.style.background = '#f5efe8'}
                                   onMouseLeave={e => e.currentTarget.style.background = 'none'}
                                 >
-                                   <i className={`fa ${pendingAction?.id === sheet.id && pendingAction.action === 'submit' ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction.action === 'submit' ? 'Submitting...' : 'Submit'}
+                                   <i className={`fa ${pendingAction?.id === sheet.id && pendingAction?.action === 'submit' ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction?.action === 'submit' ? 'Submitting...' : 'Submit'}
                                 </button>
                               )}
                               {sheet.status === 'SUBMITTED' && (
@@ -419,7 +441,7 @@ export default function ResultsManagementPage() {
                                   onMouseEnter={e => e.currentTarget.style.background = '#f5efe8'}
                                   onMouseLeave={e => e.currentTarget.style.background = 'none'}
                                 >
-                                   <i className={`fa ${pendingAction?.id === sheet.id && pendingAction.action === 'verify' ? 'fa-spinner fa-spin' : 'fa-check-circle'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction.action === 'verify' ? 'Verifying...' : 'Verify'}
+                                   <i className={`fa ${pendingAction?.id === sheet.id && pendingAction?.action === 'verify' ? 'fa-spinner fa-spin' : 'fa-check-circle'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction?.action === 'verify' ? 'Verifying...' : 'Verify'}
                                 </button>
                               )}
                               {sheet.status === 'VERIFIED' && (
@@ -431,7 +453,7 @@ export default function ResultsManagementPage() {
                                     onMouseEnter={e => e.currentTarget.style.background = '#f5efe8'}
                                     onMouseLeave={e => e.currentTarget.style.background = 'none'}
                                   >
-                                     <i className={`fa ${pendingAction?.id === sheet.id && pendingAction.action === 'publish' ? 'fa-spinner fa-spin' : 'fa-globe'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction.action === 'publish' ? 'Publishing...' : 'Publish'}
+                                     <i className={`fa ${pendingAction?.id === sheet.id && pendingAction?.action === 'publish' ? 'fa-spinner fa-spin' : 'fa-globe'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction?.action === 'publish' ? 'Publishing...' : 'Publish'}
                                   </button>
                                   <button
                                      onClick={() => runStatusAction(sheet.id, 'lock')}
@@ -440,7 +462,7 @@ export default function ResultsManagementPage() {
                                     onMouseEnter={e => e.currentTarget.style.background = '#f5efe8'}
                                     onMouseLeave={e => e.currentTarget.style.background = 'none'}
                                   >
-                                     <i className={`fa ${pendingAction?.id === sheet.id && pendingAction.action === 'lock' ? 'fa-spinner fa-spin' : 'fa-lock'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction.action === 'lock' ? 'Locking...' : 'Lock'}
+                                     <i className={`fa ${pendingAction?.id === sheet.id && pendingAction?.action === 'lock' ? 'fa-spinner fa-spin' : 'fa-lock'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction?.action === 'lock' ? 'Locking...' : 'Lock'}
                                   </button>
                                 </>
                               )}
@@ -452,7 +474,7 @@ export default function ResultsManagementPage() {
                                   onMouseEnter={e => e.currentTarget.style.background = '#f5efe8'}
                                   onMouseLeave={e => e.currentTarget.style.background = 'none'}
                                 >
-                                   <i className={`fa ${pendingAction?.id === sheet.id && pendingAction.action === 'unlock' ? 'fa-spinner fa-spin' : 'fa-unlock'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction.action === 'unlock' ? 'Unlocking...' : 'Unlock'}
+                                   <i className={`fa ${pendingAction?.id === sheet.id && pendingAction?.action === 'unlock' ? 'fa-spinner fa-spin' : 'fa-unlock'}`} style={{ marginRight: '8px', width: '16px' }}></i>{pendingAction?.id === sheet.id && pendingAction?.action === 'unlock' ? 'Unlocking...' : 'Unlock'}
                                 </button>
                               )}
                               <a
@@ -553,7 +575,7 @@ export default function ResultsManagementPage() {
                   }}
                 >
                   <option value="">Select Term</option>
-                  <TermOptions terms={filteredTerms} />
+                  <TermOptions terms={filteredTerms} academicYearId={createForm.academicYearId || currentAcYear?.id} />
                 </select>
               </div>
 

@@ -44,6 +44,7 @@ export class ResultsManagementController {
     @Query('status') status: string,
     @Query('classId') classId: string,
     @Query('termId') termId: string,
+    @Query('academicYearId') academicYearId: string,
     @Query('examType') examType: string,
     @Request() req,
   ) {
@@ -51,6 +52,7 @@ export class ResultsManagementController {
       status,
       classId,
       termId,
+      academicYearId,
       examType,
     });
     return { data, message: 'Result sheets retrieved successfully' };

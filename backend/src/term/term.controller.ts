@@ -38,8 +38,8 @@ export class TermController {
 
   @Get(':academicYearId')
   @Roles('Director')
-  findAllByYear(@Param('academicYearId') academicYearId: string) {
-    return this.termService.findAll(academicYearId);
+  findAllByYear(@Param('academicYearId') academicYearId: string, @Req() req: any) {
+    return this.termService.findAll(academicYearId, req.user.schoolId);
   }
 
   @Patch(':id')

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { teacherApi, studentApi, termApi, enrollmentApi, academicYearApi } from '@/lib/api';
 import { socket } from '@/lib/socket';
+import { formatTermLabel } from '@/lib/term-utils';
 
 export default function EnrollmentsPage() {
   const { user, isClassTeacher } = useAuth();
@@ -237,7 +238,7 @@ export default function EnrollmentsPage() {
         <div className="mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
           <div className="flex flex-wrap gap-4 text-sm">
             <div><span className="font-medium text-gray-600">Academic Year:</span> <span className="font-semibold text-blue-700">{currentAcademicYear?.name || currentAcademicYear?.year || 'Loading...'}</span></div>
-            <div><span className="font-medium text-gray-600">Current Term:</span> <span className="font-semibold text-blue-700">{currentTerm?.name || 'Loading...'}</span></div>
+            <div><span className="font-medium text-gray-600">Current Term:</span> <span className="font-semibold text-blue-700">{currentTerm ? formatTermLabel(currentTerm) : 'Loading...'}</span></div>
             <div><span className="font-medium text-gray-600">Enrolling Into:</span> <span className="font-semibold text-blue-700">{selectedClassObj?.name || 'Select a class'}</span></div>
           </div>
         </div>
@@ -521,7 +522,7 @@ export default function EnrollmentsPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-2">Term</label>
                     <input
                       type="text"
-                      value={currentTerm?.name || 'Current Term'}
+                      value={currentTerm ? formatTermLabel(currentTerm) : 'Current Term'}
                       disabled
                       className="w-full px-3 py-2 border rounded-lg bg-gray-50"
                     />
@@ -554,7 +555,7 @@ export default function EnrollmentsPage() {
         <ul className="text-sm text-blue-700 space-y-1">
           <li>• Students will be enrolled in: <strong>{selectedClassObj?.name || 'Select a class'}</strong></li>
           <li>• Current Academic Year: <strong>{currentAcademicYear?.name || 'Not set'}</strong></li>
-          <li>• Current Term: <strong>{currentTerm?.name || 'Not set'}</strong></li>
+          <li>• Current Term: <strong>{currentTerm ? formatTermLabel(currentTerm) : 'Not set'}</strong></li>
           <li>• Enrolled students will appear in the class list immediately</li>
         </ul>
       </div>

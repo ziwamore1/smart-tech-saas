@@ -1,5 +1,5 @@
 // src/term/term.service.ts
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -12,14 +12,38 @@ export class TermService {
     });
 
     if (!academicYear || academicYear.schoolId !== schoolId) {
-      throw new Error('Invalid academic year');
+      throw new BadRequestException('Invalid academic year');
+    }
+
+    const startDate = new Date(data.startDate);
+    const endDate = new Date(data.endDate);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      throw new BadRequestException('Invalid term dates');
+    }
+    if (endDate < startDate) {
+      throw new BadRequestException('Term end date must be after start date');
+    }
+
+    const name = String(data.name || '').trim();
+    if (!name) {
+      throw new BadRequestException('Term name is required');
+    }
+
+    const existingTerm = await this.prisma.term.findFirst({
+      where: {
+        academicYearId: data.academicYearId,
+        name: { equals: name, mode: 'insensitive' },
+      },
+    });
+    if (existingTerm) {
+      throw new BadRequestException('A term with this name already exists for the academic year');
     }
 
     return this.prisma.term.create({
       data: {
-        name: data.name,
-        startDate: new Date(data.startDate),
-        endDate: new Date(data.endDate),
+        name,
+        startDate,
+        endDate,
         academicYearId: data.academicYearId,
       },
     });
@@ -36,13 +60,14 @@ export class TermService {
         academicYear: { schoolId },
       },
       include: { academicYear: true },
+      orderBy: { startDate: 'desc' },
     });
     return term;
   }
 
-  async findAll(academicYearId: string) {
+  async findAll(academicYearId: string, schoolId: string) {
     return this.prisma.term.findMany({
-      where: { academicYearId },
+      where: { academicYearId, academicYear: { schoolId } },
       orderBy: { startDate: 'asc' },
     });
   }
@@ -65,14 +90,50 @@ export class TermService {
   }
 
   async update(id: string, data: any, schoolId: string) {
-    await this.findOne(id, schoolId);
+    const existing = await this.findOne(id, schoolId);
+    const academicYearId = data.academicYearId || existing.academicYearId;
+
+    if (academicYearId !== existing.academicYearId) {
+      const academicYear = await this.prisma.academicYear.findUnique({ where: { id: academicYearId } });
+      if (!academicYear || academicYear.schoolId !== schoolId) {
+        throw new BadRequestException('Invalid academic year');
+      }
+    }
+
+    const name = data.name !== undefined ? String(data.name || '').trim() : existing.name;
+    if (!name) {
+      throw new BadRequestException('Term name is required');
+    }
+
+    const startDate = data.startDate ? new Date(data.startDate) : existing.startDate;
+    const endDate = data.endDate ? new Date(data.endDate) : existing.endDate;
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      throw new BadRequestException('Invalid term dates');
+    }
+    if (endDate < startDate) {
+      throw new BadRequestException('Term end date must be after start date');
+    }
+
+    const duplicate = await this.prisma.term.findFirst({
+      where: {
+        academicYearId,
+        name: { equals: name, mode: 'insensitive' },
+        NOT: { id },
+      },
+    });
+    if (duplicate) {
+      throw new BadRequestException('A term with this name already exists for the academic year');
+    }
+
     return this.prisma.term.update({
       where: { id },
       data: {
-        ...(data.name && { name: data.name }),
-        ...(data.startDate && { startDate: new Date(data.startDate) }),
-        ...(data.endDate && { endDate: new Date(data.endDate) }),
+        name,
+        startDate,
+        endDate,
+        academicYearId,
       },
+      include: { academicYear: true },
     });
   }
 
@@ -88,20 +149,23 @@ export class TermService {
     });
 
     if (!term) {
-      throw new Error('Term not found');
+      throw new NotFoundException('Term not found');
     }
 
     if (term.academicYear.schoolId !== schoolId)
-      throw new Error('Access denied');
+      throw new ForbiddenException('Access denied');
 
-    await this.prisma.term.updateMany({
-      where: { academicYearId: term.academicYearId },
-      data: { isCurrent: false },
-    });
+    return this.prisma.$transaction(async tx => {
+      await tx.term.updateMany({
+        where: { academicYear: { schoolId } },
+        data: { isCurrent: false },
+      });
 
-    return this.prisma.term.update({
-      where: { id },
-      data: { isCurrent: true },
+      return tx.term.update({
+        where: { id },
+        data: { isCurrent: true },
+        include: { academicYear: true },
+      });
     });
   }
 

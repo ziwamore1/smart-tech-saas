@@ -12,6 +12,7 @@ import { useSchoolSocket } from '@/lib/use-school-socket';
 import { mergeLiveActivities } from '@/lib/live-results';
 import SchoolPerformanceOverview from '@/components/dashboard/SchoolPerformanceOverview';
 import { TermOptions } from '@/components/term-options';
+import { formatTermLabel } from '@/lib/term-utils';
 
 export default function DashboardPage() {
   const { user, allRoles, isSuperAdmin, isPureSuperAdmin, isDirector } = useAuth();
@@ -123,7 +124,7 @@ export default function DashboardPage() {
       setLiveActivities((current) => mergeLiveActivities(current, results));
       return results;
     },
-    enabled: !!canViewLive && !!user?.schoolId && !!currentTerm?.id,
+    enabled: !!canViewLive && !!user?.schoolId && !!(selectedTermId || currentTerm?.id),
     refetchInterval: 30000,
   });
 
@@ -604,7 +605,7 @@ export default function DashboardPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                 <span style={{ fontSize: '13px', color: '#6b7280' }}>Selected Term</span>
                 <span style={{ fontSize: '13px', fontWeight: 600, color: '#1f2937' }}>
-                  {selectedTerm?.name || currentTerm?.name || 'Not Set'}
+                  {selectedTerm ? formatTermLabel(selectedTerm) : currentTerm ? formatTermLabel(currentTerm) : 'Not Set'}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
