@@ -29,9 +29,31 @@ const COLUMN_NAMES = [
   ['concepts', 'topic'],
   ['sub-topics', 'sub-topic', 'subtopics', 'subtopic'],
   ['competences', 'specific competences', 'specific'],
-  ['learning activities'],
+  ['learning activities', 'suggested activities'],
   ['expected standard', 'expected', 'standard'],
 ];
+
+const COLUMN_TOLERANCE = 48;
+const COMPETENCE_CODE = String.raw`\d+(?:\.\d+){3,}`;
+const COMPETENCE_ITEM_PATTERN = new RegExp(String.raw`^${COMPETENCE_CODE}\.?(?:$|\s|[A-Za-z])`);
+const COMPETENCE_MATCH_PATTERN = new RegExp(String.raw`^(${COMPETENCE_CODE})\.?\s*(.*)$`);
+
+function normalizeHeader(value: string) {
+  return value.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+}
+
+const COLUMN_HEADER_LABELS = new Set(COLUMN_NAMES.flat().map(normalizeHeader));
+
+function isColumnHeaderText(value: string) {
+  return COLUMN_HEADER_LABELS.has(normalizeHeader(value));
+}
+
+function isPageFurnitureText(value: string) {
+  const normalized = value.replace(/\s+/g, ' ').trim();
+  return /^Ordinary Level Secondary Education$/i.test(normalized)
+    || /^FORM\s+\d+\s*[-–]\s*\d+$/i.test(normalized)
+    || /^[A-Za-z][A-Za-z\s]{2,}Syllabus$/i.test(normalized);
+}
 
 function decodeLegacyText(value: string) {
   const decodePlus29 = (text: string) => [...text].map(char => {
@@ -118,7 +140,6 @@ function cellActivities(items: any[], start: number, end: number) {
 }
 
 function headerPositions(items: any[]) {
-  const normalizeHeader = (value: string) => value.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
   const found = COLUMN_NAMES.map((names, index) => {
     const candidates = items.map(item => {
       const value = normalizeHeader(item.text);
@@ -168,11 +189,19 @@ export async function extractStructuredSyllabusRows(filePath: string): Promise<E
     const headers = detectedHeaders || defaultHeaders;
     if (!headers) continue;
 
-    const columns = headers.map((header, index) => rawItems
-      .filter(item => Math.abs(item.column - header) <= 38 || (index === 4 && item.column >= header - 55))
+    const view = page.view || [0, 0, 595, 842];
+    const pageWidth = Number(view[2]) - Number(view[0]);
+    const pageHeight = Number(view[3]) - Number(view[1]);
+    const isPageNumberItem = (item: { text: string; position: number }) => /^\d{1,3}$/.test(item.text)
+      && (rotatedTable ? item.position > pageWidth * 0.88 : item.position > -pageHeight * 0.09);
+    const cellItems = rawItems.filter(item => !isColumnHeaderText(item.text)
+      && !isPageFurnitureText(item.text)
+      && !isPageNumberItem(item));
+    const columns = headers.map((header, index) => cellItems
+      .filter(item => Math.abs(item.column - header) <= COLUMN_TOLERANCE || (index === 4 && item.column >= header - 55))
       .map(item => ({ position: item.position, text: item.text, rawText: item.rawText })));
     const competenceItems = columns[2]
-      .filter(item => /^\d+(?:\.\d+){3,}\.?(?:\s+.*)?$/.test(item.text))
+      .filter(item => COMPETENCE_ITEM_PATTERN.test(item.text))
       .sort((a, b) => a.position - b.position);
 
     if (previousRow && columns[3].length && columns[4].length) {
@@ -187,7 +216,7 @@ export async function extractStructuredSyllabusRows(filePath: string): Promise<E
     for (let index = 0; index < competenceItems.length; index += 1) {
       const competenceStart = competenceItems[index].position;
       const nextStart = competenceItems[index + 1]?.position ?? Number.POSITIVE_INFINITY;
-      const competenceMatch = competenceItems[index].text.match(/^(\d+(?:\.\d+){3,})\.?(?:\s+(.+))?$/);
+      const competenceMatch = competenceItems[index].text.match(COMPETENCE_MATCH_PATTERN);
       if (!competenceMatch) continue;
       const competencyCode = competenceMatch[1];
       const codeParts = competencyCode.split('.');

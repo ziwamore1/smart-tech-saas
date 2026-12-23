@@ -70,4 +70,37 @@ describe('CBC syllabus source', () => {
 
     expect(rows.map(row => row.concept)).toEqual(['THERMOCHEMISTRY', 'ENVIRONMENTAL CHEMISTRY']);
   });
+
+  it('repairs Mathematics decoding and extraction artefacts', () => {
+    const rows = normalizeCbcSyllabusRows([
+      {
+        formNumber: 2,
+        conceptCode: '2.6.0',
+        concept: 'TRA=VEL *5$3+6',
+        subtopicCode: '2.6.1',
+        subtopic: 'Distance time Graphs',
+        competencyCode: '2.6.1.1',
+        competency: 'Interpret travel graphs',
+        learningActivities: [
+          '$ISTINGUISHING and coe൶cients',
+          '%XPLORING matrices',
+          '$ETERMINING the circumference =ʌ',
+          'Exploring probability in real-life situations tra৽c jam',
+        ],
+        expectedStandard: 'Interpreted correctly ሻ׫ሺ',
+        sourcePage: 12,
+        rawText: '',
+      },
+    ], 'Mathematics I');
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].concept).toBe('TRAVEL GRAPHS');
+    expect(rows[0].learningActivities).toEqual([
+      'Distinguishing and coefficients',
+      'Exploring matrices',
+      'Determining the circumference',
+      'Exploring probability in real-life situations traffic jam',
+    ]);
+    expect(rows[0].expectedStandard).toBe('Interpreted correctly');
+  });
 });

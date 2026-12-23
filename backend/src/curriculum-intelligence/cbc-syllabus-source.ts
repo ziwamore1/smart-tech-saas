@@ -71,6 +71,26 @@ const COMMON_WORDS = new Set([
   'polymer', 'polymers', 'macromolecules', 'monomers', 'plastics', 'alcohol', 'alcohols', 'carboxylic',
   'hydrocarbon', 'hydrocarbons', 'allotropes', 'allotrope', 'isotopes', 'isotope', 'limestone',
   'quicklime', 'electrochemistry', 'electrolysis', 'electrodes', 'electrode',
+  'algebra', 'angles', 'anticlockwise', 'applied', 'appropriately', 'approximation', 'approximations',
+  'area', 'arrangement', 'circle', 'cones', 'cone', 'contexts', 'correctly', 'data', 'depression',
+  'dimensional', 'dimensions', 'environment', 'equation', 'equations', 'estimations', 'exceeded',
+  'expressions', 'fractions', 'frustum', 'function', 'functions', 'games', 'gradients', 'graphs', 'graph',
+  'irregular', 'life', 'matrices', 'matrix', 'measures', 'multiplication', 'polygons', 'polygon',
+  'possibilities', 'practically', 'problems', 'relations', 'relative', 'rotation', 'rule', 'simulations',
+  'situations', 'tax', 'technology', 'tendency', 'theorem', 'transformations', 'triangles', 'variable',
+  'variation', 'variations', 'solve', 'solving', 'estimate', 'estimates', 'estimation', 'radius', 'diameter',
+  'chord', 'sector', 'segment', 'circumference', 'symmetry', 'rotational', 'reflectional', 'reflection',
+  'travel', 'distance', 'velocity', 'acceleration', 'retardation', 'deceleration', 'speed', 'volume',
+  'surface', 'perimeter', 'statistics', 'cumulative', 'frequency', 'dispersion', 'interquartile', 'quartile',
+  'median', 'mode', 'mean', 'variance', 'deviation', 'standard', 'bearings', 'bearing', 'compass', 'scale',
+  'drawing', 'activities', 'constructions', 'construction', 'loci', 'locus', 'similarity', 'congruence', 'congruent',
+  'similar', 'arc', 'arcs', 'prism', 'cylinder', 'pyramid', 'vertex', 'vertices', 'edge', 'edges', 'face',
+  'faces', 'nets', 'net', 'indices', 'index', 'notation', 'quadratic', 'inequations', 'inequalities',
+  'programming', 'linear', 'vectors', 'vector', 'probability', 'trigonometry', 'cumulative', 'logarithmic',
+  'exponential', 'interpreting', 'representing', 'constructing', 'plotting', 'sketching', 'simplifying',
+  'grouping', 'presenting', 'formulating', 'modelling', 'expressing', 'investigating', 'exploring',
+  'identifying', 'determining', 'distinguishing', 'describing', 'finding', 'calculating', 'computing',
+  'converting', 'reading', 'drawing', 'using', 'utilizing', 'applying', 'creating', 'solving', 'making',
 ]);
 
 const extractionCache = new Map<string, Promise<ExtractedSyllabusRow[]>>();
@@ -80,11 +100,17 @@ function slug(value: string | null | undefined) {
 }
 
 function shiftText(value: string, delta: number) {
-  return [...value].map(char => {
+  let valid = true;
+  const shifted = [...value].map(char => {
     const code = char.charCodeAt(0);
-    const shifted = code + delta;
-    return code >= 32 && code <= 126 && shifted >= 32 && shifted <= 126 ? String.fromCharCode(shifted) : char;
+    const shiftedCode = code + delta;
+    if (code < 32 || code > 126 || shiftedCode < 32 || shiftedCode > 126) {
+      valid = false;
+      return char;
+    }
+    return String.fromCharCode(shiftedCode);
   }).join('');
+  return valid ? shifted : null;
 }
 
 function formatDecoded(original: string, decoded: string) {
@@ -117,17 +143,19 @@ function legacyWordScore(value: string) {
 function decodeLegacyToken(part: string) {
   const originalScore = legacyWordScore(part);
   const hasSymbol = /[^A-Za-z]/.test(part);
-  const originalIsShortUppercaseWord = !hasSymbol && part === part.toUpperCase() && part.length <= 5;
   const originalIsSlashAcronym = /^[A-Z]{1,6}(?:\/[A-Z]{1,6})+$/.test(part);
-  if (originalIsShortUppercaseWord || originalIsSlashAcronym) return part;
+  if (originalIsSlashAcronym) return part;
   let best = { text: part, score: originalScore };
   for (const delta of DECODE_DELTAS) {
     const candidate = shiftText(part, delta);
+    if (!candidate) continue;
     const words = candidate.toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(/\s+/).filter(Boolean);
     if (!words.length) continue;
-    if (!hasSymbol && words.some(word => !COMMON_WORDS.has(word))) continue;
+    if (words.some(word => !COMMON_WORDS.has(word))) continue;
     const score = legacyWordScore(candidate);
-    if (score > best.score + 2) best = { text: formatDecoded(part, candidate), score };
+    if (score > best.score + 2) {
+      best = { text: delta === 29 ? candidate : formatDecoded(part, candidate), score };
+    }
   }
   return best.text;
 }
@@ -150,11 +178,13 @@ function cleanSourceText(value: string | null | undefined) {
     .replace(/[]/g, ' ')
     .replace(/[\u0000-\u001f]+/g, ' ')
     .replace(/[൵ৼ]/g, 'ff')
+    .replace(/[൶৽]/g, 'ffi')
     .replace(/¿/g, 'fi')
     .replace(/À/g, 'fl')
     .replace(/¶/g, "'")
     .replace(/ĺ/g, ' -> ')
-    .replace(/[«⿡]/g, '')
+    .replace(/[«⿡ሻ׫ሺ]/g, '')
+    .replace(/=+\s*[ʌ]/g, '')
     .replace(/\s*(?:(?:[.·…]\s*){3,})\d+\s*$/g, '')
     .replace(/^[•x](?:=)?\s*/i, '')
     .replace(/\s+[•x](?:=)?\s*$/i, '')
@@ -162,12 +192,16 @@ function cleanSourceText(value: string | null | undefined) {
     .trim();
   text = decodeEncodedWords(text);
   text = text
+    .replace(/(^|\s)\$([A-Z]{2,})/g, (_match, lead, rest) => `${lead}D${rest.toLowerCase()}`)
+    .replace(/(^|\s)%XPLORING\b/gi, '$1Exploring')
+    .replace(/\bTRA=VEL\b/gi, 'TRAVEL')
     .replace(/\bSTOICHIOMET RY\b/gi, 'STOICHIOMETRY')
     .replace(/\b3TOICHIOMETRY\b/gi, 'STOICHIOMETRY')
     .replace(/\bThermochemi cal\b/gi, 'Thermochemical')
     .replace(/(^|\s)=+(?=\s|[A-Za-z])/g, '$1')
+    .replace(/(^|\s)\[(?=\s)/g, '$1')
     .replace(/([A-Za-z])=+(?=[A-Za-z])/g, '$1 ')
-    .replace(/=+(?=\s|$)/g, '')
+    .replace(/=+(?=\s|$|[,.;:!?])/g, '')
     .replace(/^\d+(?:\s*\.\s*\d+)+\s*/, '')
     .replace(/\s+([,.;:!?])/g, '$1')
     .replace(/\s+/g, ' ')
@@ -245,7 +279,9 @@ export function normalizeCbcSyllabusRows(rows: ExtractedSyllabusRow[], subjectNa
       concept,
       subtopic,
       competency,
-      learningActivities: (Array.isArray(row.learningActivities) ? row.learningActivities : []).map(cleanSourceText).filter(Boolean),
+      learningActivities: (Array.isArray(row.learningActivities) ? row.learningActivities : [])
+        .map(cleanSourceText)
+        .filter(text => text && !/^(?:learning|suggested)?\s*activities$/i.test(text)),
       expectedStandard: row.expectedStandard ? cleanSourceText(row.expectedStandard) : undefined,
       formNumber: formNumber && formNumber >= 1 && formNumber <= 4 ? formNumber : undefined,
     });
