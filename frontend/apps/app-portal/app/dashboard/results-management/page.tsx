@@ -18,7 +18,7 @@ const STATUS_STYLES: Record<string, { bg: string; color: string }> = {
 };
 
 export default function ResultsManagementPage() {
-  const { user } = useAuth();
+  const { user, allRoles } = useAuth();
   const queryClient = useQueryClient();
   const [filterClass, setFilterClass] = useState('');
   const [filterAcademicYear, setFilterAcademicYear] = useState('');
@@ -30,6 +30,10 @@ export default function ResultsManagementPage() {
   const [createForm, setCreateForm] = useState({ classId: '', termId: '', examType: 'END_TERM', academicYearId: '', title: '' });
   const [actionMenu, setActionMenu] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<{ id: string; action: string } | null>(null);
+  const [showCleanupModal, setShowCleanupModal] = useState(false);
+  const [cleanupForm, setCleanupForm] = useState({ academicYearId: '', termId: '', classId: '', examType: 'END_TERM' });
+  const [cleanupPreview, setCleanupPreview] = useState<any>(null);
+  const [cleanupConfirmed, setCleanupConfirmed] = useState(false);
 
   const { data: classesData } = useQuery({
     queryKey: ['classes'],
@@ -119,6 +123,34 @@ export default function ResultsManagementPage() {
     },
   });
 
+  const cleanupPreviewMutation = useMutation({
+    mutationFn: (data: typeof cleanupForm) => api.post('/results-management/sheets/cleanup-preview', data),
+    onSuccess: (response: any) => {
+      setCleanupPreview(response.data?.data || response.data);
+      setCleanupConfirmed(false);
+    },
+    onError: (err: any) => {
+      setCleanupPreview(null);
+      toast.error(err?.response?.data?.message || 'Unable to preview the cleanup');
+    },
+  });
+
+  const cleanupMutation = useMutation({
+    mutationFn: (data: typeof cleanupForm) => api.post('/results-management/sheets/cleanup', { ...data, confirm: true }),
+    onSuccess: (response: any) => {
+      queryClient.invalidateQueries({ queryKey: ['result-sheets'] });
+      queryClient.invalidateQueries({ queryKey: ['view-results-sheet'] });
+      queryClient.invalidateQueries({ queryKey: ['view-results-students'] });
+      setShowCleanupModal(false);
+      setCleanupPreview(null);
+      setCleanupConfirmed(false);
+      toast.success(response.data?.message || 'Wrong-year result records removed');
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || 'Unable to remove the wrong-year results');
+    },
+  });
+
   const runStatusAction = (id: string, action: string) => {
     if (updateStatusMutation.isPending) return;
     setPendingAction({ id, action });
@@ -147,6 +179,7 @@ export default function ResultsManagementPage() {
   }, [currentAcYear, terms]);
 
   const examTypes = EXAM_TYPE_OPTIONS;
+  const canCleanup = allRoles.some(role => ['superadmin', 'director', 'deputydirector', 'headteacher'].includes(String(role).toLowerCase().replace(/[^a-z]/g, '')));
 
   return (
     <div>
@@ -158,6 +191,25 @@ export default function ResultsManagementPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
+          {canCleanup && (
+            <button
+              onClick={() => {
+                setCleanupForm({ academicYearId: '', termId: '', classId: '', examType: 'END_TERM' });
+                setCleanupPreview(null);
+                setCleanupConfirmed(false);
+                setShowCleanupModal(true);
+              }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '8px',
+                padding: '12px 18px', background: '#991b1b', color: 'white',
+                border: 'none', borderRadius: '8px', fontSize: '14px', fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <i className="fa fa-trash"></i>
+              Clean Wrong-Year Results
+            </button>
+          )}
           <a
             href="/dashboard/results-management/view-results"
             style={{
@@ -630,6 +682,137 @@ export default function ResultsManagementPage() {
               >
                 {createSheetMutation.isPending ? 'Creating...' : 'Create Sheet'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCleanupModal && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, zIndex: 110,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: 'rgba(0,0,0,0.55)', padding: '20px'
+          }}
+          onClick={e => { if (e.target === e.currentTarget) setShowCleanupModal(false); }}
+        >
+          <div style={{ background: '#fdfaf7', borderRadius: '16px', padding: '28px', width: '100%', maxWidth: '560px', boxShadow: '0 25px 80px rgba(0,0,0,0.25)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
+              <div>
+                <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#991b1b', margin: 0 }}>Clean Wrong-Year Results</h2>
+                <p style={{ fontSize: '13px', color: '#6b7280', margin: '6px 0 0' }}>
+                  Use only for results entered into the wrong non-current academic year. This permanently removes the selected result data.
+                </p>
+              </div>
+              <button onClick={() => setShowCleanupModal(false)} style={{ background: 'none', border: 'none', fontSize: '20px', color: '#9ca3af', cursor: 'pointer' }}>
+                <i className="fa fa-times"></i>
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '20px' }}>
+              <label style={{ fontSize: '13px', fontWeight: 600, color: '#6b7280' }}>
+                Academic Year
+                <select
+                  value={cleanupForm.academicYearId}
+                  onChange={e => {
+                    setCleanupForm({ ...cleanupForm, academicYearId: e.target.value, termId: '' });
+                    setCleanupPreview(null);
+                    setCleanupConfirmed(false);
+                  }}
+                  style={{ display: 'block', width: '100%', marginTop: '6px', padding: '10px 12px', border: '1px solid #e8ddd0', borderRadius: '8px', background: '#fefcf9' }}
+                >
+                  <option value="">Select the incorrect academic year</option>
+                  {academicYears.map((year: any) => <option key={year.id} value={year.id}>{year.name} {year.isCurrent ? '(Current - protected)' : ''}</option>)}
+                </select>
+              </label>
+              <label style={{ fontSize: '13px', fontWeight: 600, color: '#6b7280' }}>
+                Term
+                <select
+                  value={cleanupForm.termId}
+                  onChange={e => {
+                    setCleanupForm({ ...cleanupForm, termId: e.target.value });
+                    setCleanupPreview(null);
+                    setCleanupConfirmed(false);
+                  }}
+                  style={{ display: 'block', width: '100%', marginTop: '6px', padding: '10px 12px', border: '1px solid #e8ddd0', borderRadius: '8px', background: '#fefcf9' }}
+                >
+                  <option value="">Select the incorrect term</option>
+                  <TermOptions terms={terms} academicYearId={cleanupForm.academicYearId} />
+                </select>
+              </label>
+              <label style={{ fontSize: '13px', fontWeight: 600, color: '#6b7280' }}>
+                Class
+                <select
+                  value={cleanupForm.classId}
+                  onChange={e => {
+                    setCleanupForm({ ...cleanupForm, classId: e.target.value });
+                    setCleanupPreview(null);
+                    setCleanupConfirmed(false);
+                  }}
+                  style={{ display: 'block', width: '100%', marginTop: '6px', padding: '10px 12px', border: '1px solid #e8ddd0', borderRadius: '8px', background: '#fefcf9' }}
+                >
+                  <option value="">Select the affected class</option>
+                  {classes.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+              <label style={{ fontSize: '13px', fontWeight: 600, color: '#6b7280' }}>
+                Exam Type
+                <select
+                  value={cleanupForm.examType}
+                  onChange={e => {
+                    setCleanupForm({ ...cleanupForm, examType: e.target.value });
+                    setCleanupPreview(null);
+                    setCleanupConfirmed(false);
+                  }}
+                  style={{ display: 'block', width: '100%', marginTop: '6px', padding: '10px 12px', border: '1px solid #e8ddd0', borderRadius: '8px', background: '#fefcf9' }}
+                >
+                  {examTypes.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {cleanupPreview && (
+              <div style={{ marginTop: '18px', padding: '14px', border: '1px solid #fecaca', borderRadius: '10px', background: '#fff1f2', color: '#7f1d1d', fontSize: '13px' }}>
+                <strong>Preview: {cleanupPreview.scope?.className} · {cleanupPreview.scope?.termName} · {cleanupPreview.scope?.academicYearName}</strong>
+                <div style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 12px' }}>
+                  <span>Computed results: {cleanupPreview.counts?.computedResults || 0}</span>
+                  <span>Legacy results: {cleanupPreview.counts?.legacyResults || 0}</span>
+                  <span>Assessment rows: {cleanupPreview.counts?.assessmentResults || 0}</span>
+                  <span>Result sheets: {cleanupPreview.scope?.sheet ? 1 : 0}</span>
+                  <span>Term summaries: {cleanupPreview.counts?.termSummaries || 0}</span>
+                  <span>Publications: {cleanupPreview.counts?.publications || 0}</span>
+                </div>
+              </div>
+            )}
+
+            {cleanupPreview && (
+              <label style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', marginTop: '16px', fontSize: '13px', color: '#7f1d1d' }}>
+                <input type="checkbox" checked={cleanupConfirmed} onChange={e => setCleanupConfirmed(e.target.checked)} style={{ marginTop: '2px' }} />
+                I confirm that this is the wrong academic year and want to permanently remove these records.
+              </label>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '22px' }}>
+              <button onClick={() => setShowCleanupModal(false)} style={{ padding: '10px 18px', border: '1px solid #e8ddd0', borderRadius: '8px', background: '#f5efe8', color: '#374151', cursor: 'pointer' }}>
+                Cancel
+              </button>
+              {!cleanupPreview ? (
+                <button
+                  onClick={() => cleanupPreviewMutation.mutate(cleanupForm)}
+                  disabled={!cleanupForm.academicYearId || !cleanupForm.termId || !cleanupForm.classId || cleanupPreviewMutation.isPending}
+                  style={{ padding: '10px 18px', border: 'none', borderRadius: '8px', background: '#991b1b', color: 'white', cursor: 'pointer', opacity: !cleanupForm.academicYearId || !cleanupForm.termId || !cleanupForm.classId ? 0.5 : 1 }}
+                >
+                  {cleanupPreviewMutation.isPending ? 'Checking...' : 'Preview Records'}
+                </button>
+              ) : (
+                <button
+                  onClick={() => cleanupMutation.mutate(cleanupForm)}
+                  disabled={!cleanupConfirmed || cleanupMutation.isPending}
+                  style={{ padding: '10px 18px', border: 'none', borderRadius: '8px', background: '#7f1d1d', color: 'white', cursor: 'pointer', opacity: !cleanupConfirmed ? 0.5 : 1 }}
+                >
+                  {cleanupMutation.isPending ? 'Removing...' : 'Permanently Remove'}
+                </button>
+              )}
             </div>
           </div>
         </div>

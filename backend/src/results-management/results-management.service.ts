@@ -2379,6 +2379,209 @@ export class ResultsManagementService {
     });
   }
 
+  private async resolveWrongResultCleanup(schoolId: string, data: {
+    academicYearId: string;
+    termId: string;
+    classId: string;
+    examType: string;
+  }) {
+    if (!data.academicYearId || !data.termId || !data.classId || !data.examType) {
+      throw new BadRequestException('Academic year, term, class, and exam type are required');
+    }
+
+    const examType = normalizeExamType(data.examType);
+    const term = await this.prisma.term.findUnique({
+      where: { id: data.termId },
+      include: { academicYear: true },
+    });
+    if (!term || term.academicYear.schoolId !== schoolId) {
+      throw new BadRequestException('Selected term does not belong to this school');
+    }
+    if (term.academicYearId !== data.academicYearId) {
+      throw new BadRequestException('Selected academic year does not match the selected term');
+    }
+    if (term.academicYear.isCurrent || term.isCurrent) {
+      throw new BadRequestException('Cleanup is restricted to a non-current academic year and term');
+    }
+
+    const classRecord = await this.prisma.class.findUnique({
+      where: { id: data.classId },
+      select: { id: true, name: true, schoolId: true },
+    });
+    if (!classRecord || classRecord.schoolId !== schoolId) {
+      throw new BadRequestException('Selected class does not belong to this school');
+    }
+
+    const enrollments = await this.prisma.enrollment.findMany({
+      where: {
+        schoolId,
+        classId: data.classId,
+        academicYearId: data.academicYearId,
+        status: 'ACTIVE',
+      },
+      select: { studentId: true },
+    });
+    const studentIds = enrollments.map(enrollment => enrollment.studentId);
+    const computedWhere: any = {
+      schoolId,
+      classId: data.classId,
+      termId: data.termId,
+      examType,
+    };
+    const legacyResultWhere: any = {
+      schoolId,
+      termId: data.termId,
+      studentId: { in: studentIds },
+    };
+    const assessmentWhere: any = {
+      classId: data.classId,
+      termId: data.termId,
+      assessmentDef: examType === 'END_TERM'
+        ? { OR: [{ examType }, { examType: null }] }
+        : { examType },
+    };
+    const sheet = await this.prisma.resultSheet.findFirst({
+      where: {
+        schoolId,
+        classId: data.classId,
+        termId: data.termId,
+        examType,
+      },
+      select: { id: true, status: true, title: true },
+    });
+
+    return {
+      schoolId,
+      academicYearId: data.academicYearId,
+      academicYearName: term.academicYear.name,
+      termId: data.termId,
+      termName: term.name,
+      classId: data.classId,
+      className: classRecord.name,
+      examType,
+      studentIds,
+      sheet,
+      computedWhere,
+      legacyResultWhere,
+      assessmentWhere,
+    };
+  }
+
+  private async getWrongResultCleanupCounts(scope: Awaited<ReturnType<ResultsManagementService['resolveWrongResultCleanup']>>, prisma: PrismaService | any = this.prisma) {
+    const [computedResults, legacyResults, assessmentResults, termSummaries, publications] = await Promise.all([
+      prisma.computedResult.count({ where: scope.computedWhere }),
+      scope.examType === 'END_TERM' ? prisma.result.count({ where: scope.legacyResultWhere }) : 0,
+      prisma.studentAssessmentResult.count({ where: scope.assessmentWhere }),
+      scope.examType === 'END_TERM'
+        ? prisma.termSummary.count({ where: { schoolId: scope.schoolId, classId: scope.classId, termId: scope.termId } })
+        : 0,
+      scope.examType === 'END_TERM'
+        ? prisma.resultPublication.count({ where: { schoolId: scope.schoolId, classId: scope.classId, termId: scope.termId } })
+        : 0,
+    ]);
+    return { computedResults, legacyResults, assessmentResults, termSummaries, publications };
+  }
+
+  async previewWrongResultCleanup(schoolId: string, data: { academicYearId: string; termId: string; classId: string; examType: string }) {
+    const scope = await this.resolveWrongResultCleanup(schoolId, data);
+    const counts = await this.getWrongResultCleanupCounts(scope);
+    return {
+      scope: {
+        academicYearId: scope.academicYearId,
+        academicYearName: scope.academicYearName,
+        termId: scope.termId,
+        termName: scope.termName,
+        classId: scope.classId,
+        className: scope.className,
+        examType: scope.examType,
+        enrolledStudents: scope.studentIds.length,
+        sheet: scope.sheet,
+      },
+      counts,
+    };
+  }
+
+  async cleanupWrongResultSheet(
+    schoolId: string,
+    userId: string,
+    data: { academicYearId: string; termId: string; classId: string; examType: string; confirm?: boolean },
+  ) {
+    if (data.confirm !== true) {
+      throw new BadRequestException('Explicit confirmation is required before deleting wrong-year results');
+    }
+
+    const scope = await this.resolveWrongResultCleanup(schoolId, data);
+    const counts = await this.getWrongResultCleanupCounts(scope);
+    const result = await this.prisma.$transaction(async tx => {
+      const computedResults = await tx.computedResult.deleteMany({ where: scope.computedWhere });
+      const legacyResults = scope.examType === 'END_TERM'
+        ? await tx.result.deleteMany({ where: scope.legacyResultWhere })
+        : { count: 0 };
+      const assessmentResults = await tx.studentAssessmentResult.deleteMany({ where: scope.assessmentWhere });
+      const termSummaries = scope.examType === 'END_TERM'
+        ? await tx.termSummary.deleteMany({
+          where: { schoolId, classId: scope.classId, termId: scope.termId },
+        })
+        : { count: 0 };
+      const publications = scope.examType === 'END_TERM'
+        ? await tx.resultPublication.deleteMany({
+          where: { schoolId, classId: scope.classId, termId: scope.termId },
+        })
+        : { count: 0 };
+      const sheets = await tx.resultSheet.deleteMany({
+        where: { schoolId, classId: scope.classId, termId: scope.termId, examType: scope.examType },
+      });
+
+      await tx.resultAuditLog.create({
+        data: {
+          schoolId,
+          action: 'CLEANED_UP',
+          entityType: 'RESULT_SHEET',
+          entityId: scope.sheet?.id || `${scope.classId}:${scope.termId}:${scope.examType}`,
+          classId: scope.classId,
+          termId: scope.termId,
+          performedBy: userId,
+          metadata: {
+            reason: 'Wrong academic-year result entry cleanup',
+            academicYearId: scope.academicYearId,
+            examType: scope.examType,
+            computedResults: computedResults.count,
+            legacyResults: legacyResults.count,
+            assessmentResults: assessmentResults.count,
+            termSummaries: termSummaries.count,
+            publications: publications.count,
+            sheets: sheets.count,
+          },
+        },
+      });
+
+      return {
+        deleted: {
+          computedResults: computedResults.count,
+          legacyResults: legacyResults.count,
+          assessmentResults: assessmentResults.count,
+          termSummaries: termSummaries.count,
+          publications: publications.count,
+          sheets: sheets.count,
+        },
+      };
+    });
+
+    return {
+      ...result,
+      scope: {
+        academicYearId: scope.academicYearId,
+        academicYearName: scope.academicYearName,
+        termId: scope.termId,
+        termName: scope.termName,
+        classId: scope.classId,
+        className: scope.className,
+        examType: scope.examType,
+      },
+      previewed: counts,
+    };
+  }
+
   async backfillAllSheetCounts(schoolId: string): Promise<{ updated: number; alreadyCorrect: number; sheets: any[] }> {
     const sheets = await this.prisma.resultSheet.findMany({
       where: { schoolId },

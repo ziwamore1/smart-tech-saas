@@ -2714,11 +2714,15 @@ export const grade7EczApi = {
 
 export const resultsManagementApi = {
   // Result Sheets
-  getSheets: (params?: { status?: string; classId?: string; termId?: string; examType?: string }) =>
+  getSheets: (params?: { status?: string; classId?: string; termId?: string; academicYearId?: string; examType?: string }) =>
     api.get('/results-management/sheets', { params }),
   getSheet: (id: string) => api.get(`/results-management/sheets/${id}`),
   createSheet: (data: { classId: string; termId: string; academicYearId: string; examType?: string; title?: string; description?: string }) =>
     api.post('/results-management/sheets', data),
+  previewWrongResultCleanup: (data: { academicYearId: string; termId: string; classId: string; examType: string }) =>
+    api.post('/results-management/sheets/cleanup-preview', data),
+  cleanupWrongResultSheet: (data: { academicYearId: string; termId: string; classId: string; examType: string; confirm: true }) =>
+    api.post('/results-management/sheets/cleanup', data),
   getSheetStudents: (id: string) => api.get(`/results-management/sheets/${id}/students`),
   getSheetSubjects: (id: string) => api.get(`/results-management/sheets/${id}/subjects`),
 

@@ -58,6 +58,26 @@ export class ResultsManagementController {
     return { data, message: 'Result sheets retrieved successfully' };
   }
 
+  @Post('sheets/cleanup-preview')
+  @Roles('Director', 'Deputy Director', 'Head Teacher')
+  async previewWrongResultCleanup(
+    @Body() body: { academicYearId: string; termId: string; classId: string; examType: string },
+    @Request() req,
+  ) {
+    const data = await this.resultsManagement.previewWrongResultCleanup(req.user.schoolId, body);
+    return { data, message: 'Wrong-year result cleanup preview generated successfully' };
+  }
+
+  @Post('sheets/cleanup')
+  @Roles('Director', 'Deputy Director', 'Head Teacher')
+  async cleanupWrongResultSheet(
+    @Body() body: { academicYearId: string; termId: string; classId: string; examType: string; confirm?: boolean },
+    @Request() req,
+  ) {
+    const data = await this.resultsManagement.cleanupWrongResultSheet(req.user.schoolId, req.user.id, body);
+    return { data, message: 'Wrong-year result records removed successfully' };
+  }
+
   @Get('sheets/:id')
   @Roles('Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'HOD', 'Teacher', 'Class Teacher')
   async getSheet(@Param('id') id: string, @Request() req) {
