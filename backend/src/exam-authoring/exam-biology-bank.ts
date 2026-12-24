@@ -466,3 +466,328 @@ export const biologyBankItems: BankItem[] = [
   quick('Heredity', ['heredity', 'allele', 'recessive', 'phenotype'], 'A learner in Chipata crosses two heterozygous black guinea pigs, Bb, where black is dominant over white.', 'State the expected percentage of white offspring from this cross.', 'Twenty-five per cent, or one quarter, because only the bb genotype has the recessive white phenotype.', 'Twenty-five per cent or 1 in 4.'),
   quick('Heredity', ['heredity', 'sex', 'chromosome', 'female'], 'A learner in Mansa studies the sex chromosomes of a human cell.', 'Name the pair of sex chromosomes found in a normal human female.', 'XX chromosomes are present.', 'XX named.'),
 ];
+
+const quickDistractors: Record<string, string[]> = {
+  'Identify one variable that the learner keeps constant in this investigation.': [
+    'The amount of light received by the seeds',
+    'The number of seeds that germinate in darkness',
+    'The temperature of the classroom after the investigation',
+  ],
+  'State the instrument the learner should use to measure the root length accurately.': [
+    'A metre rule marked only in centimetres',
+    'A tape measure marked only in metres',
+    'A pair of dividers without a measuring scale',
+  ],
+  'State what is meant by a hypothesis in a biological investigation.': [
+    'A conclusion supported by results already collected',
+    'A list of apparatus needed for the investigation',
+    'A statement that must be proved true in every experiment',
+  ],
+  'Name the part of the microscope that holds the slide being viewed.': [
+    'The eyepiece lens',
+    'The objective lens',
+    'The coarse adjustment knob',
+  ],
+  'State the function of the objective lens.': [
+    'It holds the slide in place on the stage',
+    'It controls the amount of light entering the microscope',
+    'It turns the nosepiece to change lenses',
+  ],
+  'Name the lens through which the learner looks when viewing the specimen.': [
+    'The objective lens',
+    'The condenser lens',
+    'The mirror',
+  ],
+  'State one way a red blood cell is specialised for carrying oxygen.': [
+    'It has a large nucleus that stores haemoglobin and a spherical shape that slows oxygen diffusion',
+    'It has many chloroplasts that make oxygen and a thick wall that traps the gas inside the cell',
+    'It has a thick cell wall that prevents oxygen loss and a small surface area to protect the cell',
+  ],
+  'State the main function of a root hair cell in a plant.': [
+    'It carries oxygen from the roots to the leaves',
+    'It stores starch made during photosynthesis',
+    'It protects the root tip from abrasive soil particles',
+  ],
+  'Name the specialised cell that carries impulses in the nervous system.': [
+    'A red blood cell',
+    'A root hair cell',
+    'A palisade mesophyll cell',
+  ],
+  'State the mode of nutrition of the mushroom.': [
+    'Parasitic nutrition',
+    'Autotrophic nutrition',
+    'Holozoic nutrition',
+  ],
+  'Name the mode of nutrition shown by the maize plant.': [
+    'Saprophytic nutrition',
+    'Parasitic nutrition',
+    'Heterotrophic nutrition',
+  ],
+  'Name the main nutrient provided by beans in this meal.': [
+    'Carbohydrate',
+    'Vitamin C',
+    'Fat',
+  ],
+  'Name one vitamin that is supplied by pumpkin leaves.': [
+    'Vitamin D',
+    'Vitamin B12',
+    'Vitamin K',
+  ],
+  'Name the plant nutrient whose deficiency commonly causes yellowing of older leaves in maize.': [
+    'Phosphorus',
+    'Potassium',
+    'Calcium',
+  ],
+  'Name the macronutrient that is especially important for root development and energy transfer in plants.': [
+    'Nitrogen',
+    'Potassium',
+    'Magnesium',
+  ],
+  'Name the nutritional deficiency condition shown by the child.': [
+    'Iron deficiency anaemia',
+    'Rickets',
+    'Scurvy',
+  ],
+  'Name the nutritional deficiency condition that causes this child to be pale and tired.': [
+    'Kwashiorkor',
+    'Rickets',
+    'Scurvy',
+  ],
+  'State the male part of a flower that produces pollen.': [
+    'The stigma',
+    'The ovary',
+    'The filament',
+  ],
+  'State the type of reproduction used when cassava is grown from stem cuttings.': [
+    'Sexual reproduction through the fusion of male and female gametes',
+    'Binary fission through the division of a single parent cell',
+    'Spore production through the release and germination of spores',
+  ],
+  'State one condition needed for the bean seeds to germinate.': [
+    'Sunlight, soil or mineral salts',
+    'Carbon dioxide, chlorophyll or light',
+    'Pollen, stigma or nectar',
+  ],
+  'Name the female part of a flower that receives pollen during pollination.': [
+    'The anther',
+    'The style',
+    'The ovary',
+  ],
+  'State the type of reproduction in humans that involves the fusion of male and female gametes.': [
+    'Asexual reproduction',
+    'Binary fission',
+    'Vegetative propagation',
+  ],
+  'Name the type of response shown when the hand is pulled away from the hot pot.': [
+    'A voluntary action',
+    'A conditioned reflex learned by practice',
+    'A hormone-controlled response',
+  ],
+  'Name the part of the nervous system that coordinates this withdrawal reflex.': [
+    'The cerebrum',
+    'The cerebellum',
+    'The medulla oblongata',
+  ],
+  'Name the hormone that increases heart rate during this response.': [
+    'Insulin',
+    'Thyroxine',
+    'Oestrogen',
+  ],
+  'Name the part of the nervous system that controls this voluntary action.': [
+    'The spinal cord',
+    'The medulla oblongata',
+    'The cerebellum',
+  ],
+  'Name the small gap between two neurones across which an impulse is transmitted.': [
+    'A dendrite',
+    'An axon',
+    'A neurotransmitter',
+  ],
+  'State what is meant by an infectious disease.': [
+    'A disease caused by poor diet that cannot be passed to another person',
+    'An inherited condition caused by a faulty gene in a family',
+    'A condition caused by ageing that affects only one individual',
+  ],
+  'State one way tuberculosis can be transmitted.': [
+    'Through contact with contaminated food or drinking water shared with an infected person',
+    'Through the bite of an infected mosquito that has fed on another person',
+    'Through sexual contact with an infected person during unprotected intercourse',
+  ],
+  'Name the producer in this food chain.': [
+    'Grasshoppers',
+    'Lizards',
+    'Hawks',
+  ],
+  'State the role of the fungi in this ecosystem.': [
+    'Producers that make their own food by photosynthesis using sunlight',
+    'Primary consumers that feed on living leaves and pass energy up the food chain',
+    'Herbivores that transfer pollen between plants and help seeds to disperse',
+  ],
+  'State which of these two factors is abiotic.': [
+    'The number of earthworms',
+    'The amount of decaying leaves',
+    'The number of birds visiting the plots',
+  ],
+  'State the category of factor represented by the number of fish in a pond.': [
+    'An abiotic factor',
+    'A climatic factor',
+    'An edaphic factor',
+  ],
+  'Name the dark, decayed organic matter in fertile soil that improves water retention.': [
+    'Mineral particles',
+    'Soil water',
+    'Air spaces',
+  ],
+  'Name the soil type most likely to drain quickly because it has large particles.': [
+    'Clay soil',
+    'Loam soil',
+    'Silt soil',
+  ],
+  'State what an aim tells the reader of a research project.': [
+    'The step-by-step procedure that the learner will follow during the investigation',
+    'The list of apparatus and safety precautions needed for the investigation',
+    'The conclusion that the learner expects to reach at the end of the project',
+  ],
+  'Name one suitable way to present the recorded results clearly.': [
+    'A raw list of unlabelled numbers without headings or units',
+    'A drawing of the apparatus used in the investigation',
+    'A verbal story told once to the class',
+  ],
+  'State the number of daughter cells produced when one cell divides by mitosis twice.': [
+    'Two new cells',
+    'Six new cells',
+    'Eight new cells',
+  ],
+  'Name the stage of mitosis in which chromosomes line up at the equator of the cell.': [
+    'Prophase',
+    'Anaphase',
+    'Telophase',
+  ],
+  'Name the main nitrogenous waste removed from the human body in urine.': [
+    'Carbon dioxide',
+    'Glucose',
+    'Protein',
+  ],
+  'Name the excretory waste gas released from a bean leaf during photosynthesis.': [
+    'Carbon dioxide',
+    'Water vapour',
+    'Nitrogen',
+  ],
+  'Name the process by which sweating cools the body.': [
+    'Condensation of sweat on the skin',
+    'Radiation of heat from the body',
+    'Shivering by the muscles',
+  ],
+  'Name the hormone released by the pancreas when blood glucose rises after a meal.': [
+    'Glucagon',
+    'Adrenaline',
+    'Thyroxine',
+  ],
+  'Name the genotype of a person who has two identical alleles for tongue rolling.': [
+    'Heterozygous, Tt',
+    'Homozygous recessive, tt',
+    'A carrier with one dominant and one recessive allele',
+  ],
+  'Name the structure in the nucleus that carries genes.': [
+    'A gene',
+    'A nucleolus',
+    'An allele',
+  ],
+  'State how the pupil of the eye changes when a person moves from bright light into a dark room.': [
+    'The pupil becomes smaller or constricts',
+    'The pupil remains the same size in both conditions',
+    'The pupil closes completely and no light enters',
+  ],
+  'Name the light-sensitive cells in the retina that detect dim light.': [
+    'Cones',
+    'Rods and cones in equal numbers',
+    'Nerve cells of the optic nerve',
+  ],
+  'Name the type of joint found at the elbow.': [
+    'A ball-and-socket joint',
+    'A pivot joint',
+    'A fixed joint',
+  ],
+  'Name the bones that protect the heart and lungs in the thorax.': [
+    'The vertebrae',
+    'The humerus',
+    'The scapula',
+  ],
+  'State what is meant by species diversity.': [
+    'The number of individuals of one species in an area',
+    'The variety of ecosystems and habitats in a region',
+    'The total mass of living organisms at each trophic level',
+  ],
+  'State one reason why national parks are important for biodiversity.': [
+    'They allow people to hunt animals freely inside protected areas without any rules',
+    'They replace natural habitats with farmland for nearby communities to grow crops',
+    'They keep wild animals in cages to entertain tourists and school groups',
+  ],
+  'State which of these resources is non-renewable.': [
+    'Water',
+    'Firewood',
+    'Fish',
+  ],
+  'State one way cover crops help conserve soil.': [
+    'They increase the speed of rainwater run-off down the slope and wash away topsoil',
+    'They remove all soil organisms from the field and leave the soil compacted',
+    'They leave the soil bare between rows and loosen it so wind erosion carries it away',
+  ],
+  'Name the process that produces new alleles in a population.': [
+    'Mitosis',
+    'Meiosis',
+    'Fertilisation',
+  ],
+  'State the term used for the organisms that survive and reproduce in a particular environment.': [
+    'The largest organisms in the population that have no predators',
+    'The organisms that produce the most offspring in any environment regardless of adaptation',
+    'The organisms that avoid all selection pressures and never compete for resources',
+  ],
+  'State what fossils provide as evidence for evolution.': [
+    'Fossils show only the soft parts of modern organisms preserved in museums',
+    'Fossils prove that every species has remained unchanged since it first appeared',
+    'Fossils are the tracks left by organisms that are still alive today',
+  ],
+  'State why these structures are called homologous.': [
+    'They have the same function but evolved independently in different ancestors',
+    'They are made of the same chemicals but have different basic bone arrangements',
+    'They have different structures inherited from different ancestors for the same function',
+  ],
+  'State why this statement is a suitable hypothesis for the project.': [
+    'It is a fact that cannot be tested by experiment and must be accepted without evidence',
+    'It is a list of the steps and apparatus that the learner will follow during the project',
+    'It is a conclusion that does not need any evidence because it has already been proved',
+  ],
+  'State one ethical practice the learner should follow before interviewing the farmers.': [
+    'Interview the farmers secretly without telling them the purpose and record their names',
+    'Publish the farmers’ full names and personal details in the school project report',
+    'Force the farmers to answer every question even when they refuse to take part',
+  ],
+  'Name the stage of mitosis shown by this cell.': [
+    'Prophase',
+    'Metaphase',
+    'Telophase',
+  ],
+  'State one reason why root tips are used to study mitosis.': [
+    'Root tip cells are already fully differentiated and never divide again',
+    'Root tip cells contain chlorophyll, which makes mitosis easier to see',
+    'Root tip cells are large and clear, with no cell wall to obscure chromosomes',
+  ],
+  'State the expected percentage of white offspring from this cross.': [
+    'Fifty per cent white offspring because both parents carry the recessive allele',
+    'Seventy-five per cent white offspring because white is recessive to black fur',
+    'Zero per cent white offspring because both parents are black and carry no recessive allele',
+  ],
+  'Name the pair of sex chromosomes found in a normal human female.': [
+    'XY chromosomes are present',
+    'XO chromosomes are present',
+    'YY chromosomes are present',
+  ],
+};
+
+for (const item of biologyBankItems) {
+  if (!item.quick) continue;
+  const prompt = item.tasks[0]?.prompt?.trim() || '';
+  const distractors = quickDistractors[prompt];
+  if (distractors?.length) item.distractors = distractors;
+}

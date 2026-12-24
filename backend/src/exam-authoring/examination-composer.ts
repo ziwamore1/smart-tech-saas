@@ -55,6 +55,7 @@ interface QuestionTemplate {
   tasks: ComposedTask[];
   useExpectedPrefix?: boolean;
   variant?: number;
+  distractors?: string[];
 }
 
 interface ComposedQuestion {
@@ -356,6 +357,7 @@ export class ExaminationComposer {
       difficulty: item.difficulty,
       bloomLevel: item.bloomLevel,
       useExpectedPrefix: true,
+      distractors: item.distractors,
       tasks: item.tasks.map(task => ({
         label: '',
         prompt: task.prompt,
@@ -719,24 +721,39 @@ export class ExaminationComposer {
 
   private mcqDistractors(template: QuestionTemplate, chosenTask: ComposedTask, correctText: string, curriculum: ComposerCurriculum, number: number): string[] {
     const profile = getSubjectProfile(curriculum.subject?.name || '', curriculum.subject?.code || '');
-    const sameTemplate = template.tasks.filter(task => task !== chosenTask).map(task => this.conciseOption(task.answer));
-    const family = getBankItems(profile.family).flatMap(item => item.tasks).filter(task => task !== chosenTask).map(task => this.conciseOption(task.answer));
-    const generic = getBankItems('generic').flatMap(item => item.tasks).map(task => this.conciseOption(task.answer));
     const correctKey = this.normaliseText(correctText);
     const seen = new Set<string>([correctKey]);
     const pool: string[] = [];
-    for (const candidate of [...sameTemplate, ...family, ...generic, 'All of the above', 'None of the above']) {
-      const key = this.normaliseText(candidate);
-      if (!key || seen.has(key) || candidate.length > 150) continue;
-      seen.add(key);
-      pool.push(candidate);
-      if (pool.length >= 6) break;
+    const add = (values: string[]) => {
+      for (const value of values) {
+        const candidate = this.conciseOption(value);
+        const key = this.normaliseText(candidate);
+        if (!key || seen.has(key) || candidate.length > 150) continue;
+        seen.add(key);
+        pool.push(candidate);
+        if (pool.length >= 6) return;
+      }
+    };
+    add(template.distractors || []);
+    if (pool.length < 3) {
+      add(template.tasks.filter(task => task !== chosenTask).map(task => task.answer));
     }
     if (pool.length < 3) {
-      for (const fallback of ['The first stated option', 'The second stated option', 'The final stated option']) {
-        if (!seen.has(this.normaliseText(fallback))) pool.push(fallback);
-        if (pool.length >= 3) break;
-      }
+      const sameSubtopic = getBankItems(profile.family)
+        .filter(item => this.normaliseText(item.subtopic) === this.normaliseText(template.subtopic || ''))
+        .flatMap(item => [...(item.distractors || []), ...item.tasks.map(task => task.answer)]);
+      add(sameSubtopic);
+    }
+    if (pool.length < 3) {
+      const context = this.normaliseText([template.topic, template.subtopic, chosenTask.prompt, chosenTask.answer].join(' '));
+      const sameTopic = getBankItems(profile.family)
+        .filter(item => this.topicMatches(item.topic || '', template.topic) || this.topicMatches(item.subtopic, template.subtopic || ''))
+        .filter(item => item.keywords.some(keyword => context.includes(this.normaliseText(keyword))))
+        .flatMap(item => [...(item.distractors || []), ...item.tasks.map(task => task.answer)]);
+      add(sameTopic);
+    }
+    if (pool.length < 3) {
+      throw new BadRequestException(`Insufficient topic-relevant multiple-choice distractors for ${template.subtopic || template.topic}`);
     }
     const start = number % Math.max(1, pool.length);
     return [...pool.slice(start), ...pool.slice(0, start)].slice(0, 3);

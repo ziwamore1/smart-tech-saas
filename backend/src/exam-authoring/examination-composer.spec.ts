@@ -1,3 +1,4 @@
+import { biologyBankItems } from './exam-biology-bank';
 import { ExaminationComposer } from './examination-composer';
 
 const blueprint = {
@@ -278,5 +279,30 @@ describe('ExaminationComposer', () => {
     expect(essays).toHaveLength(4);
     expect(essays.every((question: any) => question.type === 'ESSAY' && question.marks === 20 && question.tasks.length === 1)).toBe(true);
     expect(essays.every((question: any) => String(question.markingKey?.[0]?.answer || '').split(/\s+/).filter(Boolean).length >= 60)).toBe(true);
+  });
+
+  it('uses only curated topic-relevant distractors for every Biology quick multiple-choice item', () => {
+    const composer = new ExaminationComposer();
+    const quickItems = biologyBankItems.filter(item => item.quick);
+    expect(quickItems).toHaveLength(63);
+
+    for (const item of quickItems) {
+      expect(item.distractors).toHaveLength(3);
+      const template = (composer as any).templateFromBankItem(item, item.topic || '', [], 0);
+      const task = template.tasks[0];
+      const correct = (composer as any).conciseOption(task.answer);
+      const distractors = (composer as any).mcqDistractors(template, task, correct, {
+        subject: { id: 'biology', name: 'Biology', code: '4012' },
+        topics: [],
+        eocs: [],
+        syllabusEntries: [],
+      }, 1);
+      const expectedDistractors = new Set((item.distractors || []).map(value => (composer as any).conciseOption(value)));
+      const optionKeys = [correct, ...distractors].map(value => String(value).toLowerCase());
+
+      expect(distractors).toHaveLength(3);
+      expect(new Set(optionKeys).size).toBe(4);
+      expect(distractors.every(value => expectedDistractors.has(value))).toBe(true);
+    }
   });
 });

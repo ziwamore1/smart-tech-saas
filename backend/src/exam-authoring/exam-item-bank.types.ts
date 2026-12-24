@@ -21,4 +21,5 @@ export interface BankItem {
   bloomLevel: string;
   tasks: BankTask[];
   quick?: boolean;
+  distractors?: string[];
 }
