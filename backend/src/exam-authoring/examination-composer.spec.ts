@@ -187,4 +187,26 @@ describe('ExaminationComposer', () => {
     expect(new Set(questions.map((question: any) => question.stem)).size).toBe(3);
     expect(questions.every((question: any) => question.topic === 'Concepts and Methods in Biology')).toBe(true);
   });
+
+  it('uses verified same-topic Biology items for syllabus labels without exact bank aliases', () => {
+    const biologyCurriculum = {
+      subject: { id: 'biology', name: 'Biology', code: '4012' },
+      topics: [{ id: 'topic-1', name: 'Principles of Cellular Life', competencies: [] }],
+      eocs: [],
+      syllabusEntries: [{
+        code: 'B1',
+        topic: 'Principles of Cellular Life',
+        subtopic: 'Micrographs, Staining Specimen and Preparation of permanent Slides, Detailed cell structure, Properties of Water',
+        competency: 'Interpret micrographs and apply staining techniques',
+      }],
+    };
+    const result = new ExaminationComposer().compose({
+      ...blueprint,
+      sections: [{ code: 'A', title: 'Section A', totalMarks: 1, itemCount: 1, answerRule: 'ALL' as const }],
+      topicPlan: [{ topic: 'Principles of Cellular Life — Micrographs, Staining Specimen and Preparation of permanent Slides, Detailed cell structure, Properties of Water', marks: 1 }],
+    }, biologyCurriculum);
+
+    expect(result.sections[0].questions).toHaveLength(1);
+    expect(result.sections[0].questions[0].topic).toBe('Principles of Cellular Life');
+  });
 });
