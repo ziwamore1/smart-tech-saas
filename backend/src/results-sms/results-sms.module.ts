@@ -9,9 +9,10 @@ import { CommunicationsCloudModule } from '../communications-cloud/communication
 import { CompositeSubjectModule } from '../composite-subject/composite-subject.module';
 import { ResultsSmsWorker } from './results-sms.worker';
 import { GradingEngineModule } from '../grading-engine/grading-engine.module';
+import { EmailModule } from '../email/email.module';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), CommunicationsCloudModule, CompositeSubjectModule, GradingEngineModule],
+  imports: [ScheduleModule.forRoot(), CommunicationsCloudModule, CompositeSubjectModule, GradingEngineModule, EmailModule],
   controllers: [ResultsSmsController],
   providers: [ResultsSmsService, PrismaService, ResultsSmsWorker, ResultsSmsMonitor],
   exports: [ResultsSmsService],

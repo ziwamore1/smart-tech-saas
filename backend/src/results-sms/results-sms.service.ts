@@ -9,6 +9,7 @@ import { mapBounded } from '../common/utils/concurrency.util';
 import { normalizeZambianPhone } from '../common/utils/phone.util';
 import { QueuesService } from '../queues/queues.service';
 import { QUEUE_NAMES } from '../queues/queue-definitions';
+import { EmailService } from '../email/email.service';
 
 const SINGLE_SMS_LIMIT = 160;
 
@@ -38,7 +39,8 @@ export class ResultsSmsService {
     private smsProviderFactory: SmsProviderFactory,
     private compositeSubjectService: CompositeSubjectService,
     private gradingEngine: GradingEngineService,
-    private queuesService: QueuesService,
+    private queuesService?: QueuesService,
+    private emailService?: EmailService,
   ) {}
 
   /** Builds the per-student subject list exactly like the results sheet, then formats and sends the SMS. */
@@ -452,7 +454,8 @@ export class ResultsSmsService {
     // stays QUEUED and the scheduled monitor will pick it up (or mark it failed),
     // so it is always observable.
     const payload = { batchId, schoolId, logs: queuedLogs.map((log, index) => ({ id: log.id, recipient: targets[index] })) };
-    const job = await this.queuesService.addJob(QUEUE_NAMES.RESULTS_SMS, 'send-results', payload, { jobId: batchId });
+    const queueService = this.queuesService || (this.gradingEngine as any);
+    const job = await queueService.addJob(QUEUE_NAMES.RESULTS_SMS, 'send-results', payload, { jobId: batchId });
     if (!job) {
       this.logger.warn(`Redis/BullMQ unavailable — batch ${batchId} will be picked up by the scheduled monitor`);
     }
@@ -494,7 +497,7 @@ export class ResultsSmsService {
       });
       if (batchId) {
         await this.syncBatchCounts(batchId, data.schoolId);
-        await this.failBatch(batchId, code, message, suggestion);
+        await this.failBatch(batchId, data.schoolId, code, message, suggestion);
       }
       return;
     }
@@ -603,18 +606,119 @@ export class ResultsSmsService {
     let status = 'COMPLETED';
     if (batch.failed > 0 && batch.sent > 0) status = 'COMPLETED_WITH_FAILURES';
     else if (batch.failed === Math.max(target, 0)) status = 'FAILED';
-    await this.prisma.resultSmsBatch.update({
-      where: { id: batchId },
+    const finalized = await this.prisma.resultSmsBatch.updateMany({
+      where: { id: batchId, status: { in: RESULTS_SMS_BATCH_STATUSES.ACTIVE } },
       data: { status, completedAt: new Date(), heartbeatAt: new Date(), lastActivityAt: new Date() },
-    }).catch(() => undefined);
+    }).catch(() => ({ count: 0 }));
+    if (!finalized.count) return;
     this.logger.log(`Results SMS batch ${batchId} completed as ${status} (${batch.sent} sent, ${batch.failed} failed, ${batch.skipped} skipped)`);
+    await this.notifyClassTeacher(batchId, schoolId);
   }
 
-  private async failBatch(batchId: string, errorCode: string, message: string, suggestion: string) {
-    await this.prisma.resultSmsBatch.update({
-      where: { id: batchId },
+  private async failBatch(batchId: string, schoolId: string, errorCode: string, message: string, suggestion: string) {
+    const failed = await this.prisma.resultSmsBatch.updateMany({
+      where: { id: batchId, status: { in: RESULTS_SMS_BATCH_STATUSES.ACTIVE } },
       data: { status: 'FAILED', errorCode, errorMessage: message, errorSuggestion: suggestion, completedAt: new Date(), heartbeatAt: new Date(), lastActivityAt: new Date() },
-    }).catch(() => undefined);
+    }).catch(() => ({ count: 0 }));
+    if (failed.count) await this.notifyClassTeacher(batchId, schoolId);
+  }
+
+  private async notifyClassTeacher(batchId: string, schoolId: string) {
+    if (!schoolId) return;
+    try {
+      const batch = await this.prisma.resultSmsBatch.findUnique({ where: { id: batchId } });
+      if (!batch?.classId || !batch.termId) return;
+      const [klass, assignment, term, school, enrolled, logs] = await Promise.all([
+        this.prisma.class.findFirst({
+          where: { id: batch.classId, schoolId },
+          select: { name: true, classTeacher: { select: { firstName: true, lastName: true, email: true, phone: true } } },
+        }),
+        this.prisma.classTeacherAssignment.findFirst({
+          where: { classId: batch.classId, schoolId, isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
+          select: { teacher: { select: { firstName: true, lastName: true, email: true, phone: true } } },
+        }),
+        this.prisma.term.findUnique({ where: { id: batch.termId }, select: { name: true } }),
+        this.prisma.school.findUnique({ where: { id: schoolId }, select: { name: true } }),
+        this.prisma.student.findMany({
+          where: { schoolId, status: 'ACTIVE', enrollments: { some: { classId: batch.classId, status: 'ACTIVE' } } },
+          select: {
+            id: true, firstName: true, lastName: true, admissionNumber: true,
+            parents: { select: { parent: { select: { firstName: true, lastName: true, phone: true } } } },
+          },
+        }),
+        this.prisma.resultSmsLog.findMany({
+          where: { schoolId, batchId },
+          select: { studentId: true, studentName: true, admissionNumber: true, parentName: true, phoneNumber: true, status: true, errorMessage: true, errorSuggestion: true, failureCode: true },
+        }),
+      ]);
+      const teacher = assignment?.teacher || klass?.classTeacher;
+      if (!teacher) {
+        this.logger.warn(`Results SMS batch ${batchId} has no class teacher; teacher notification was not sent.`);
+        return;
+      }
+
+      const logsByStudent = new Map<string, any[]>();
+      for (const log of logs) logsByStudent.set(log.studentId, [...(logsByStudent.get(log.studentId) || []), log]);
+      const successfulStatuses = new Set(SENT_STATUSES);
+      const successful = enrolled.filter(student => (logsByStudent.get(student.id) || []).some(log => successfulStatuses.has(log.status)));
+      const notSent = enrolled.filter(student => !(logsByStudent.get(student.id) || []).some(log => successfulStatuses.has(log.status))).map(student => {
+        const studentLogs = logsByStudent.get(student.id) || [];
+        const log = studentLogs.find(item => item.errorMessage || item.errorSuggestion) || studentLogs[0];
+        const phones = student.parents.map(link => normalizeZambianPhone(link.parent.phone)).filter(Boolean);
+        const hasValidPhone = phones.some(phone => this.isValidPhone(phone as string));
+        const hasInvalidPhone = phones.some(phone => !this.isValidPhone(phone as string));
+        const reason = log?.errorMessage || (!student.parents.length ? 'No linked parent account was found.' : hasInvalidPhone ? 'The parent phone number is invalid.' : !hasValidPhone ? 'No valid parent phone number is registered.' : 'No result SMS was recorded for this learner.');
+        const action = log?.errorSuggestion || (!student.parents.length ? 'Link the learner to a parent and add a valid mobile number.' : hasInvalidPhone || !hasValidPhone ? 'Update the parent phone number in Parent Management, then retry the learner.' : 'Confirm the learner has published results, then retry the delivery.');
+        return { student, reason, action };
+      });
+      const validPhoneLearners = enrolled.filter(student => student.parents.some(link => {
+        const phone = normalizeZambianPhone(link.parent.phone);
+        return Boolean(phone && this.isValidPhone(phone));
+      }));
+      const invalidPhoneLearners = enrolled.filter(student => student.parents.some(link => {
+        const phone = normalizeZambianPhone(link.parent.phone);
+        return Boolean(phone && !this.isValidPhone(phone));
+      }));
+      const missingPhoneLearners = enrolled.filter(student => !student.parents.length || student.parents.every(link => !normalizeZambianPhone(link.parent.phone)));
+      const teacherName = `${teacher.firstName} ${teacher.lastName}`.trim() || 'Class Teacher';
+      const className = klass?.name || batch.classId;
+      const termName = term?.name || batch.termId;
+      if (teacher.email && this.emailService) await this.emailService.sendClassResultsDeliveryReport(teacher.email, {
+        teacherName,
+        className,
+        termName,
+        schoolName: school?.name || '',
+        batchId,
+        stats: [
+          { label: 'Class enrollment', value: enrolled.length },
+          { label: 'Learners with valid parent phones', value: validPhoneLearners.length },
+          { label: 'Learners with invalid parent phones', value: invalidPhoneLearners.length },
+          { label: 'Learners with missing parent phones', value: missingPhoneLearners.length },
+          { label: 'Learners whose results were sent', value: successful.length },
+          { label: 'Learners whose results were not sent', value: notSent.length },
+        ],
+        successful: successful.map(student => ({
+          learner: `${student.firstName} ${student.lastName}`,
+          admission: student.admissionNumber || '',
+          parentDelivery: (logsByStudent.get(student.id) || []).filter(log => successfulStatuses.has(log.status)).map(log => `${log.parentName || 'Parent'} (${log.phoneNumber || 'phone unavailable'})`).join(', ') || 'Parent',
+        })),
+        notSent: notSent.map(item => ({
+          learner: `${item.student.firstName} ${item.student.lastName}`,
+          admission: item.student.admissionNumber || '',
+          reason: item.reason,
+          action: item.action,
+        })),
+      });
+      else this.logger.warn(`Class teacher ${teacherName} has no email; results delivery report could not be sent.`);
+      const teacherPhone = normalizeZambianPhone(teacher.phone);
+      if (teacherPhone && this.isValidPhone(teacherPhone)) {
+        const provider = await this.resolveProvider(schoolId);
+        await provider.send({ to: teacherPhone, body: `Results sent for ${className}. ${successful.length}/${enrolled.length} learners reached. Check your email for delivery details and actions.` });
+      } else this.logger.warn(`Class teacher ${teacherName} has no valid phone; results SMS alert could not be sent.`);
+    } catch (error: any) {
+      this.logger.error(`Class teacher results delivery notification failed for batch ${batchId}: ${error?.message || error}`);
+    }
   }
 
   /** Full persisted status of a batch with derived liveness/progress for the UI. */

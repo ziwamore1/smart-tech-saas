@@ -392,6 +392,47 @@ export class EmailService {
     return this.sendMail(to, 'Results Published - Smart Tech', html);
   }
 
+  async sendClassResultsDeliveryReport(to: string, data: {
+    teacherName: string;
+    className: string;
+    termName: string;
+    schoolName: string;
+    batchId: string;
+    stats: Array<{ label: string; value: number }>;
+    successful: Array<{ learner: string; admission: string; parentDelivery: string }>;
+    notSent: Array<{ learner: string; admission: string; reason: string; action: string }>;
+  }) {
+    const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] || char));
+    const border = 'border:1px solid #d1d5db;padding:8px;text-align:left;';
+    const stats = data.stats.map(item => `<tr><td style="${border}"><strong>${escape(item.label)}</strong></td><td style="${border}">${item.value}</td></tr>`).join('');
+    const successful = data.successful.length
+      ? data.successful.map(item => `<tr><td style="${border}">${escape(item.learner)}</td><td style="${border}">${escape(item.admission)}</td><td style="${border}">${escape(item.parentDelivery)}</td></tr>`).join('')
+      : `<tr><td colspan="3" style="${border}">No learner result was confirmed as sent.</td></tr>`;
+    const notSent = data.notSent.length
+      ? data.notSent.map(item => `<tr><td style="${border}">${escape(item.learner)}</td><td style="${border}">${escape(item.admission)}</td><td style="${border}">${escape(item.reason)}</td><td style="${border}">${escape(item.action)}</td></tr>`).join('')
+      : `<tr><td colspan="4" style="${border}">Every enrolled learner with a result was sent successfully.</td></tr>`;
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;background:#f3f4f6;color:#1f2937;">
+        <div style="background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);padding:30px;text-align:center;border-radius:12px 12px 0 0;">
+          <h1 style="color:#ffffff;margin:0;font-size:28px;">Smart Tech</h1>
+          <p style="color:#e0e7ff;margin:10px 0 0;">Education Management System</p>
+        </div>
+        <div style="background:#ffffff;padding:32px 24px;border-radius:0 0 12px 12px;box-shadow:0 4px 6px rgba(0,0,0,0.1);">
+          <h2 style="color:#1f2937;margin-top:0;">Results Delivery Report</h2>
+          <p style="color:#4b5563;">Dear ${escape(data.teacherName)}, results for <strong>${escape(data.className)}</strong> for <strong>${escape(data.termName)}</strong> have been processed.</p>
+          <table style="border-collapse:collapse;width:100%;margin:20px 0;">${stats}</table>
+          <h3 style="color:#166534;">Successfully sent through parents</h3>
+          <table style="border-collapse:collapse;width:100%;font-size:13px;"><thead><tr><th style="${border}">Learner</th><th style="${border}">Admission</th><th style="${border}">Parent delivery</th></tr></thead><tbody>${successful}</tbody></table>
+          <h3 style="color:#991b1b;margin-top:24px;">Learners not sent</h3>
+          <p style="color:#4b5563;">Resolve the stated issue, then retry the affected learner from Results SMS.</p>
+          <table style="border-collapse:collapse;width:100%;font-size:13px;"><thead><tr><th style="${border}">Learner</th><th style="${border}">Admission</th><th style="${border}">Reason</th><th style="${border}">Action needed</th></tr></thead><tbody>${notSent}</tbody></table>
+          <p style="color:#9ca3af;font-size:12px;margin-top:24px;">Batch: ${escape(data.batchId)} · ${escape(data.schoolName)}</p>
+        </div>
+        <div style="text-align:center;padding:20px;color:#9ca3af;font-size:12px;"><p style="margin:0;">© ${new Date().getFullYear()} Smart Tech. All rights reserved.</p></div>
+      </div>`;
+    return this.sendMail(to, `Results delivery report - ${data.className} - ${data.termName}`, html);
+  }
+
   async sendFeeReminder(to: string, data: {
     studentName: string;
     amount: string;
