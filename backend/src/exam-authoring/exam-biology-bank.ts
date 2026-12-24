@@ -191,6 +191,20 @@ export const biologyBankItems: BankItem[] = [
     ],
   ),
   full(
+    'Health and Disease',
+    ['health', 'disease', 'infectious', 'pathogen', 'tuberculosis', 'malaria', 'transmission', 'prevention', 'mosquito', 'antibiotic'],
+    'A community health worker in Ndola investigates why tuberculosis and malaria continue to affect people in the same neighbourhood. She records how each disease spreads and how families can reduce the risk of infection.',
+    'Explain the transmission and prevention of common infectious diseases affecting human beings',
+    'MEDIUM',
+    'ANALYSE',
+    [
+      t('Define an infectious disease and name the pathogen that causes tuberculosis.', 'An infectious disease is a disease caused by a pathogen that can be transmitted from one infected person or host to another. Tuberculosis is caused by the bacterium Mycobacterium tuberculosis.', 'Definition linked to a transmissible pathogen; Mycobacterium tuberculosis named.', 4),
+      t('Explain how tuberculosis spreads from one person to another and state two ways to reduce its spread.', 'Tuberculosis spreads through the air when an infected person coughs or sneezes and releases droplets containing the bacteria, which another person inhales. Its spread can be reduced by covering the mouth and nose when coughing or sneezing, opening windows for ventilation, and completing early diagnosis and treatment.', 'Airborne droplets linked to inhalation; two valid prevention measures stated.', 5),
+      t('Describe how malaria is transmitted and state two ways a family can prevent it.', 'Malaria is transmitted when an infected female Anopheles mosquito bites a person and injects the malaria parasite into the blood. Prevention includes sleeping under an insecticide-treated mosquito net, clearing stagnant water where mosquitoes breed, and using mosquito repellents or screening windows.', 'Female Anopheles mosquito transmission; two valid prevention measures stated.', 5),
+      t('Explain why antibiotics are not effective against a viral disease such as influenza and why completing prescribed treatment is important for bacterial infections.', 'Antibiotics kill bacteria or stop their growth but do not kill viruses, so they cannot cure influenza. For a bacterial infection, a patient must complete the prescribed course so that all harmful bacteria are killed and resistant bacteria are less likely to survive and multiply.', 'Antibiotics act on bacteria not viruses; completing treatment reduces remaining or resistant bacteria.', 6),
+    ],
+  ),
+  full(
     'Ecosystem',
     ['ecosystem', 'ecology', 'wetland', 'habitat', 'population', 'community', 'food chain', 'energy', 'producer', 'consumer', 'decomposer'],
     'A class in Mazabuka studies a wetland near a river. They observe algae, water weeds, small fish, kingfishers, bacteria and fungi in the mud.',

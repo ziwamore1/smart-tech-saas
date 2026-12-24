@@ -209,4 +209,28 @@ describe('ExaminationComposer', () => {
     expect(result.sections[0].questions).toHaveLength(1);
     expect(result.sections[0].questions[0].topic).toBe('Principles of Cellular Life');
   });
+
+  it('uses a verified full Biology item for a multi-mark health and disease question', () => {
+    const result = new ExaminationComposer().compose({
+      ...blueprint,
+      sections: [{ code: 'A', title: 'Section A', totalMarks: 12, itemCount: 1, answerRule: 'ALL' as const }],
+      topicPlan: [{ topic: 'Coordination and Response — Health and Disease', marks: 12 }],
+    }, {
+      subject: { id: 'biology', name: 'Biology', code: '4012' },
+      topics: [{ id: 'topic-1', name: 'Coordination and Response', competencies: [] }],
+      eocs: [],
+      syllabusEntries: [{
+        code: 'B1',
+        topic: 'Coordination and Response',
+        subtopic: 'Health and Disease',
+        competency: 'Explore infectious diseases that affect human beings',
+        standard: 'Infectious diseases that affect human beings explored',
+      }],
+    });
+
+    const question = result.sections[0].questions[0];
+    expect(question.topic).toBe('Coordination and Response');
+    expect(question.subtopic).toBe('Health and Disease');
+    expect(question.marks).toBe(12);
+  });
 });
