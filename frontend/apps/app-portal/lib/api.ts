@@ -3119,6 +3119,7 @@ export const examAuthoringApi = {
   getBlueprint: (id: string) => api.get(`/exam-authoring/blueprints/${id}`),
   createBlueprint: (data: any) => api.post('/exam-authoring/blueprints', data),
   approveBlueprint: (id: string) => api.patch(`/exam-authoring/blueprints/${id}/approve`),
+  archiveBlueprint: (id: string) => api.patch(`/exam-authoring/blueprints/${id}/archive`),
   generate: (data: any) => api.post('/exam-authoring/generate', data, { timeout: 180000 }),
   createDraft: (data: any) => api.post('/exam-authoring/drafts', data, { timeout: 180000 }),
   getVersion: (id: string) => api.get(`/exam-authoring/versions/${id}`),

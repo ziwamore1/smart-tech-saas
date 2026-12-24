@@ -234,6 +234,22 @@ export default function AiExaminorPage() {
     }
   };
 
+  const archiveBlueprint = async (blueprint: any) => {
+    if (!window.confirm(`Archive the ${blueprint.subject?.name || "selected subject"} blueprint? It will no longer appear as an active option, but existing examinations will be preserved.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await examAuthoringApi.archiveBlueprint(blueprint.id);
+      if (selectedBlueprint?.id === blueprint.id) setSelectedBlueprint(null);
+      setMessage("Blueprint archived. Existing examinations are preserved.");
+      await load();
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Blueprint could not be archived."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const generate = async (event: FormEvent) => {
     event.preventDefault();
     if (!selectedBlueprint)
@@ -496,6 +512,10 @@ export default function AiExaminorPage() {
                         >
                           Use blueprint
                         </button>
+                      ) : blueprint.status === "SUPERSEDED" ? (
+                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                          Superseded
+                        </span>
                       ) : (
                         <button
                           disabled={busy}
@@ -505,6 +525,13 @@ export default function AiExaminorPage() {
                           Approve
                         </button>
                       )}
+                      <button
+                        disabled={busy}
+                        onClick={() => archiveBlueprint(blueprint)}
+                        className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700"
+                      >
+                        Archive
+                      </button>
                     </div>
                   </div>
                 ))

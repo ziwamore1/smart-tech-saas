@@ -47,7 +47,7 @@ export class ExamAuthoringService {
   }
 
   async listBlueprints(schoolId: string, filters?: { subjectId?: string; status?: string }) {
-    return this.prisma.examBlueprint.findMany({ where: { schoolId, ...(filters?.subjectId ? { subjectId: filters.subjectId } : {}), ...(filters?.status ? { status: filters.status } : {}) }, include: { subject: { select: { id: true, name: true, code: true } }, _count: { select: { exams: true, versions: true } } }, orderBy: { updatedAt: 'desc' } });
+    return this.prisma.examBlueprint.findMany({ where: { schoolId, ...(filters?.subjectId ? { subjectId: filters.subjectId } : {}), ...(filters?.status ? { status: filters.status } : { status: { not: 'ARCHIVED' } }) }, include: { subject: { select: { id: true, name: true, code: true } }, _count: { select: { exams: true, versions: true } } }, orderBy: { updatedAt: 'desc' } });
   }
 
   async getDashboard(schoolId: string) {
@@ -94,8 +94,20 @@ export class ExamAuthoringService {
   }
 
   async approveBlueprint(schoolId: string, id: string) {
+    const blueprint = await this.getBlueprint(schoolId, id);
+    if (blueprint.status === 'ARCHIVED') throw new BadRequestException('Archived blueprints cannot be approved');
+    return this.prisma.$transaction(async tx => {
+      await tx.examBlueprint.updateMany({
+        where: { schoolId, subjectId: blueprint.subjectId, isApproved: true, id: { not: id } },
+        data: { isApproved: false, status: 'SUPERSEDED' },
+      });
+      return tx.examBlueprint.update({ where: { id }, data: { isApproved: true, status: 'APPROVED' } });
+    });
+  }
+
+  async archiveBlueprint(schoolId: string, id: string) {
     await this.getBlueprint(schoolId, id);
-    return this.prisma.examBlueprint.update({ where: { id }, data: { isApproved: true, status: 'APPROVED' } });
+    return this.prisma.examBlueprint.update({ where: { id, schoolId }, data: { isApproved: false, status: 'ARCHIVED' } });
   }
 
   validateBlueprint(structure: CreateBlueprintInput['structure']) {

@@ -60,6 +60,10 @@ export class ExamAuthoringController {
   @Roles('Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'HOD')
   approveBlueprint(@Request() req: any, @Param('id') id: string) { return this.service.approveBlueprint(req.user.schoolId, id); }
 
+  @Patch('blueprints/:id/archive')
+  @Roles(...AUTHORING_ROLES)
+  archiveBlueprint(@Request() req: any, @Param('id') id: string) { return this.service.archiveBlueprint(req.user.schoolId, id); }
+
   @Post('drafts')
   @Roles(...AUTHORING_ROLES)
   createDraft(@Request() req: any, @Body() body: any) { return this.service.createExamDraft({ ...body, schoolId: req.user.schoolId, createdById: req.user.id }); }
