@@ -61,6 +61,50 @@ const defaultBlueprint = {
   ],
 };
 
+const responseTypeLabels: Record<string, string> = {
+  STRUCTURED: "Structured questions",
+  ESSAY: "Essay questions",
+  OBJECTIVE: "Objective / multiple choice",
+  MULTIPLE_CHOICE: "Multiple choice",
+  PRACTICAL: "Practical",
+  DRAWING: "Drawing",
+};
+
+const responseTypeDefaults: Record<string, Record<string, string>> = {
+  STRUCTURED: { taskPattern: "MULTI_TASK", markingMethod: "ANALYTIC", candidateAnswerSpace: "LINED" },
+  ESSAY: { taskPattern: "MULTI_TASK", markingMethod: "ANALYTIC", candidateAnswerSpace: "LINED" },
+  OBJECTIVE: { taskPattern: "SINGLE_TASK", markingMethod: "OBJECTIVE_KEY", candidateAnswerSpace: "NONE" },
+  MULTIPLE_CHOICE: { taskPattern: "SINGLE_TASK", markingMethod: "OBJECTIVE_KEY", candidateAnswerSpace: "NONE" },
+  PRACTICAL: { taskPattern: "MULTI_TASK", markingMethod: "ANALYTIC", candidateAnswerSpace: "DIAGRAM" },
+  DRAWING: { taskPattern: "MULTI_TASK", markingMethod: "ANALYTIC", candidateAnswerSpace: "DIAGRAM" },
+};
+
+const responseFormat = (section: any) => {
+  const responseType = String(section.responseType || "STRUCTURED").toUpperCase();
+  const taskPattern = String(section.taskPattern || "MULTI_TASK").toUpperCase();
+  const markingMethod = String(section.markingMethod || "ANALYTIC").toUpperCase();
+  const answerSpace = String(section.candidateAnswerSpace || "LINED").toUpperCase();
+  const itemCount = Number(section.itemCount || 0);
+  const totalMarks = Number(section.totalMarks || 0);
+  const allocation = section.answerRule === "ONE"
+    ? `each optional item ${totalMarks} marks`
+    : itemCount && totalMarks
+      ? totalMarks % itemCount === 0
+        ? `${itemCount} items × ${totalMarks / itemCount} marks = ${totalMarks} marks`
+        : `${itemCount} items sharing ${totalMarks} marks`
+      : `${itemCount} items`;
+  const detail = responseType === "MULTIPLE_CHOICE" || responseType === "OBJECTIVE"
+    ? "four options (A–D) per item; candidates write the correct letter"
+    : responseType === "ESSAY"
+      ? `${taskPattern === "SINGLE_TASK" ? "one sustained essay task" : "multiple labelled essay tasks"} with mark-appropriate depth`
+      : responseType === "PRACTICAL" || responseType === "DRAWING"
+        ? `${taskPattern === "SINGLE_TASK" ? "one practical/drawing task" : "multiple practical/drawing tasks"} with diagram space`
+        : `${taskPattern === "SINGLE_TASK" ? "single task" : "multiple labelled tasks"} with written working`;
+  const marking = markingMethod === "OBJECTIVE_KEY" ? "objective marking key" : markingMethod === "HOLISTIC" ? "holistic marking" : "analytic marking";
+  const space = answerSpace === "NONE" ? "no answer lines" : answerSpace === "GRID" ? "grid answer space" : answerSpace === "DIAGRAM" ? "diagram answer space" : "lined answer space";
+  return { title: responseTypeLabels[responseType] || responseType, allocation, detail, marking, space };
+};
+
 export default function AiExaminorPage() {
   const { isAuthenticated, isLoading } = useAuth();
   const [dashboard, setDashboard] = useState<any>(null);
@@ -106,6 +150,12 @@ export default function AiExaminorPage() {
         })(),
       },
     }));
+  };
+
+  const changeResponseType = (index: number, responseType: string) => {
+    const defaults = responseTypeDefaults[responseType] || responseTypeDefaults.STRUCTURED;
+    const questionType = responseType === "OBJECTIVE" ? "MULTIPLE_CHOICE" : responseType;
+    updateSection(index, { responseType, ...defaults, questionTypes: [questionType] });
   };
 
   const addSection = () => {
@@ -498,6 +548,15 @@ export default function AiExaminorPage() {
                         {blueprint.structure?.totalMarks || 0} marks ·{" "}
                         {blueprint.structure?.durationMinutes || 0} minutes
                       </div>
+                      {Array.isArray(blueprint.structure?.sections) ? (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {blueprint.structure.sections.map((section: any) => (
+                            <span key={section.id || section.code} className="rounded-md bg-white px-2 py-0.5 text-[11px] text-slate-600 ring-1 ring-slate-200">
+                              {section.code}: {responseTypeLabels[String(section.responseType || "STRUCTURED").toUpperCase()] || section.responseType} · {section.itemCount} items / {section.totalMarks} marks
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-2">
                       <span
@@ -610,7 +669,9 @@ export default function AiExaminorPage() {
                 </div>
                 <button type="button" onClick={addSection} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20">Add section</button>
               </div>
-              {blueprintStructure.sections.map((section, index) => (
+              {blueprintStructure.sections.map((section, index) => {
+                const layout = responseFormat(section);
+                return (
                 <div key={section.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
                   <div className="grid gap-2 sm:grid-cols-[70px_1fr_90px_80px]">
                     <label className="text-[10px] uppercase tracking-wide text-slate-400">Code<input value={section.code} onChange={e => updateSection(index, { code: e.target.value })} className="mt-1 w-full rounded-lg bg-white/10 px-2 py-2 text-sm text-white" /></label>
@@ -620,14 +681,18 @@ export default function AiExaminorPage() {
                   </div>
                   <div className="mt-2 grid gap-2 sm:grid-cols-6">
                     <select value={section.answerRule} onChange={e => updateSection(index, { answerRule: e.target.value })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="ALL" className="text-slate-900">Answer all</option><option value="ONE" className="text-slate-900">Answer one</option><option value="ANY" className="text-slate-900">Answer required number</option></select>
-                    <select value={section.responseType} onChange={e => updateSection(index, { responseType: e.target.value, questionTypes: e.target.value === "MULTIPLE_CHOICE" ? ["MULTIPLE_CHOICE"] : section.questionTypes })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="STRUCTURED" className="text-slate-900">Structured</option><option value="ESSAY" className="text-slate-900">Essay</option><option value="OBJECTIVE" className="text-slate-900">Objective</option><option value="MULTIPLE_CHOICE" className="text-slate-900">Multiple Choice</option><option value="PRACTICAL" className="text-slate-900">Practical</option><option value="DRAWING" className="text-slate-900">Drawing</option></select>
+                    <select value={section.responseType} onChange={e => changeResponseType(index, e.target.value)} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="STRUCTURED" className="text-slate-900">Structured</option><option value="ESSAY" className="text-slate-900">Essay</option><option value="OBJECTIVE" className="text-slate-900">Objective</option><option value="MULTIPLE_CHOICE" className="text-slate-900">Multiple Choice</option><option value="PRACTICAL" className="text-slate-900">Practical</option><option value="DRAWING" className="text-slate-900">Drawing</option></select>
                     <select value={section.taskPattern} onChange={e => updateSection(index, { taskPattern: e.target.value })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="MULTI_TASK" className="text-slate-900">Multiple tasks</option><option value="SINGLE_TASK" className="text-slate-900">Single task</option></select>
                     <select value={section.markingMethod} onChange={e => updateSection(index, { markingMethod: e.target.value })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="ANALYTIC" className="text-slate-900">Analytic marking</option><option value="HOLISTIC" className="text-slate-900">Holistic marking</option><option value="OBJECTIVE_KEY" className="text-slate-900">Objective key</option></select>
                     <select value={section.candidateAnswerSpace} onChange={e => updateSection(index, { candidateAnswerSpace: e.target.value })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="LINED" className="text-slate-900">Lined answer</option><option value="GRID" className="text-slate-900">Grid answer</option><option value="DIAGRAM" className="text-slate-900">Diagram space</option><option value="NONE" className="text-slate-900">No answer space</option></select>
                     <button type="button" disabled={blueprintStructure.sections.length <= 1} onClick={() => removeSection(index)} className="rounded-lg border border-red-300/20 px-2 py-2 text-xs font-semibold text-red-200 disabled:opacity-40">Remove section</button>
                   </div>
+                  <div className="mt-2 rounded-lg border border-indigo-300/20 bg-indigo-400/10 px-3 py-2 text-[11px] text-indigo-100">
+                    <div className="font-semibold">{layout.title} · {layout.allocation}</div>
+                    <div className="mt-0.5 text-indigo-200/80">{layout.detail} · {layout.marking} · {layout.space}</div>
+                  </div>
                 </div>
-              ))}
+              );})}
             </div>
             <button
               disabled={busy}

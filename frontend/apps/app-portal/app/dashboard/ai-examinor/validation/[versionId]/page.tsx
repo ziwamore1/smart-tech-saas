@@ -583,6 +583,13 @@ export default function ValidationCentrePage() {
                       : ""}
                   </h3>
                   <p className="mt-1 text-sm italic">{section.instructions}</p>
+                  {(section.responseType || section.taskPattern || section.candidateAnswerSpace) ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      {section.responseType ? <span className="rounded-full bg-slate-100 px-2.5 py-1">{String(section.responseType).replace(/_/g, " ")}</span> : null}
+                      {section.taskPattern ? <span className="rounded-full bg-slate-100 px-2.5 py-1">{String(section.taskPattern).replace(/_/g, " ")}</span> : null}
+                      {section.candidateAnswerSpace ? <span className="rounded-full bg-slate-100 px-2.5 py-1">{String(section.candidateAnswerSpace).replace(/_/g, " ")} space</span> : null}
+                    </div>
+                  ) : null}
                   <div className="mt-5 space-y-7">
                     {(section.questions || []).map((question: any) => (
                       <div key={question.number} className="break-inside-avoid">
@@ -597,6 +604,15 @@ export default function ValidationCentrePage() {
                             </span>
                           )}
                         </div>
+                        {Array.isArray(question.options) && question.options.length ? (
+                          <div className="ml-8 mt-3 grid gap-1.5 text-sm sm:grid-cols-2">
+                            {question.options.map((option: any, optionIndex: number) => (
+                              <div key={`${question.number}-option-${optionIndex}`} className="rounded-md border border-slate-200 px-3 py-1.5">
+                                {String(option).match(/^[A-F][.)]\s*/) ? String(option) : `${String.fromCharCode(65 + optionIndex)}. ${String(option)}`}
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
                         {(question.tasks || []).map((task: any) => (
                           <div
                             key={task.label}

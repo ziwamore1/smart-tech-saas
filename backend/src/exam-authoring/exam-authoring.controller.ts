@@ -115,7 +115,9 @@ export class ExamAuthoringController {
     const subtopic = parsed.subtopic || (body.topic ? undefined : question.subtopic);
     const includeTopics = parsed.topic ? [parsed.topic] : undefined;
     const includeSubtopics = parsed.topic && subtopic ? [`${parsed.topic} — ${subtopic}`] : undefined;
-    const artifact = await this.aiExaminor.generate({ schoolId: req.user.schoolId, classId: version.exam.classId, subjectId: blueprint.subjectId, totalMarks: Number(question.marks), durationMinutes: structure.durationMinutes, title: version.exam.title, sections: [{ code: 'R', title: 'Regenerated item', totalMarks: Number(question.marks), itemCount: 1, answerRule: 'ALL', questionTypes: [question.type || 'STRUCTURED'] }], includeTopics, includeSubtopics, instruction: `Regenerate only question ${questionNumber}. Preserve its marks (${question.marks}) and create a new, non-duplicated assessment task. ${body.instruction || ''}` }, { requireProvider: true });
+    const responseType = question.type === 'MULTIPLE_CHOICE' ? 'MULTIPLE_CHOICE' : question.type === 'ESSAY' ? 'ESSAY' : question.type === 'PRACTICAL' ? 'PRACTICAL' : 'STRUCTURED';
+    const taskPattern = responseType === 'MULTIPLE_CHOICE' ? 'SINGLE_TASK' : (question.tasks || []).length > 1 ? 'MULTI_TASK' : 'SINGLE_TASK';
+    const artifact = await this.aiExaminor.generate({ schoolId: req.user.schoolId, classId: version.exam.classId, subjectId: blueprint.subjectId, totalMarks: Number(question.marks), durationMinutes: structure.durationMinutes, title: version.exam.title, sections: [{ code: 'R', title: 'Regenerated item', totalMarks: Number(question.marks), itemCount: 1, answerRule: 'ALL', questionTypes: [question.type || 'STRUCTURED'], responseType, taskPattern }], includeTopics, includeSubtopics, instruction: `Regenerate only question ${questionNumber}. Preserve its response type (${responseType}), its marks (${question.marks}) and create a new, non-duplicated assessment task. ${body.instruction || ''}` }, { requireProvider: true });
     return this.service.replaceGeneratedQuestion(req.user.schoolId, id, Number(questionNumber), req.user.id, artifact.sections[0].questions[0]);
   }
 

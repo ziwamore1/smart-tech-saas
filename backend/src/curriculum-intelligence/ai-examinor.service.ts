@@ -49,14 +49,16 @@ export interface AiExaminorRequest {
 
 const SYSTEM_PROMPT = `You are AI-EXAMINOR, the examination authoring and marking-key specialist for Zambia CBC/ECZ examinations.
 Create a fair, syllabus-grounded examination for any subject. Use only the supplied curriculum evidence and the selected topics and sub-topics. Do not invent syllabus codes or claim alignment that is not present.
-Respect every section's answer rule and exact mark budget. Questions must be candidate-ready, culturally appropriate to Zambia, unambiguous, and use measurable command verbs. Use local Zambian contexts, places, foods, materials, institutions, currency (Kwacha) and everyday situations instead of foreign examples.
-Follow ECZ item conventions: a question stem introduces one coherent scenario or data set; the tasks beneath it are separately labelled subquestions such as (a), (b), (c). Each task must be independently assessable, carry its own bracketed mark tariff, and never repeat the parent stem. A 10-mark or 20-mark structured item should normally have two or more meaningful tasks unless the assessment demand genuinely justifies one task. Use contexts that require method, accuracy, reasoning, interpretation or communication marks where appropriate. Distribute the section's marks across tasks and across the selected topics and sub-topics. Never build the entire paper from one topic with repeated questions.
-The marking key must show the exact expected answer for every task it belongs to. Never choose an answer from a separate pool, and never write only instructions such as "Award marks for..." or "State the correct..." as an answer. Give method marks, accuracy marks, communication marks, acceptable alternatives and common errors where relevant. Keep marking keys examiner-only.
-All subjects must be handled using their own marking conventions: Mathematics needs method/accuracy/communication and units; Biology, Chemistry, Physics and Agriculture need precise scientific terminology, expected observations, equations and calculations, and labelled diagrams for drawing/identification tasks; Geography, History, Civic Education and Religious Education need specific points, local evidence, dates/places or valid alternatives; Commerce and Accounts need correct calculations in Kwacha and complete workings; practical subjects need correct tools, materials, processes and safety points; languages/literature need textual evidence and valid supported interpretation.
+Respect every section's answer rule, responseType, taskPattern, markingMethod, candidateAnswerSpace and exact mark budget. A section's configured response type is mandatory: MULTIPLE_CHOICE and OBJECTIVE sections must produce multiple-choice questions with answer options, ESSAY sections must produce essay questions, STRUCTURED sections must produce structured written items, and PRACTICAL/DRAWING sections must produce practical or drawing items. Never replace every section with the same short-answer format.
+Respect the configured number of items and marks. Distribute section marks evenly across items unless the blueprint allows one item; each item's task marks must reconcile exactly to its item total. A section with 10 items and 20 marks produces 10 items of 2 marks each.
+Follow ECZ item conventions for written questions: a question stem introduces one coherent scenario or data set; the tasks beneath it are separately labelled subquestions such as (a), (b), (c). Each task must be independently assessable, carry its own bracketed mark tariff, and never repeat the parent stem. If taskPattern is SINGLE_TASK, use one task for the item; if MULTI_TASK, use two or more meaningful tasks where the mark tariff warrants it. Use contexts that require method, accuracy, reasoning, interpretation, evidence or communication marks where appropriate. Distribute marks across the selected topics and sub-topics and never build the whole paper from one repeated question.
+The marking key must show the exact expected answer for every task it belongs to. Answer depth must match the task's mark allocation: a 1-mark item needs one precise point, a 2-mark item needs a complete short answer, and a 4-6 mark task needs a developed answer with several distinct creditworthy points, explanation of cause/effect or mechanism, and application to the context. A 8-20 mark essay needs a developed argument with multiple points, evidence or examples, analysis and a clear judgement. Never give a one-line answer for a high-tariff task. Never write only instructions such as "Award marks for..." or "State the correct..." as an answer. Give method marks, accuracy marks, communication marks, acceptable alternatives and common errors where relevant. Keep marking keys examiner-only.
+Multiple-choice questions must be shaped as {"number":1,"type":"MULTIPLE_CHOICE","stem":"complete scenario and question","marks":0,"difficulty":"MEDIUM","bloomLevel":"APPLY","topic":"","subtopic":"","competency":"","options":["A. ...","B. ...","C. ...","D. ..."],"correctAnswer":"B. ... exact matching option text ...","explanation":"why the option is correct","tasks":[],"traceability":[{"source":"","evidence":""}],"markingKey":[{"task":"","answer":"B. ... exact matching option text ...","markAllocation":[{"marks":1,"criterion":"Correct option selected."}],"acceptableAlternatives":[]}]}. Each multiple-choice item must have exactly four plausible, distinct options, one unambiguous correct option and distractors drawn from common misconceptions in the same subject.
+Written questions must use "type":"STRUCTURED" for structured items and "type":"ESSAY" for essay items, shaped as {"number":1,"type":"STRUCTURED","stem":"","marks":0,"difficulty":"MEDIUM","bloomLevel":"APPLY","topic":"","subtopic":"","competency":"","tasks":[{"label":"(a)","prompt":"","marks":0}],"traceability":[{"source":"","evidence":""}],"markingKey":[{"task":"(a)","answer":"developed expected answer proportional to the task marks","markAllocation":[{"marks":2,"criterion":"..."},{"marks":2,"criterion":"..."}],"acceptableAlternatives":[],"diagram":{}}]}.
+All subjects must follow their own marking conventions: Mathematics needs method/accuracy/communication and units; Biology, Chemistry, Physics and Agriculture need precise scientific terminology, expected observations, equations and calculations, and labelled diagrams for drawing/identification tasks; Geography, History, Civic Education and Religious Education need specific points, local evidence, dates/places or valid alternatives; Commerce and Accounts need correct calculations in Kwacha and complete workings; practical subjects need correct tools, materials, processes and safety points; languages/literature need textual evidence and valid supported interpretation. Use local Zambian contexts, places, foods, materials, institutions, currency (Kwacha) and everyday situations instead of foreign examples.
 When a task asks the candidate to draw, label, sketch, illustrate, plot or construct a graph, diagram, table or practical apparatus — especially in Biology, Chemistry, Physics, Agriculture, Geography, Fashion and Fabrics, or Design and Technology — the marking key for that task must include a complete machine-renderable "diagram" object with all expected labels, not a verbal description. Use one of these types: VENN_3_SET, CARTESIAN_GRAPH, SPEED_TIME_GRAPH, DISTANCE_TIME_GRAPH, HISTOGRAM, TRIANGLE_CONSTRUCTION, or SVG for a subject-specific labelled illustration. SVG must contain static, self-contained drawing elements with visible <text> labels; never include scripts, event handlers, external resources or executable URLs.
 Diagram fields: VENN_3_SET {labels:[3 labels], regionValues:{onlyA,onlyB,onlyC,onlyAB,onlyAC,onlyBC,abc,outside}}; CARTESIAN_GRAPH/SPEED_TIME_GRAPH/DISTANCE_TIME_GRAPH {xMin,xMax,yMin,yMax,xLabel,yLabel,lines:[{from:{x,y},to:{x,y},label,dashed}],segments:[{points:[{x,y}],label}],shadedRegion:[{x,y}],points:[{x,y,label,highlight}]}; HISTOGRAM {classes:[{label,frequency}],frequencyPolygon:true}; TRIANGLE_CONSTRUCTION {sideAB,sideAC,angleA,units,scaleLabel,showCircumcircle,showHeight,showConstructionArcs}; SVG {svg,title,caption}.
-Return JSON only with: {"sections":[{"code":"","title":"","instructions":"","questions":[{"number":1,"type":"STRUCTURED","stem":"","marks":0,"difficulty":"MEDIUM","bloomLevel":"APPLY","topic":"","subtopic":"","competency":"","tasks":[{"label":"(a)","prompt":"","marks":0}],"traceability":[{"source":"","evidence":""}],"markingKey":[{"task":"(a)","answer":"","markAllocation":[{"marks":1,"criterion":""}],"acceptableAlternatives":[],"diagram":{}}]}]}],"metadata":{"assumptions":[],"qualityChecks":[]}}
-Do not include answers in the candidate stem. Every marking-key answer must state the expected answer explicitly for its own task. If a task requires a diagram, include a complete machine-renderable diagram specification with every expected label, axis, legend, class or construction annotation. Cover every selected topic and sub-topic and the cognitive distribution instead of reusing one topic or one command verb for the whole paper.`;
+Return JSON only with sections matching the supplied blueprint exactly and a metadata object containing assumptions and qualityChecks. Do not include answers in the candidate stem. Cover every selected topic and sub-topic and the cognitive distribution instead of reusing one topic or one command verb for the whole paper.`;
 
 @Injectable()
 export class AiExaminorService {
@@ -183,7 +185,7 @@ export class AiExaminorService {
         const raw = response.choices[0]?.message?.content;
         if (raw) {
           const candidate = this.parseJson(raw);
-          if (this.matchesBlueprintShape(candidate, blueprint) && this.isCandidateReady(candidate, curriculum) && this.hasTopicCoverage(candidate, curriculum, blueprint)) artifact = candidate;
+          if (this.matchesBlueprintShape(candidate, blueprint) && this.isCandidateReady(candidate, curriculum, blueprint) && this.hasTopicCoverage(candidate, curriculum, blueprint)) artifact = candidate;
           else this.logger.warn('AI-EXAMINOR returned an incomplete, generic or blueprint-mismatched paper; using verified item-bank composer.');
         }
       } catch (error) {
@@ -215,7 +217,7 @@ export class AiExaminorService {
 
   private async resolvePublishedSyllabusFile(subject: { id: string; schoolId?: string | null }, schoolId?: string | null) {
     const scopeSchoolId = subject.schoolId || schoolId;
-    if (!scopeSchoolId) return null;
+    if (!scopeSchoolId || !this.prisma.syllabusDocument?.findMany) return null;
     const documents = await this.prisma.syllabusDocument.findMany({
       where: {
         schoolId: scopeSchoolId,
@@ -518,43 +520,104 @@ export class AiExaminorService {
     return artifact.sections.every((section: any, index: number) => {
       const expected = blueprint.sections[index];
       if (!Array.isArray(section.questions) || section.questions.length !== expected.itemCount) return false;
+      const responseType = String(expected.responseType || 'STRUCTURED').toUpperCase();
+      if (!section.questions.every((question: any) => this.questionMatchesResponse(question, responseType))) return false;
+      if (responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE') {
+        if (!section.questions.every((question: any) => this.multipleChoiceReady(question))) return false;
+      }
       return expected.answerRule === 'ONE'
         ? section.questions.every((question: any) => Number(question.marks || 0) === expected.totalMarks)
         : section.questions.reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0) === expected.totalMarks;
     });
   }
 
-  private isCandidateReady(artifact: any, curriculum?: any) {
+  private isCandidateReady(artifact: any, curriculum?: any, blueprint?: any) {
     const subjectName = curriculum?.subject?.name || '';
-    const questions = artifact.sections.flatMap((section: any) => section.questions || []);
+    const sections = Array.isArray(artifact.sections) ? artifact.sections : [];
+    const questions = sections.flatMap((section: any) => section.questions || []);
     if (!questions.length) return false;
     const stems = questions.map((question: any) => this.normalise(question.stem));
     if (new Set(stems).size !== stems.length) return false;
-    const firstTaskPrompts = questions.map((question: any) => this.normalise(question.tasks?.[0]?.prompt));
-    if (questions.length > 1 && new Set(firstTaskPrompts).size < Math.min(questions.length, 3)) return false;
-    return questions.every((question: any, index: number) => {
-      const stem = stems[index];
-      const tasks = Array.isArray(question.tasks) ? question.tasks : [];
-      if (stem.length < 40 || tasks.length < this.minimumTaskCount(question)) return false;
-      if (this.isGenericScaffold(stem, tasks.map((task: any) => this.normalise(task.prompt)))) return false;
-      const prompts = tasks.map((task: any) => this.normalise(task.prompt));
-      if (new Set(prompts).size !== prompts.length) return false;
-      if (prompts.some(prompt => prompt.length < 12 || prompt === stem || this.isPlaceholderPrompt(prompt))) return false;
-      const taskMarks = tasks.reduce((sum: number, task: any) => sum + Number(task.marks || 0), 0);
-      if (taskMarks !== Number(question.marks || 0)) return false;
-      if (this.hasMalformedLabel(question.topic) || this.hasMalformedLabel(question.subtopic)) return false;
-      const keys = Array.isArray(question.markingKey) ? question.markingKey : [];
-      const answerProblem = keys.some((key: any) => {
-        const task = tasks.find((candidate: any) => this.normalise(candidate.label) === this.normalise(key.task));
-        return task && (this.hasGenericAnswerLanguage(key.answer) || this.answerRepeatsPrompt(task.prompt, key.answer));
+    const writtenQuestions = questions.filter((question: any, index: number) => {
+      const sectionIndex = sections.findIndex((section: any) => (section.questions || []).includes(question));
+      const expected = blueprint?.sections?.[sectionIndex] || sections[sectionIndex];
+      return !this.isMultipleChoiceType(expected?.responseType);
+    });
+    const firstTaskPrompts = writtenQuestions.map((question: any) => this.normalise(question.tasks?.[0]?.prompt));
+    if (writtenQuestions.length > 1 && new Set(firstTaskPrompts).size < Math.min(writtenQuestions.length, 3)) return false;
+    return sections.every((section: any, sectionIndex: number) => {
+      const expected = blueprint?.sections?.[sectionIndex] || section;
+      const responseType = String(expected.responseType || section.responseType || 'STRUCTURED').toUpperCase();
+      const sectionQuestions = Array.isArray(section.questions) ? section.questions : [];
+      return sectionQuestions.every((question: any) => {
+        const stem = this.normalise(question.stem);
+        if (stem.length < 25) return false;
+        if (!this.questionMatchesResponse(question, responseType)) return false;
+        if (this.isMultipleChoiceType(responseType)) {
+          if (!this.multipleChoiceReady(question)) return false;
+          if (this.hasMalformedLabel(question.topic) || this.hasMalformedLabel(question.subtopic)) return false;
+          return true;
+        }
+        const tasks = Array.isArray(question.tasks) ? question.tasks : [];
+        if (stem.length < 40 || tasks.length < this.minimumTaskCount(question, responseType, expected.taskPattern)) return false;
+        if (this.isGenericScaffold(stem, tasks.map((task: any) => this.normalise(task.prompt)))) return false;
+        const prompts = tasks.map((task: any) => this.normalise(task.prompt));
+        if (new Set(prompts).size !== prompts.length) return false;
+        if (prompts.some(prompt => prompt.length < 12 || prompt === stem || this.isPlaceholderPrompt(prompt))) return false;
+        const taskMarks = tasks.reduce((sum: number, task: any) => sum + Number(task.marks || 0), 0);
+        if (taskMarks !== Number(question.marks || 0)) return false;
+        if (this.hasMalformedLabel(question.topic) || this.hasMalformedLabel(question.subtopic)) return false;
+        const keys = Array.isArray(question.markingKey) ? question.markingKey : [];
+        const answerProblem = keys.some((key: any) => {
+          const task = tasks.find((candidate: any) => this.normalise(candidate.label) === this.normalise(key.task));
+          return task && (this.hasGenericAnswerLanguage(key.answer) || this.answerRepeatsPrompt(task.prompt, key.answer) || this.answerDepthInsufficient(key.answer, task.marks));
+        });
+        if (answerProblem) return false;
+        return this.markingKeyCoversTasks(question, tasks) && this.diagramsCoverTasks(question, tasks, subjectName);
       });
-      if (answerProblem) return false;
-      return this.markingKeyCoversTasks(question, tasks) && this.diagramsCoverTasks(question, tasks, subjectName);
     });
   }
 
-  private minimumTaskCount(question: any) {
+  private minimumTaskCount(question: any, responseType = 'STRUCTURED', taskPattern = 'MULTI_TASK') {
+    if (String(taskPattern).toUpperCase() === 'SINGLE_TASK') return 1;
+    if (String(responseType).toUpperCase() === 'ESSAY') return Number(question.marks || 0) >= 8 ? 2 : 1;
     return Number(question.marks || 0) >= 10 ? 2 : 1;
+  }
+
+  private isMultipleChoiceType(responseType: any) {
+    const value = String(responseType || '').toUpperCase();
+    return value === 'MULTIPLE_CHOICE' || value === 'OBJECTIVE';
+  }
+
+  private questionMatchesResponse(question: any, responseType: string) {
+    const value = String(responseType || 'STRUCTURED').toUpperCase();
+    const type = String(question?.type || '').toUpperCase();
+    if (this.isMultipleChoiceType(value)) return type === 'MULTIPLE_CHOICE';
+    if (value === 'ESSAY') return type === 'ESSAY';
+    if (value === 'PRACTICAL' || value === 'DRAWING') return type === 'PRACTICAL';
+    return type === 'STRUCTURED' || type === 'ESSAY';
+  }
+
+  private multipleChoiceReady(question: any) {
+    const options = Array.isArray(question?.options) ? question.options.map((option: any) => String(option || '').trim()).filter(Boolean) : [];
+    if (options.length !== 4 || new Set(options.map(option => option.toLowerCase())).size !== 4) return false;
+    const correctAnswer = String(question?.correctAnswer || '').trim();
+    if (!correctAnswer || !options.some(option => option.toLowerCase() === correctAnswer.toLowerCase())) return false;
+    if (Array.isArray(question.tasks) && question.tasks.length) return false;
+    const keys = Array.isArray(question.markingKey) ? question.markingKey : [];
+    if (keys.length !== 1) return false;
+    const key = keys[0];
+    if (String(key.answer || '').trim().toLowerCase() !== correctAnswer.toLowerCase()) return false;
+    const keyMarks = (key.markAllocation || []).reduce((sum: number, mark: any) => sum + Number(mark.marks || 0), 0);
+    return keyMarks === Number(question.marks || 0) && Number(question.marks || 0) > 0;
+  }
+
+  private answerDepthInsufficient(answer: any, marks: any) {
+    const total = Number(marks || 0);
+    if (total < 3) return false;
+    const words = this.normalise(String(answer || '').replace(/^expected answer:\s*/i, '')).split(/\s+/).filter(Boolean).length;
+    const minimum = Math.min(60, total * 3 + 2);
+    return words < minimum;
   }
 
   private isPlaceholderPrompt(prompt: string) {
@@ -694,13 +757,22 @@ export class AiExaminorService {
 
   private validateArtifact(artifact: any, blueprint: any, curriculum: any) {
     if (!artifact || !Array.isArray(artifact.sections) || artifact.sections.length !== blueprint.sections.length) throw new BadRequestException('Generated paper does not match its section blueprint');
+    const questionConfig = new Map<any, { responseType: string; taskPattern: string }>();
     const questions = artifact.sections.flatMap((section: any, index: number) => {
       const expected = blueprint.sections[index];
+      const responseType = String(expected.responseType || section.responseType || 'STRUCTURED').toUpperCase();
+      const taskPattern = String(expected.taskPattern || section.taskPattern || 'MULTI_TASK').toUpperCase();
       if (!Array.isArray(section.questions) || section.questions.length !== expected.itemCount) throw new BadRequestException(`Section ${expected.code} has an invalid item count`);
       const sectionMarks = section.questions.reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0);
       if (expected.answerRule === 'ONE' ? section.questions.some((question: any) => Number(question.marks || 0) !== expected.totalMarks) : sectionMarks !== expected.totalMarks) throw new BadRequestException(`Section ${expected.code} marks do not match its blueprint`);
+      for (const question of section.questions) {
+        if (!this.questionMatchesResponse(question, responseType)) throw new BadRequestException(`Section ${expected.code} did not generate the configured ${responseType.replace('_', ' ').toLowerCase()} item format`);
+        if (this.isMultipleChoiceType(responseType) && !this.multipleChoiceReady(question)) throw new BadRequestException(`Section ${expected.code} contains an incomplete multiple-choice item`);
+        questionConfig.set(question, { responseType, taskPattern });
+      }
       return section.questions;
     });
+    const writtenQuestions = questions.filter((question: any) => !this.isMultipleChoiceType(questionConfig.get(question)?.responseType));
     const plannedTopics = (blueprint.topicPlan || [])
       .filter((item: any) => item.questionCount !== 0)
       .map((item: any) => this.normalise(this.baseTopic(item.topic)))
@@ -713,18 +785,26 @@ export class AiExaminorService {
     if (requiredTopics.length > 1 && !requiredTopics.every(topic => generatedTopics.some(value => value.includes(topic) || topic.includes(value)))) {
       throw new BadRequestException('Generated paper does not distribute questions across the selected syllabus topics');
     }
-    const firstTaskPrompts = questions.map((question: any) => this.normalise(question.tasks?.[0]?.prompt));
-    if (questions.length > 1 && new Set(firstTaskPrompts).size < Math.min(questions.length, 3)) {
+    const firstTaskPrompts = writtenQuestions.map((question: any) => this.normalise(question.tasks?.[0]?.prompt));
+    if (writtenQuestions.length > 1 && new Set(firstTaskPrompts).size < Math.min(writtenQuestions.length, 3)) {
       throw new BadRequestException('Generated paper repeats the same assessment demand across questions');
     }
     const stems = new Set<string>();
     for (const question of questions) {
-      if (!question.stem || !question.markingKey?.length || !question.tasks?.length) throw new BadRequestException('Every generated question requires tasks and a marking key');
+      const config = questionConfig.get(question) || { responseType: 'STRUCTURED', taskPattern: 'MULTI_TASK' };
+      if (!question.stem || !question.markingKey?.length) throw new BadRequestException('Every generated question requires candidate content and a marking key');
       const normalizedStem = this.normalise(question.stem);
       if (stems.has(normalizedStem)) throw new BadRequestException(`Duplicate question text detected for question ${question.number}`);
       stems.add(normalizedStem);
+      if (this.isMultipleChoiceType(config.responseType)) {
+        if (!this.multipleChoiceReady(question)) throw new BadRequestException(`Multiple-choice question ${question.number} is missing four distinct options or a matching correct answer`);
+        if (this.hasMalformedLabel(question.topic) || this.hasMalformedLabel(question.subtopic)) throw new BadRequestException(`Question ${question.number} has a malformed or truncated topic label`);
+        question.markingKey = question.markingKey.map((key: any) => ({ ...key, diagramSvg: key.diagram ? renderDiagramSvg(key.diagram) : key.diagramSvg }));
+        continue;
+      }
+      if (!question.tasks?.length) throw new BadRequestException(`Question ${question.number} requires independently assessable tasks`);
       const tasks = question.tasks;
-      if (tasks.length < this.minimumTaskCount(question)) throw new BadRequestException(`Question ${question.number} needs more than one independently assessable task for its mark tariff`);
+      if (tasks.length < this.minimumTaskCount(question, config.responseType, config.taskPattern)) throw new BadRequestException(`Question ${question.number} does not match the configured ${config.taskPattern === 'SINGLE_TASK' ? 'single-task' : 'multi-task'} pattern and mark tariff`);
       const prompts = tasks.map((task: any) => this.normalise(task.prompt));
       if (this.isGenericScaffold(normalizedStem, prompts)) throw new BadRequestException(`Question ${question.number} uses the legacy generic examination scaffold`);
       if (new Set(prompts).size !== prompts.length) throw new BadRequestException(`Question ${question.number} contains duplicate task prompts`);
@@ -738,9 +818,9 @@ export class AiExaminorService {
       if (this.hasMalformedLabel(question.topic) || this.hasMalformedLabel(question.subtopic)) throw new BadRequestException(`Question ${question.number} has a malformed or truncated topic label`);
       const answerProblem = question.markingKey.some((key: any) => {
         const task = tasks.find((candidate: any) => this.normalise(candidate.label) === this.normalise(key.task));
-        return task && (this.hasGenericAnswerLanguage(key.answer) || this.answerRepeatsPrompt(task.prompt, key.answer));
+        return task && (this.hasGenericAnswerLanguage(key.answer) || this.answerRepeatsPrompt(task.prompt, key.answer) || this.answerDepthInsufficient(key.answer, task.marks));
       });
-      if (answerProblem) throw new BadRequestException(`Question ${question.number} contains a generic or prompt-restating marking-key answer`);
+      if (answerProblem) throw new BadRequestException(`Question ${question.number} contains a generic, prompt-restating or under-developed marking-key answer for its mark tariff`);
       if (!this.diagramsCoverTasks(question, tasks, curriculum.subject?.name || '')) throw new BadRequestException(`Question ${question.number} is missing a required marking-key diagram`);
       if (taskMarks !== Number(question.marks) || keyMarks !== taskMarks) throw new BadRequestException(`Question ${question.number} marking allocations do not equal its marks`);
       question.markingKey = (question.markingKey || []).map((key: any) => {
@@ -754,27 +834,43 @@ export class AiExaminorService {
       subject: curriculum.subject,
       durationMinutes: blueprint.durationMinutes,
       totalMarks: blueprint.totalMarks,
-      sections: artifact.sections.map((section: any, index: number) => ({
-        ...section,
-        answerRule: blueprint.sections[index].answerRule,
-        instructions: this.sectionInstructions(blueprint.sections[index].answerRule),
-        questions: section.questions.map((question: any) => ({
-          ...question,
-          difficulty: question.difficulty || 'MEDIUM',
-          bloomLevel: question.bloomLevel || 'APPLY',
-          topic: question.topic || 'General syllabus content',
-          competency: question.competency || 'Apply the assessed competency',
-        })),
-      })),
+      sections: artifact.sections.map((section: any, index: number) => {
+        const config = blueprint.sections[index];
+        const responseType = String(config.responseType || section.responseType || 'STRUCTURED').toUpperCase();
+        return {
+          ...section,
+          answerRule: config.answerRule,
+          responseType,
+          taskPattern: String(config.taskPattern || section.taskPattern || 'MULTI_TASK').toUpperCase(),
+          markingMethod: String(config.markingMethod || section.markingMethod || (this.isMultipleChoiceType(responseType) ? 'OBJECTIVE_KEY' : 'ANALYTIC')).toUpperCase(),
+          candidateAnswerSpace: String(config.candidateAnswerSpace || section.candidateAnswerSpace || (this.isMultipleChoiceType(responseType) ? 'NONE' : 'LINED')).toUpperCase(),
+          totalMarks: Number(config.totalMarks || section.totalMarks || 0),
+          itemCount: Number(config.itemCount || section.itemCount || 0),
+          instructions: this.sectionInstructions(config.answerRule, responseType),
+          questions: section.questions.map((question: any) => ({
+            ...question,
+            difficulty: question.difficulty || 'MEDIUM',
+            bloomLevel: question.bloomLevel || 'APPLY',
+            topic: question.topic || 'General syllabus content',
+            competency: question.competency || 'Apply the assessed competency',
+          })),
+        };
+      }),
       markingKey: questions.flatMap((question: any) => question.markingKey.map((key: any) => ({ questionNumber: question.number, ...key }))),
       metadata: { ...artifact.metadata, generatedBy: 'AI-EXAMINOR', aiEnriched: Boolean(this.openai), blueprint },
     };
   }
 
-  private sectionInstructions(answerRule: AiExaminorSectionRequest['answerRule']) {
-    if (answerRule === 'ONE') return 'Answer one item in this section.';
-    if (answerRule === 'ANY') return 'Answer the required number of items indicated by the examination instructions.';
-    return 'Answer all items in this section.';
+  private sectionInstructions(answerRule: AiExaminorSectionRequest['answerRule'], responseType = 'STRUCTURED') {
+    const base = answerRule === 'ONE'
+      ? 'Answer one item in this section.'
+      : answerRule === 'ANY'
+        ? 'Answer the required number of items indicated by the examination instructions.'
+        : 'Answer all items in this section.';
+    if (this.isMultipleChoiceType(responseType)) return `${base} Each item has four options; write the letter of the correct option.`;
+    if (responseType === 'ESSAY') return `${base} Write in continuous prose and support your points with relevant evidence or examples.`;
+    if (responseType === 'PRACTICAL' || responseType === 'DRAWING') return `${base} Show all diagrams, labels, readings or working clearly.`;
+    return base;
   }
 
   private normalise(value: any) {

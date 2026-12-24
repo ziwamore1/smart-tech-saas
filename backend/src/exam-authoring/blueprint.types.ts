@@ -39,22 +39,28 @@ export type BlueprintStructureInput = Omit<BlueprintStructure, 'sections'> & { s
 
 export function normalizeBlueprintStructure(input: any): BlueprintStructure {
   const sections = Array.isArray(input?.sections) ? input.sections : [];
-  const normalizedSections = sections.map((section: any, index: number) => ({
-    id: String(section.id || `${section.code || 'section'}-${index + 1}`).trim(),
-    code: String(section.code || String.fromCharCode(65 + index)).trim(),
-    title: String(section.title || `Section ${String.fromCharCode(65 + index)}`).trim(),
-    instructions: section.instructions ? String(section.instructions) : undefined,
-    totalMarks: Number(section.totalMarks || 0),
-    itemCount: Number(section.itemCount || 0),
-    answerRule: section.answerRule || 'ALL',
-    responseType: section.responseType || (section.questionTypes?.includes('ESSAY') ? 'ESSAY' : 'STRUCTURED'),
-    taskPattern: section.taskPattern || 'MULTI_TASK',
-    markingMethod: section.markingMethod || 'ANALYTIC',
-    candidateAnswerSpace: section.candidateAnswerSpace || 'LINED',
-    questionTypes: Array.isArray(section.questionTypes)
+  const normalizedSections = sections.map((section: any, index: number): BlueprintSection => {
+    const responseType: BlueprintResponseType = section.responseType || (section.questionTypes?.includes('ESSAY') ? 'ESSAY' : section.questionTypes?.includes('MULTIPLE_CHOICE') || section.questionTypes?.includes('OBJECTIVE') ? 'MULTIPLE_CHOICE' : section.questionTypes?.includes('PRACTICAL') ? 'PRACTICAL' : 'STRUCTURED');
+    const objective = responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE';
+    const practical = responseType === 'PRACTICAL' || responseType === 'DRAWING';
+    const questionTypes = Array.isArray(section.questionTypes)
       ? section.questionTypes
-      : section.responseType === 'MULTIPLE_CHOICE' ? ['MULTIPLE_CHOICE'] : undefined,
-  }));
+      : [objective ? 'MULTIPLE_CHOICE' : responseType];
+    return {
+      id: String(section.id || `${section.code || 'section'}-${index + 1}`).trim(),
+      code: String(section.code || String.fromCharCode(65 + index)).trim(),
+      title: String(section.title || `Section ${String.fromCharCode(65 + index)}`).trim(),
+      instructions: section.instructions ? String(section.instructions) : undefined,
+      totalMarks: Number(section.totalMarks || 0),
+      itemCount: Number(section.itemCount || 0),
+      answerRule: section.answerRule || 'ALL',
+      responseType,
+      taskPattern: section.taskPattern || (objective ? 'SINGLE_TASK' : 'MULTI_TASK'),
+      markingMethod: section.markingMethod || (objective ? 'OBJECTIVE_KEY' : 'ANALYTIC'),
+      candidateAnswerSpace: section.candidateAnswerSpace || (objective ? 'NONE' : practical ? 'DIAGRAM' : 'LINED'),
+      questionTypes,
+    };
+  });
 
   return {
     totalMarks: Number(input?.totalMarks || 0),

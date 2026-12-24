@@ -35,7 +35,12 @@ const safeColor = (value: unknown) => /^#[0-9a-f]{3,8}$/i.test(String(value || '
 const answerSpace = (marks: number) =>
   `<div class="answer-space" style="--answer-lines:${Math.max(2, Math.min(7, Math.ceil(Number(marks || 0) / 2)))}" aria-label="Written answer area"></div>`;
 
-const taskAnswerSpace = (task: any) => {
+const taskAnswerSpace = (task: any, section?: any) => {
+  const configuredSpace = String(section?.candidateAnswerSpace || '').toUpperCase();
+  if (configuredSpace === 'NONE') return '';
+  if (configuredSpace === 'GRID') return '<div class="graph-answer-space" aria-label="Grid answer area"></div>';
+  if (configuredSpace === 'DIAGRAM') return '<div class="diagram-answer-space" aria-label="Diagram answer area"></div>';
+  if (configuredSpace === 'LINED') return answerSpace(task.marks);
   const prompt = String(task.prompt || '').toLowerCase();
   if (/graph|cartesian|histogram|frequency polygon|plot/.test(prompt)) return '<div class="graph-answer-space" aria-label="Graph answer area"></div>';
   if (/venn/.test(prompt)) return '<div class="venn-answer-space" aria-label="Venn diagram answer area"></div>';
@@ -45,11 +50,34 @@ const taskAnswerSpace = (task: any) => {
   return answerSpace(task.marks);
 };
 
+const isMultipleChoice = (section: any, question: any) =>
+  String(question?.type || '').toUpperCase() === 'MULTIPLE_CHOICE'
+  || ['MULTIPLE_CHOICE', 'OBJECTIVE'].includes(String(section?.responseType || '').toUpperCase())
+  || ['OBJECTIVE', 'MULTIPLE_CHOICE'].includes(String(section?.type || '').toUpperCase());
+
+const renderOptions = (question: any) => {
+  const options = Array.isArray(question.options) ? question.options.map((option: any) => String(option || '').trim()).filter(Boolean) : [];
+  if (!options.length) return '';
+  return `<div class="mcq-options">${options.map((option, index) => {
+    const label = ['A', 'B', 'C', 'D', 'E', 'F'][index] || String(index + 1);
+    const text = /^[A-F][.)]\s*/.test(option) ? option : `${label}. ${option}`;
+    return `<div class="mcq-option">${escapeHtml(text)}</div>`;
+  }).join('')}</div><div class="mcq-answer"><strong>Answer:</strong> <span class="mcq-box"></span></div>`;
+};
+
 const sectionRules = (section: any) => {
-  if (section.answerRule === 'ONE') return `Answer one item in ${section.title}.`;
-  if (section.answerRule === 'ANY') return `Answer the required number of items in ${section.title}.`;
-  if (section.answerRule === 'ALL') return `Answer all items in ${section.title}.`;
-  return '';
+  const base = section.answerRule === 'ONE'
+    ? `Answer one item in ${section.title}.`
+    : section.answerRule === 'ANY'
+      ? `Answer the required number of items in ${section.title}.`
+      : section.answerRule === 'ALL'
+        ? `Answer all items in ${section.title}.`
+        : '';
+  const responseType = String(section.responseType || '').toUpperCase();
+  if (isMultipleChoice(section, {})) return `${base} Each item has four options; write the letter of the correct option.`;
+  if (responseType === 'ESSAY') return `${base} Write in continuous prose and support your points with relevant evidence or examples.`;
+  if (responseType === 'PRACTICAL' || responseType === 'DRAWING') return `${base} Show all diagrams, labels, readings or working clearly.`;
+  return base;
 };
 
 const defaultInstructions = (snapshot: any, profile: ReturnType<typeof getInstitutionProfile>, subjectMaterials: string[]) => {
@@ -110,14 +138,19 @@ const renderSections = (snapshot: any, includeAnswers: boolean, input: ExamPaper
   return sections.map((section: any, sectionIndex: number) => {
     const candidateMarks = sectionCandidateMarks(section);
     const questions = (section.questions || []).map((question: any) => {
-      const taskRows = (question.tasks || []).map((task: any) => `<div class="task-block"><div class="task"><strong>${escapeHtml(task.label || '')}</strong> ${escapeHtml(task.prompt || '')} <span class="mark">[${escapeHtml(task.marks)}]</span></div>${includeAnswers ? '' : taskAnswerSpace(task)}</div>`).join('');
+      const multipleChoice = isMultipleChoice(section, question);
+      const tasks = question.tasks || [];
+      const taskRows = multipleChoice
+        ? `${renderOptions(question)}`
+        : tasks.map((task: any) => `<div class="task-block"><div class="task"><strong>${escapeHtml(task.label || '')}</strong> ${escapeHtml(task.prompt || '')} <span class="mark">[${escapeHtml(task.marks)}]</span></div>${includeAnswers ? '' : taskAnswerSpace(task, section)}</div>`).join('');
       const answerKey = includeAnswers
         ? `<div class="answer-key"><div class="answer-key-title">Marking key</div>${(question.markingKey || []).map(renderMarkingKey).join('')}</div>`
         : '';
       const subtopicMeta = question.subtopic
         ? `<span class="question-meta">${escapeHtml(question.topic || '')}${question.subtopic ? ` · ${escapeHtml(question.subtopic)}` : ''}</span>`
         : '';
-      return `<article class="question-block"><div class="question-stem"><strong>${escapeHtml(question.number)}.</strong> ${escapeHtml(question.stem)}${(question.tasks || []).length ? '' : ` <span class="mark">[${escapeHtml(question.marks)}]</span>`}</div>${includeAnswers && subtopicMeta ? subtopicMeta : ''}${taskRows}${answerKey}</article>`;
+      const showItemMarks = multipleChoice || !tasks.length;
+      return `<article class="question-block"><div class="question-stem"><strong>${escapeHtml(question.number)}.</strong> ${escapeHtml(question.stem)}${showItemMarks ? ` <span class="mark">[${escapeHtml(question.marks)}]</span>` : ''}</div>${includeAnswers && subtopicMeta ? subtopicMeta : ''}${taskRows}${answerKey}</article>`;
     }).join('');
     const turnOver = sectionIndex < sections.length - 1 ? '<div class="turn-over">Turn over</div>' : '<div class="end-paper">END OF PAPER</div>';
     return `<section class="paper-section"><div class="running-header"><span>${escapeHtml(profile.stageLine)}</span><span>${escapeHtml(input.subjectName)} — ${escapeHtml(input.title)}</span><span>${escapeHtml(String(input.academicYearName || new Date().getFullYear()))}</span></div><h2>${escapeHtml(section.title)} <span>${candidateMarks} Marks</span></h2><p class="section-instruction">${escapeHtml(section.instructions || sectionRules(section))}</p>${questions}${turnOver}</section>`;
@@ -209,6 +242,10 @@ body{font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:10.5pt;line-
 .task{margin:0 0 6px;text-align:justify}
 .mark{float:right;margin-left:8px;font-weight:700;white-space:nowrap}
 .answer-space{height:calc(var(--answer-lines) * 9mm);border-bottom:1px dotted #cbd5e1;background:repeating-linear-gradient(to bottom,transparent 0,transparent 8.6mm,#cbd5e1 8.7mm,transparent 9mm);margin:4px 0 10px}
+.mcq-options{display:grid;grid-template-columns:1fr 1fr;gap:5px 18px;margin:6px 0 8px 14px}
+.mcq-option{padding:3px 0;text-align:left}
+.mcq-answer{margin:4px 0 10px 14px}
+.mcq-box{display:inline-block;width:34px;height:22px;border:1px solid #475569;vertical-align:middle;margin-left:6px}
 [aria-label="Graph answer area"]{height:68mm;border:1px solid #475569;background-image:linear-gradient(#e2e8f0 1px,transparent 1px),linear-gradient(90deg,#e2e8f0 1px,transparent 1px);background-size:8mm 8mm;margin:6px 0 12px}
 [aria-label="Venn diagram answer area"]{height:62mm;border:1px solid #475569;margin:6px 0 12px}
 [aria-label="Construction answer area"]{height:72mm;border:1px solid #475569;margin:6px 0 12px}

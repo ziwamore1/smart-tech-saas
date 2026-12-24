@@ -150,10 +150,10 @@ export class ExamAuthoringService {
       for (let sectionIndex = 0; sectionIndex < input.artifact.sections.length; sectionIndex++) {
         const section = input.artifact.sections[sectionIndex];
         const sectionMarks = blueprintSections[sectionIndex]?.answerRule === 'ONE' ? Number(section.questions[0]?.marks || 0) : section.questions.reduce((sum: number, q: any) => sum + Number(q.marks), 0);
-        const dbSection = await tx.examSection.create({ data: { examId: exam.id, title: section.title, instructions: section.instructions, type: section.questions.some((q: any) => q.type === 'ESSAY') ? 'ESSAY' : 'STRUCTURED', totalMarks: sectionMarks, order: sectionIndex } });
+        const dbSection = await tx.examSection.create({ data: { examId: exam.id, title: section.title, instructions: section.instructions, type: this.sectionType(section.responseType, section.questions), totalMarks: sectionMarks, order: sectionIndex } });
         for (let questionIndex = 0; questionIndex < section.questions.length; questionIndex++) {
           const question = section.questions[questionIndex];
-          const dbQuestion = await tx.examQuestion.create({ data: { examId: exam.id, sectionId: dbSection.id, question: question.stem, questionType: this.questionType(question.type), options: question.options || undefined, score: Number(question.marks), difficulty: this.difficulty(question.difficulty), topic: question.topic || undefined, tags: ['AI-EXAMINOR'], metadata: { tasks: question.tasks, traceability: question.traceability, bloomLevel: question.bloomLevel, source: 'AI-EXAMINOR' }, order: questionOrder } });
+          const dbQuestion = await tx.examQuestion.create({ data: { examId: exam.id, sectionId: dbSection.id, question: question.stem, questionType: this.questionType(question.type), options: question.options || undefined, correctAnswer: question.correctAnswer || (question.markingKey || []).map((key: any) => key.answer).filter(Boolean).join('\n') || undefined, explanation: question.explanation || undefined, score: Number(question.marks), difficulty: this.difficulty(question.difficulty), topic: question.topic || undefined, tags: ['AI-EXAMINOR'], metadata: { tasks: question.tasks, traceability: question.traceability, bloomLevel: question.bloomLevel, responseType: section.responseType, taskPattern: section.taskPattern, markingMethod: section.markingMethod, candidateAnswerSpace: section.candidateAnswerSpace, source: 'AI-EXAMINOR' }, order: questionOrder } });
           questionIds.push({ id: dbQuestion.id, question });
           questionOrder += 1;
         }
@@ -222,9 +222,9 @@ export class ExamAuthoringService {
     if (!snapshotQuestion) throw new NotFoundException(`Question ${questionNumber} was not found in this version`);
     const dbQuestion = await this.prisma.examQuestion.findFirst({ where: { examId: version.examId, order: Number(questionNumber) - 1 } });
     if (!dbQuestion) throw new NotFoundException(`Stored question ${questionNumber} was not found`);
-    snapshotQuestion.stem = question.stem; snapshotQuestion.tasks = question.tasks; snapshotQuestion.markingKey = question.markingKey; snapshotQuestion.topic = question.topic; snapshotQuestion.competency = question.competency; snapshotQuestion.bloomLevel = question.bloomLevel; snapshotQuestion.difficulty = question.difficulty;
+    snapshotQuestion.stem = question.stem; snapshotQuestion.tasks = question.tasks; snapshotQuestion.markingKey = question.markingKey; snapshotQuestion.topic = question.topic; snapshotQuestion.competency = question.competency; snapshotQuestion.bloomLevel = question.bloomLevel; snapshotQuestion.difficulty = question.difficulty; snapshotQuestion.options = question.options; snapshotQuestion.correctAnswer = question.correctAnswer; snapshotQuestion.explanation = question.explanation; snapshotQuestion.type = question.type;
     return this.prisma.$transaction(async tx => {
-      await tx.examQuestion.update({ where: { id: dbQuestion.id }, data: { question: question.stem, score: Number(question.marks), difficulty: this.difficulty(question.difficulty), topic: question.topic || undefined, metadata: { tasks: question.tasks, traceability: question.traceability, bloomLevel: question.bloomLevel, source: 'AI-EXAMINOR regeneration' } } });
+      await tx.examQuestion.update({ where: { id: dbQuestion.id }, data: { question: question.stem, questionType: this.questionType(question.type), options: question.options || undefined, correctAnswer: question.correctAnswer || undefined, explanation: question.explanation || undefined, score: Number(question.marks), difficulty: this.difficulty(question.difficulty), topic: question.topic || undefined, metadata: { tasks: question.tasks, traceability: question.traceability, bloomLevel: question.bloomLevel, source: 'AI-EXAMINOR regeneration' } } });
       await tx.examinationMarkingEntry.deleteMany({ where: { questionId: dbQuestion.id } });
       const scheme = await tx.examinationMarkingScheme.findUnique({ where: { versionId } });
       if (scheme) await tx.examinationMarkingEntry.createMany({ data: (question.markingKey || []).map((key: any) => ({ schemeId: scheme.id, questionId: dbQuestion.id, taskLabel: key.task, expectedAnswer: key.answer || '', solution: key.solution, criteria: key.markAllocation || [], alternatives: key.acceptableAlternatives || [], marks: (key.markAllocation || []).reduce((sum: number, mark: any) => sum + Number(mark.marks || 0), 0) })) });
@@ -276,7 +276,7 @@ export class ExamAuthoringService {
             examId: version.examId,
             title: section.title || blueprintSection?.title || `Section ${blueprintSection?.code || sectionIndex + 1}`,
             instructions: section.instructions,
-            type: (section.questions || []).some((question: any) => question.type === 'ESSAY') ? 'ESSAY' : 'STRUCTURED',
+            type: this.sectionType(section.responseType || blueprintSection?.responseType, section.questions || []),
             totalMarks: sectionMarks,
             order: sectionIndex,
           },
@@ -290,11 +290,13 @@ export class ExamAuthoringService {
               question: question.stem,
               questionType: this.questionType(question.type),
               options: question.options || undefined,
+              correctAnswer: question.correctAnswer || (question.markingKey || []).map((key: any) => key.answer).filter(Boolean).join('\n') || undefined,
+              explanation: question.explanation || undefined,
               score: Number(question.marks),
               difficulty: this.difficulty(question.difficulty),
               topic: question.topic || undefined,
               tags: ['AI-EXAMINOR', 'REGENERATED'],
-              metadata: { tasks: question.tasks, traceability: question.traceability, bloomLevel: question.bloomLevel, source: 'AI-EXAMINOR regeneration' },
+              metadata: { tasks: question.tasks, traceability: question.traceability, bloomLevel: question.bloomLevel, responseType: section.responseType, taskPattern: section.taskPattern, markingMethod: section.markingMethod, candidateAnswerSpace: section.candidateAnswerSpace, source: 'AI-EXAMINOR regeneration' },
               order: questionIds.length,
             },
           });
@@ -390,11 +392,15 @@ export class ExamAuthoringService {
         if (candidateSectionMarks !== Number(blueprintSection.totalMarks)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'SECTION_MARK_DRIFT', message: `Section ${blueprintSection.code} contributes ${candidateSectionMarks} candidate marks; expected ${blueprintSection.totalMarks}.`, location: `section:${blueprintSection.code}` });
         if (blueprintSection.answerRule === 'ONE' && (section.questions || []).some((question: any) => Number(question.marks || 0) !== Number(blueprintSection.totalMarks))) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'OPTIONAL_ITEM_MARK_DRIFT', message: `Every optional item in Section ${blueprintSection.code} must be worth ${blueprintSection.totalMarks} marks.`, location: `section:${blueprintSection.code}` });
         if ((section.questions || []).length !== Number(blueprintSection.itemCount)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'SECTION_ITEM_COUNT_DRIFT', message: `Section ${blueprintSection.code} has an unexpected number of items.`, location: `section:${blueprintSection.code}` });
+        const expectedResponse = String(blueprintSection.responseType || section.responseType || '').toUpperCase();
+        const actualResponse = String(section.responseType || '').toUpperCase();
+        if (expectedResponse && actualResponse && expectedResponse !== actualResponse) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'SECTION_RESPONSE_TYPE_DRIFT', message: `Section ${blueprintSection.code} was generated as ${actualResponse}; the blueprint requires ${expectedResponse}.`, location: `section:${blueprintSection.code}`, suggestion: 'Regenerate the section so its question format matches the approved blueprint.' });
         const requiredInstruction = blueprintSection.answerRule === 'ONE' ? 'one' : blueprintSection.answerRule === 'ANY' ? 'required' : 'all';
         if (!String(section.instructions || '').toLowerCase().includes(requiredInstruction)) findings.push({ severity: ExamValidationSeverity.WARNING, code: 'SECTION_INSTRUCTION_DRIFT', message: `Section ${blueprintSection.code} instructions may not reflect the ${blueprintSection.answerRule} answer rule.`, location: `section:${blueprintSection.code}`, suggestion: `State clearly whether candidates must answer ${requiredInstruction} items.` });
       }
     }
     for (const section of snapshot?.sections || []) {
+      const sectionResponseType = String(section.responseType || '').toUpperCase();
       for (const question of section.questions || []) {
         const normalizedStem = String(question.stem || '').trim().toLowerCase().replace(/\s+/g, ' ');
         if (normalizedStem) {
@@ -404,10 +410,17 @@ export class ExamAuthoringService {
         }
         const taskMarks = (question.tasks || []).reduce((sum: number, task: any) => sum + Number(task.marks || 0), 0);
         const keyMarks = (question.markingKey || []).reduce((sum: number, key: any) => sum + (key.markAllocation || []).reduce((inner: number, mark: any) => inner + Number(mark.marks || 0), 0), 0);
-        if (taskMarks !== Number(question.marks)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'TASK_MARK_MISMATCH', message: `Question ${question.number} task marks do not equal its total.`, location: `question:${question.number}` });
+        const isMultipleChoice = question.type === 'MULTIPLE_CHOICE' || sectionResponseType === 'MULTIPLE_CHOICE' || sectionResponseType === 'OBJECTIVE';
+        if (isMultipleChoice) {
+          const options = Array.isArray(question.options) ? question.options.filter((option: any) => String(option || '').trim()) : [];
+          if (options.length < 3) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'MCQ_OPTIONS_MISSING', message: `Question ${question.number} is a multiple-choice item without enough options.`, location: `question:${question.number}`, suggestion: 'Regenerate the item with four answer options.' });
+          if (!question.correctAnswer || !options.some((option: any) => String(option).trim().toLowerCase() === String(question.correctAnswer).trim().toLowerCase())) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'MCQ_CORRECT_ANSWER_MISSING', message: `Question ${question.number} does not identify one of its options as the correct answer.`, location: `question:${question.number}` });
+        } else {
+          if (taskMarks !== Number(question.marks)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'TASK_MARK_MISMATCH', message: `Question ${question.number} task marks do not equal its total.`, location: `question:${question.number}` });
+          if (Number(question.marks) >= 10 && (question.tasks || []).length < 2) findings.push({ severity: ExamValidationSeverity.WARNING, code: 'QUESTION_TASK_DEPTH', message: `Question ${question.number} carries ${question.marks} marks in fewer than two tasks.`, location: `question:${question.number}`, suggestion: 'Split the item into independently assessable tasks with their own mark tariffs.' });
+        }
         if (keyMarks !== Number(question.marks)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'MARKING_KEY_MISMATCH', message: `Question ${question.number} marking-key marks do not equal its total.`, location: `question:${question.number}` });
         if (!question.stem || !question.markingKey?.length) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'QUESTION_INCOMPLETE', message: `Question ${question.number} is missing content or a marking key.`, location: `question:${question.number}` });
-        if (Number(question.marks) >= 10 && (question.tasks || []).length < 2) findings.push({ severity: ExamValidationSeverity.WARNING, code: 'QUESTION_TASK_DEPTH', message: `Question ${question.number} carries ${question.marks} marks in fewer than two tasks.`, location: `question:${question.number}`, suggestion: 'Split the item into independently assessable tasks with their own mark tariffs.' });
         if (!question.topic) findings.push({ severity: ExamValidationSeverity.WARNING, code: 'QUESTION_TOPIC_MISSING', message: `Question ${question.number} is not mapped to a syllabus topic.`, location: `question:${question.number}` });
         const taskPrompts = new Set<string>();
         for (const task of question.tasks || []) {
@@ -483,6 +496,18 @@ export class ExamAuthoringService {
       await tx.examinationAuditLog.create({ data: { versionId, schoolId, userId: reviewerId, action: decision === 'APPROVED' ? ExamAuditAction.APPROVED : ExamAuditAction.REJECTED, details: { comments } } });
       return updated;
     });
+  }
+
+  private sectionType(responseType: string | undefined, questions: any[]): 'OBJECTIVE' | 'STRUCTURED' | 'ESSAY' | 'PRACTICAL' {
+    const value = String(responseType || '').toUpperCase();
+    if (value === 'MULTIPLE_CHOICE' || value === 'OBJECTIVE') return 'OBJECTIVE';
+    if (value === 'ESSAY') return 'ESSAY';
+    if (value === 'PRACTICAL' || value === 'DRAWING') return 'PRACTICAL';
+    if (value) return 'STRUCTURED';
+    if (questions.some(question => question.type === 'ESSAY')) return 'ESSAY';
+    if (questions.length && questions.every(question => question.type === 'MULTIPLE_CHOICE')) return 'OBJECTIVE';
+    if (questions.some(question => question.type === 'PRACTICAL')) return 'PRACTICAL';
+    return 'STRUCTURED';
   }
 
   private questionType(type: string): QuestionType { return Object.values(QuestionType).includes(type as QuestionType) ? type as QuestionType : QuestionType.STRUCTURED; }

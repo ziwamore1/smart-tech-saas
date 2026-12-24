@@ -111,7 +111,7 @@ describe('ExaminationComposer', () => {
 
     expect(new Set(questions.map((question: any) => question.stem)).size).toBe(6);
     expect(new Set(questions.map((question: any) => question.topic)).size).toBe(6);
-    expect(questions.every((question: any) => !/genetic|DNA|allele/i.test(question.stem) || /heredity/i.test(question.topic))).toBe(true);
+    expect(questions.every((question: any) => !/genetic|DNA|allele/i.test(question.stem) || /heredity/i.test(`${question.topic} ${question.subtopic || ''}`))).toBe(true);
   });
 
   it('rejects topics without verified item-bank evidence instead of emitting generic answers', () => {
@@ -157,7 +157,7 @@ describe('ExaminationComposer', () => {
     expect(paperText).not.toMatch(/Concepts and Method(?!s)/);
     expect(paperText).not.toMatch(/Principles of Cellular(?! Life)/);
     expect(answers).not.toMatch(/the learner should|apply the key ideas|demonstrate the expected competence/i);
-    expect(answers).toContain('Expected answer: The aim is to find out whether light affects the germination of bean seeds');
+    expect(answers).toContain('Expected answer: The independent variable is the temperature of the potato and hydrogen peroxide mixture');
     expect(answers).toContain('Expected answer: Mitosis');
   });
 
@@ -232,5 +232,51 @@ describe('ExaminationComposer', () => {
     expect(question.topic).toBe('Coordination and Response');
     expect(question.subtopic).toBe('Health and Disease');
     expect(question.marks).toBe(12);
+  });
+
+  it('honors configured MCQ and essay layouts with item-based marks and mark-appropriate depth', () => {
+    const topics = [
+      { topic: 'Concepts and Methods in Biology', subtopic: 'Research Project in Biology' },
+      { topic: 'Principles of Cellular Life', subtopic: 'Cell Division' },
+      { topic: 'Maintenance of the Organism', subtopic: 'Excretion in Plants and Animals' },
+      { topic: 'Continuity of Life', subtopic: 'Heredity' },
+      { topic: 'Coordination and Response', subtopic: 'Sense Organs in Human beings' },
+      { topic: 'Ecological Relationships and Evolution', subtopic: 'Biodiversity' },
+    ];
+    const result = new ExaminationComposer().compose({
+      title: 'Biology Mixed Layout Paper',
+      totalMarks: 100,
+      durationMinutes: 120,
+      sections: [
+        { code: 'A', title: 'Multiple Choice', totalMarks: 20, itemCount: 10, answerRule: 'ALL', responseType: 'MULTIPLE_CHOICE', taskPattern: 'SINGLE_TASK', markingMethod: 'OBJECTIVE_KEY', candidateAnswerSpace: 'NONE' },
+        { code: 'B', title: 'Essay', totalMarks: 80, itemCount: 4, answerRule: 'ALL', responseType: 'ESSAY', taskPattern: 'SINGLE_TASK', markingMethod: 'ANALYTIC', candidateAnswerSpace: 'LINED' },
+      ],
+      topicPlan: topics.map((item, index) => ({ topic: `${item.topic} — ${item.subtopic}`, marks: index === 5 ? 15 : 17 })),
+    } as any, {
+      subject: { id: 'biology', name: 'Biology', code: '4012' },
+      topics: topics.map((item, index) => ({ id: `topic-${index}`, name: item.topic, competencies: [] })),
+      eocs: [],
+      syllabusEntries: topics.map((item, index) => ({ code: `B${index}`, topic: item.topic, subtopic: item.subtopic, competency: `Apply ${item.subtopic}` })),
+    });
+
+    const mcqSection: any = result.sections[0];
+    const essaySection: any = result.sections[1];
+    const mcq = mcqSection.questions;
+    const essays = essaySection.questions;
+
+    expect(mcqSection.responseType).toBe('MULTIPLE_CHOICE');
+    expect(mcqSection.candidateAnswerSpace).toBe('NONE');
+    expect(mcq).toHaveLength(10);
+    expect(mcq.every((question: any) => question.type === 'MULTIPLE_CHOICE' && question.marks === 2)).toBe(true);
+    expect(new Set(mcq.map((question: any) => question.stem)).size).toBe(10);
+    expect(mcq.every((question: any) => question.options?.length === 4)).toBe(true);
+    expect(mcq.every((question: any) => question.options.includes(question.correctAnswer))).toBe(true);
+    expect(mcq.every((question: any) => question.markingKey?.[0]?.answer === question.correctAnswer)).toBe(true);
+    expect(mcq.every((question: any) => question.tasks.length === 0)).toBe(true);
+
+    expect(essaySection.responseType).toBe('ESSAY');
+    expect(essays).toHaveLength(4);
+    expect(essays.every((question: any) => question.type === 'ESSAY' && question.marks === 20 && question.tasks.length === 1)).toBe(true);
+    expect(essays.every((question: any) => String(question.markingKey?.[0]?.answer || '').split(/\s+/).filter(Boolean).length >= 60)).toBe(true);
   });
 });

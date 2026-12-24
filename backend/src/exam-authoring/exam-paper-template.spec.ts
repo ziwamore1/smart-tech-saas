@@ -86,4 +86,58 @@ describe('exam paper HTML template', () => {
     expect((html.match(/venn-answer-space/g) || []).length).toBe(1);
     expect((html.match(/construction-answer-space/g) || []).length).toBe(1);
   });
+
+  it('renders multiple-choice options without written answer lines and honors configured answer spaces', () => {
+    const html = renderExamPaperHtml({
+      version: 1,
+      title: 'Mixed Paper',
+      subjectName: 'Biology',
+      className: 'Grade 12',
+      durationMinutes: 60,
+      totalMarks: 30,
+      school: { name: 'Sample Academy' },
+      snapshot: {
+        sections: [
+          {
+            title: 'Section A',
+            answerRule: 'ALL',
+            responseType: 'MULTIPLE_CHOICE',
+            candidateAnswerSpace: 'NONE',
+            questions: [{
+              number: 1,
+              type: 'MULTIPLE_CHOICE',
+              stem: 'Which option identifies the independent variable?',
+              marks: 2,
+              options: ['A. Temperature', 'B. Oxygen volume', 'C. Potato mass', 'D. Time'],
+              correctAnswer: 'A. Temperature',
+              tasks: [],
+              markingKey: [{ task: '', answer: 'A. Temperature', markAllocation: [{ marks: 2, criterion: 'Correct option.' }] }],
+            }],
+          },
+          {
+            title: 'Section B',
+            answerRule: 'ALL',
+            responseType: 'ESSAY',
+            candidateAnswerSpace: 'LINED',
+            questions: [{
+              number: 2,
+              type: 'ESSAY',
+              stem: 'Discuss the importance of fair testing in biological investigations.',
+              marks: 8,
+              tasks: [{ label: '', prompt: 'Write a developed essay.', marks: 8 }],
+              markingKey: [{ task: '', answer: 'A developed response.', markAllocation: [{ marks: 8, criterion: 'Developed argument.' }] }],
+            }],
+          },
+        ],
+      },
+      includeAnswers: false,
+    });
+
+    expect(html).toContain('mcq-options');
+    expect(html).toContain('A. Temperature');
+    expect(html).toContain('D. Time');
+    expect(html).toContain('mcq-box');
+    expect(html).toContain('aria-label="Written answer area"');
+    expect(html).not.toContain('graph-answer-space');
+  });
 });

@@ -11,6 +11,10 @@ interface ComposerSection {
   itemCount: number;
   answerRule: 'ALL' | 'ONE' | 'ANY';
   questionTypes?: string[];
+  responseType?: 'STRUCTURED' | 'ESSAY' | 'OBJECTIVE' | 'MULTIPLE_CHOICE' | 'PRACTICAL' | 'DRAWING';
+  taskPattern?: 'SINGLE_TASK' | 'MULTI_TASK';
+  markingMethod?: 'ANALYTIC' | 'HOLISTIC' | 'OBJECTIVE_KEY';
+  candidateAnswerSpace?: 'NONE' | 'LINED' | 'GRID' | 'DIAGRAM';
 }
 
 interface ComposerBlueprint {
@@ -50,6 +54,7 @@ interface QuestionTemplate {
   bloomLevel: string;
   tasks: ComposedTask[];
   useExpectedPrefix?: boolean;
+  variant?: number;
 }
 
 interface ComposedQuestion {
@@ -63,6 +68,9 @@ interface ComposedQuestion {
   subtopic?: string;
   competency: string;
   expectedCompetency?: string;
+  options?: string[];
+  correctAnswer?: string;
+  explanation?: string;
   tasks: Array<{ label: string; prompt: string; marks: number }>;
   traceability: Array<{ source: string; evidence: string }>;
   markingKey: Array<{
@@ -85,12 +93,16 @@ export class ExaminationComposer {
       ? this.selectMathematicsTemplates(blueprint, curriculum)
       : this.selectNonMathematicsTemplates(blueprint, curriculum, profile);
     let questionNumber = 1;
+    const usedQuestionStems = new Set<string>();
     const sections = blueprint.sections.map(section => {
+      const responseType = this.sectionResponseType(section);
+      const taskPattern = section.taskPattern || 'MULTI_TASK';
       const questions = Array.from({ length: section.itemCount }, (_, index) => {
         const marks = this.questionMarks(section, index);
         const template = selectedTemplates[questionNumber - 1] || (mathematics ? this.mathematicsGenericTemplate(curriculum, 'General Mathematics', questionNumber - 1) : undefined);
         if (!template) throw new BadRequestException(`No verified ${profile.name} item-bank question is available for question ${questionNumber}`);
-        const question = this.composeQuestion(template, questionNumber, marks, curriculum, mathematics);
+        const question = this.composeQuestion(template, questionNumber, marks, curriculum, mathematics, responseType, taskPattern, usedQuestionStems);
+        usedQuestionStems.add(this.normaliseText(question.stem));
         questionNumber += 1;
         return question;
       });
@@ -98,7 +110,13 @@ export class ExaminationComposer {
         code: section.code,
         title: section.title,
         answerRule: section.answerRule,
-        instructions: this.instructions(section.answerRule),
+        responseType,
+        taskPattern,
+        markingMethod: section.markingMethod || (responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE' ? 'OBJECTIVE_KEY' : 'ANALYTIC'),
+        candidateAnswerSpace: section.candidateAnswerSpace || (responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE' ? 'NONE' : responseType === 'DRAWING' || responseType === 'PRACTICAL' ? 'DIAGRAM' : 'LINED'),
+        totalMarks: Number(section.totalMarks),
+        itemCount: Number(section.itemCount),
+        instructions: this.instructions(section.answerRule, responseType),
         questions,
       };
     });
@@ -119,9 +137,9 @@ export class ExaminationComposer {
             'A qualified subject examiner must review contexts, calculations and marking criteria before moderation.',
           ],
         qualityChecks: [
-          'Section answer rules and candidate mark totals were enforced.',
-          'Every item uses independently assessable tasks with non-duplicated prompts.',
-          'Task marks and marking-key marks reconcile to the item total.',
+          'Section answer rules, response types, task patterns and candidate mark totals were enforced.',
+          'Multiple-choice items contain options and one correct option; written items use independently assessable tasks with non-duplicated prompts.',
+          'Item and task marks reflect the configured number of items, task pattern and mark tariff, and marking-key marks reconcile to the item total.',
           mathematics
             ? 'Number, algebra, statistics, linear programming and geometry domains were distributed across the paper.'
             : `Questions were distributed across the selected ${profile.name} topics and sub-topics, and every marking key states the expected answer for its own task.`,
@@ -157,7 +175,7 @@ export class ExaminationComposer {
 
       template = this.ensureUniqueTemplate(template, curriculum, offset, usedStems);
       usedStems.add(this.normaliseText(template.stem));
-      return template;
+      return { ...template, variant: offset };
     });
   }
 
@@ -213,7 +231,8 @@ export class ExaminationComposer {
       }
 
       const usedSubtopics = usedSubtopicsByTopic.get(target.topic) || new Set<string>();
-      const template = this.nonMathematicsTemplate(curriculum, profile, target.topic, target.rawTopic, offset, usedStems, usedSubtopics, marks, target.selectedSubtopic);
+      const responseType = this.sectionResponseType(slot.section);
+      const template = this.nonMathematicsTemplate(curriculum, profile, target.topic, target.rawTopic, offset, usedStems, usedSubtopics, marks, target.selectedSubtopic, responseType);
       usedSubtopics.add(this.normaliseText(template.subtopic || target.topic));
       usedSubtopicsByTopic.set(target.topic, usedSubtopics);
       usedStems.add(this.normaliseText(template.stem));
@@ -222,7 +241,7 @@ export class ExaminationComposer {
         target.remaining = Math.max(0, target.remaining - marks);
         if (target.questionCount !== undefined) target.questionCount = Math.max(0, Number(target.questionCount) - 1);
       }
-      return template;
+      return { ...template, variant: offset };
     });
   }
 
@@ -236,6 +255,7 @@ export class ExaminationComposer {
     usedSubtopics: Set<string>,
     marks: number,
     selectedSubtopic?: string,
+    responseType: string = 'STRUCTURED',
   ): QuestionTemplate {
     const quickMode = marks <= 1;
     const topicEntries = curriculum.syllabusEntries.filter(entry => this.topicMatches(topic, entry.topic || '') || this.topicMatches(rawTopic, entry.topic || ''));
@@ -245,7 +265,10 @@ export class ExaminationComposer {
         const label = this.resolveSubtopicLabel(entry.subtopic, topic);
         return [this.normaliseText(label), label] as const;
       })).values());
-    const bankItems = getBankItems(profile.family).filter(item => Boolean(item.quick) === quickMode);
+    const familyItems = getBankItems(profile.family);
+    const familyQuickItems = familyItems.filter(item => Boolean(item.quick));
+    const useQuickItems = quickMode && familyQuickItems.length > 0;
+    const bankItems = useQuickItems ? familyQuickItems : familyItems.filter(item => !item.quick);
 
     const candidatesFor = (subtopic?: string) => {
       const subtopicEntries = subtopic
@@ -253,17 +276,22 @@ export class ExaminationComposer {
         : [];
       const matchingEntries = subtopicEntries.length ? subtopicEntries : topicEntries;
       const contextText = [topic, rawTopic, subtopic || '', ...matchingEntries.flatMap(entry => [entry.subtopic || '', entry.competency || '', entry.standard || '', entry.learningActivities || ''])].join(' ');
-      return bankItems
-        .filter(item => !usedStems.has(this.normaliseText(item.stem)))
-        .filter(item => subtopic
-          ? this.subtopicMatches(item.subtopic, subtopic)
-            || (this.topicMatches(item.topic, topic) && (
-              this.topicMatches(item.subtopic, topic)
-              || this.bankMatchScore(item, contextText) > 0
-            ))
-          : availableSubtopics.length
-            ? availableSubtopics.some(option => this.subtopicMatches(item.subtopic, option))
-            : this.subtopicMatches(item.subtopic, topic))
+      const scored = bankItems
+        .filter(item => {
+          if (subtopic) {
+            return this.subtopicMatches(item.subtopic, subtopic)
+              || (this.topicMatches(item.topic, topic) && (
+                this.topicMatches(item.subtopic, topic)
+                || this.bankMatchScore(item, contextText) > 0
+              ));
+          }
+          if (availableSubtopics.length) {
+            return availableSubtopics.some(option => this.subtopicMatches(item.subtopic, option));
+          }
+          return this.topicMatches(item.topic, topic)
+            || this.subtopicMatches(item.subtopic, topic)
+            || this.bankMatchScore(item, contextText) > 0;
+        })
         .map(item => ({
           item,
           matchingEntries,
@@ -272,6 +300,8 @@ export class ExaminationComposer {
         }))
         .filter(candidate => candidate.score > 0 && candidate.subtopicScore > 0)
         .sort((a, b) => (b.score + b.subtopicScore) - (a.score + a.subtopicScore));
+      const unused = scored.filter(candidate => !usedStems.has(this.normaliseText(candidate.item.stem)));
+      return unused.length ? unused : scored;
     };
 
     const subtopicOptions = selectedSubtopic ? [selectedSubtopic] : availableSubtopics;
@@ -457,17 +487,33 @@ export class ExaminationComposer {
     return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
   }
 
-  private composeQuestion(template: QuestionTemplate, number: number, marks: number, curriculum: ComposerCurriculum, mathematics: boolean): ComposedQuestion {
-    const taskCount = Math.min(template.tasks.length, Math.max(1, Math.ceil(marks / 4)));
-    const selectedTasks = template.tasks.slice(0, taskCount);
+  private composeQuestion(
+    template: QuestionTemplate,
+    number: number,
+    marks: number,
+    curriculum: ComposerCurriculum,
+    mathematics: boolean,
+    responseType: NonNullable<ComposerSection['responseType']>,
+    taskPattern: NonNullable<ComposerSection['taskPattern']>,
+    usedQuestionStems: Set<string>,
+  ): ComposedQuestion {
+    if (responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE') {
+      return this.composeMultipleChoice(template, number, marks, curriculum, usedQuestionStems);
+    }
+    const selectedTasks = taskPattern === 'SINGLE_TASK'
+      ? [this.singleTask(template)]
+      : this.selectTemplateTasks(template, marks, responseType, template.variant ?? number - 1);
     const allocations = this.markAllocation.allocate(marks, selectedTasks.map((task, index) => ({ id: String(index), weight: task.marks })));
-    const tasks = selectedTasks.map((task, index) => ({ label: this.taskLabel(index, selectedTasks.length), prompt: task.prompt, marks: allocations[index].marks }));
+    const tasks = selectedTasks.map((task, index) => ({ label: taskPattern === 'SINGLE_TASK' ? '' : this.taskLabel(index, selectedTasks.length), prompt: task.prompt, marks: allocations[index].marks }));
     const evidence = this.findEvidence(curriculum, template.topic, template.subtopic);
     const prefixExpected = template.useExpectedPrefix && !mathematics;
+    const questionType = responseType === 'ESSAY' ? 'ESSAY' : responseType === 'PRACTICAL' || responseType === 'DRAWING' ? 'PRACTICAL' : 'STRUCTURED';
+    let stem = template.stem;
+    if (usedQuestionStems.has(this.normaliseText(stem))) stem = `${stem} (Set ${number})`;
     return {
       number,
-      type: template.bloomLevel === 'CREATE' ? 'ESSAY' : 'STRUCTURED',
-      stem: template.stem,
+      type: questionType,
+      stem,
       marks,
       difficulty: template.difficulty,
       bloomLevel: template.bloomLevel,
@@ -480,15 +526,245 @@ export class ExaminationComposer {
         source: evidence?.code ? `Syllabus competency ${evidence.code}` : `Syllabus topic: ${template.topic}`,
         evidence: evidence?.standard || evidence?.competency || evidence?.subtopic || template.expectedCompetency || template.competency,
       }],
-      markingKey: selectedTasks.map((task, index) => ({
-        task: tasks[index].label,
-        answer: prefixExpected ? `Expected answer: ${this.sentence(task.answer)}` : task.answer,
-        markAllocation: [{ marks: tasks[index].marks, criterion: task.criterion }],
-        acceptableAlternatives: task.alternatives || [],
-        diagram: task.diagram,
-        diagramSvg: task.diagram ? renderDiagramSvg(task.diagram) : undefined,
-      })),
+      markingKey: selectedTasks.map((task, index) => {
+        const expandedAnswer = this.expandExpectedAnswer(task.answer, task.criterion, tasks[index].marks, responseType, template);
+        return {
+          task: tasks[index].label,
+          answer: prefixExpected ? `Expected answer: ${expandedAnswer}` : expandedAnswer,
+          markAllocation: this.markAllocationPoints(task.criterion, tasks[index].marks, responseType),
+          acceptableAlternatives: task.alternatives || [],
+          diagram: task.diagram,
+          diagramSvg: task.diagram ? renderDiagramSvg(task.diagram) : undefined,
+        };
+      }),
     };
+  }
+
+  private composeMultipleChoice(
+    template: QuestionTemplate,
+    number: number,
+    marks: number,
+    curriculum: ComposerCurriculum,
+    usedQuestionStems: Set<string>,
+  ): ComposedQuestion {
+    const eligibleTasks = template.tasks.filter(task => !task.diagram && !/\b(draw|construct|plot|sketch|label|illustrate)\b/i.test(task.prompt));
+    const taskPool = eligibleTasks.length ? eligibleTasks : template.tasks;
+    const variant = template.variant ?? number - 1;
+    let chosenTask = taskPool[variant % taskPool.length];
+    let stem = `${template.stem} ${chosenTask.prompt}`.replace(/\s+/g, ' ').trim();
+    for (let attempt = 0; attempt < taskPool.length; attempt++) {
+      const candidate = taskPool[(variant + attempt) % taskPool.length];
+      const candidateStem = `${template.stem} ${candidate.prompt}`.replace(/\s+/g, ' ').trim();
+      if (!usedQuestionStems.has(this.normaliseText(candidateStem))) {
+        chosenTask = candidate;
+        stem = candidateStem;
+        break;
+      }
+    }
+    if (usedQuestionStems.has(this.normaliseText(stem))) stem = `${stem} (Set ${number})`;
+
+    const correctText = this.conciseOption(chosenTask.answer);
+    const distractors = this.mcqDistractors(template, chosenTask, correctText, curriculum, number);
+    const shuffleSeed = this.hashText(`${number}|${stem}|${correctText}`);
+    const ordered = this.deterministicShuffle([correctText, ...distractors.slice(0, 3)], shuffleSeed);
+    const labels = ['A', 'B', 'C', 'D'];
+    const options = ordered.map((option, index) => `${labels[index]}. ${option}`);
+    const correctIndex = ordered.findIndex(option => option === correctText);
+    const correctOption = options[Math.max(0, correctIndex)];
+    const evidence = this.findEvidence(curriculum, template.topic, template.subtopic);
+    return {
+      number,
+      type: 'MULTIPLE_CHOICE',
+      stem,
+      marks,
+      difficulty: template.difficulty,
+      bloomLevel: template.bloomLevel,
+      topic: template.topic,
+      subtopic: template.subtopic,
+      competency: template.competency,
+      expectedCompetency: template.expectedCompetency,
+      options,
+      correctAnswer: correctOption,
+      explanation: this.sentence(chosenTask.answer),
+      tasks: [],
+      traceability: [{
+        source: evidence?.code ? `Syllabus competency ${evidence.code}` : `Syllabus topic: ${template.topic}`,
+        evidence: evidence?.standard || evidence?.competency || evidence?.subtopic || template.expectedCompetency || template.competency,
+      }],
+      markingKey: [{
+        task: '',
+        answer: correctOption,
+        markAllocation: [{ marks, criterion: `${chosenTask.criterion} Correct option: ${correctOption}.` }],
+        acceptableAlternatives: [],
+      }],
+    };
+  }
+
+  private selectTemplateTasks(template: QuestionTemplate, marks: number, responseType: string, variant: number): ComposedTask[] {
+    if (template.tasks.length <= 1 || marks <= 1) return template.tasks.slice(0, 1);
+    const desired = Math.max(1, Math.min(template.tasks.length, marks, Math.max(2, Math.ceil(marks / 5))));
+    if (desired >= template.tasks.length) return [...template.tasks];
+    const ranked = template.tasks
+      .map((task, index) => ({ task, index, score: this.taskSelectionScore(task, responseType, variant) }))
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .slice(0, desired)
+      .sort((a, b) => a.index - b.index);
+    return ranked.map(item => item.task);
+  }
+
+  private taskSelectionScore(task: ComposedTask, responseType: string, variant: number): number {
+    const prompt = task.prompt.toLowerCase();
+    const highOrder = /\b(discuss|analyse|analyze|evaluate|assess|compare|contrast|justify|recommend|examine|critically|explain why|explain how|describe how|account for|interpret|investigate|suggest)\b/.test(prompt);
+    const recall = /\b(state|name|list|identify|give|write down|define|outline)\b/.test(prompt);
+    let score = 0;
+    if (responseType === 'ESSAY') {
+      score += highOrder ? 8 : 0;
+      score += /\b(explain|describe|why|how)\b/.test(prompt) ? 3 : 0;
+      score -= recall ? 4 : 0;
+      score -= task.diagram ? 8 : 0;
+      score += Math.min(3, String(task.answer || '').length / 90);
+    } else if (responseType === 'PRACTICAL' || responseType === 'DRAWING') {
+      score += task.diagram ? 10 : 0;
+      score += /\b(draw|construct|plot|sketch|label|illustrate|measure|observe|record|calculate|describe how|prepare|identify)\b/.test(prompt) ? 4 : 0;
+    } else {
+      score += highOrder ? 2 : 0;
+      score -= recall ? 1 : 0;
+      score += Math.min(2, String(task.answer || '').length / 120);
+    }
+    score += Math.min(2, Number(task.marks || 0) / 3);
+    score += ((variant + task.prompt.length) % 5) / 20;
+    return score;
+  }
+
+  private singleTask(template: QuestionTemplate): ComposedTask {
+    if (template.tasks.length === 1) return template.tasks[0];
+    const prompts = template.tasks.map(task => this.lowerFirst(this.sentence(task.prompt)).replace(/\.$/, ''));
+    const alternatives = Array.from(new Set(template.tasks.flatMap(task => task.alternatives || [])));
+    return {
+      label: '',
+      prompt: `Using the information above, write one coherent response that: ${prompts.join('; ')}.`,
+      marks: template.tasks.reduce((sum, task) => sum + Number(task.marks || 0), 0),
+      answer: template.tasks.map(task => this.sentence(task.answer)).join(' '),
+      criterion: template.tasks.map(task => this.sentence(task.criterion)).join(' '),
+      alternatives,
+      diagram: template.tasks.find(task => task.diagram)?.diagram,
+    };
+  }
+
+  private expandExpectedAnswer(answer: string, criterion: string, marks: number, responseType: string, template: QuestionTemplate): string {
+    const base = String(answer || '').trim().replace(/^Expected answer:\s*/i, '');
+    let expanded = this.sentence(base);
+    const minimumWords = this.minimumAnswerWords(marks);
+    if (this.wordCount(expanded) >= minimumWords) return expanded;
+    const context = template.subtopic || template.topic || 'the scenario';
+    const developments = responseType === 'ESSAY'
+      ? [
+        `The explanation is developed by linking each point to the outcome in the question, showing cause and effect, and applying the correct terminology for ${context}.`,
+        `A relevant example or piece of evidence from ${context} is used to support the explanation and show how the process or principle works in practice.`,
+        `The response weighs the evidence and reaches a clear, justified judgement while acknowledging the most important limitation or opposing consideration.`,
+        `The argument is organised logically with accurate subject terminology and explicit links between each stage of the reasoning and the question.`,
+      ]
+      : [
+        `The answer is developed by linking each point to the outcome in the question, showing cause and effect, and applying the correct terminology for ${context}.`,
+        `Relevant working, observations or examples from ${context} are used to justify each step and to show how the answer applies to the question.`,
+        `The response states the underlying principle, explains its effect on the outcome and gives a definite conclusion supported by the evidence.`,
+      ];
+    for (const development of developments) {
+      if (this.wordCount(expanded) >= minimumWords) break;
+      expanded = `${expanded} ${development}`.replace(/\s+/g, ' ').trim();
+    }
+    return expanded;
+  }
+
+  private markAllocationPoints(criterion: string, marks: number, responseType: string) {
+    const baseCriterion = String(criterion || 'Correct response').trim().replace(/\.$/, '');
+    const points = baseCriterion.split(/\s*;\s*|(?<=\.)\s+/).map(point => point.trim()).filter(point => point.length > 2);
+    if (points.length >= 2 && points.length <= marks) {
+      const allocations = this.markAllocation.allocate(marks, points.map((point, index) => ({ id: String(index), weight: 1 })));
+      return points.map((point, index) => ({ marks: allocations[index].marks, criterion: point }));
+    }
+    if (marks >= 4) {
+      const first = Math.ceil(marks / 2);
+      return [
+        { marks: first, criterion: baseCriterion },
+        { marks: marks - first, criterion: responseType === 'ESSAY' ? 'Develops the explanation with accurate reasoning, a relevant example or link to the context, and a clear judgement.' : 'Develops the answer with accurate reasoning, correct terminology and a relevant link to the question context.' },
+      ];
+    }
+    return [{ marks, criterion: baseCriterion }];
+  }
+
+  private minimumAnswerWords(marks: number) {
+    if (marks <= 1) return 1;
+    if (marks <= 2) return 4;
+    return Math.min(60, marks * 3 + 2);
+  }
+
+  private wordCount(value: string) {
+    return String(value || '').trim().split(/\s+/).filter(Boolean).length;
+  }
+
+  private conciseOption(answer: string) {
+    let text = String(answer || '').replace(/^Expected answer:\s*/i, '').replace(/\s+/g, ' ').trim();
+    const firstSentence = text.split(/(?<=[.!?])\s+/)[0] || text;
+    text = firstSentence.split(/;\s*/)[0] || firstSentence;
+    if (text.length > 120) {
+      const cut = text.slice(0, 115);
+      const lastSpace = cut.lastIndexOf(' ');
+      text = cut.slice(0, lastSpace > 60 ? lastSpace : 115).trim().replace(/[,;:]$/, '');
+    }
+    text = text.replace(/[.!?]+$/, '');
+    if (!text) text = 'The stated answer';
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  private mcqDistractors(template: QuestionTemplate, chosenTask: ComposedTask, correctText: string, curriculum: ComposerCurriculum, number: number): string[] {
+    const profile = getSubjectProfile(curriculum.subject?.name || '', curriculum.subject?.code || '');
+    const sameTemplate = template.tasks.filter(task => task !== chosenTask).map(task => this.conciseOption(task.answer));
+    const family = getBankItems(profile.family).flatMap(item => item.tasks).filter(task => task !== chosenTask).map(task => this.conciseOption(task.answer));
+    const generic = getBankItems('generic').flatMap(item => item.tasks).map(task => this.conciseOption(task.answer));
+    const correctKey = this.normaliseText(correctText);
+    const seen = new Set<string>([correctKey]);
+    const pool: string[] = [];
+    for (const candidate of [...sameTemplate, ...family, ...generic, 'All of the above', 'None of the above']) {
+      const key = this.normaliseText(candidate);
+      if (!key || seen.has(key) || candidate.length > 150) continue;
+      seen.add(key);
+      pool.push(candidate);
+      if (pool.length >= 6) break;
+    }
+    if (pool.length < 3) {
+      for (const fallback of ['The first stated option', 'The second stated option', 'The final stated option']) {
+        if (!seen.has(this.normaliseText(fallback))) pool.push(fallback);
+        if (pool.length >= 3) break;
+      }
+    }
+    const start = number % Math.max(1, pool.length);
+    return [...pool.slice(start), ...pool.slice(0, start)].slice(0, 3);
+  }
+
+  private deterministicShuffle<T>(items: T[], seed: number): T[] {
+    const result = [...items];
+    let state = Math.abs(seed) || 1;
+    for (let index = result.length - 1; index > 0; index--) {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      const swapIndex = state % (index + 1);
+      [result[index], result[swapIndex]] = [result[swapIndex], result[index]];
+    }
+    return result;
+  }
+
+  private hashText(value: string) {
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index++) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+
+  private lowerFirst(value: string) {
+    const text = String(value || '').trim();
+    return text ? text.charAt(0).toLowerCase() + text.slice(1) : text;
   }
 
   private questionMarks(section: ComposerSection, index: number) {
@@ -502,10 +778,27 @@ export class ExaminationComposer {
     return `(${index + 1})`;
   }
 
-  private instructions(answerRule: ComposerSection['answerRule']) {
-    if (answerRule === 'ONE') return 'Answer one item in this section.';
-    if (answerRule === 'ANY') return 'Answer the required number of items indicated by the examination instructions.';
-    return 'Answer all items in this section.';
+  private sectionResponseType(section: ComposerSection): NonNullable<ComposerSection['responseType']> {
+    if (section.responseType) return section.responseType;
+    const types = (section.questionTypes || []).map(type => String(type).toUpperCase());
+    if (types.includes('MULTIPLE_CHOICE')) return 'MULTIPLE_CHOICE';
+    if (types.includes('OBJECTIVE')) return 'OBJECTIVE';
+    if (types.includes('ESSAY')) return 'ESSAY';
+    if (types.includes('PRACTICAL')) return 'PRACTICAL';
+    if (types.includes('DRAWING')) return 'DRAWING';
+    return 'STRUCTURED';
+  }
+
+  private instructions(answerRule: ComposerSection['answerRule'], responseType?: ComposerSection['responseType']) {
+    const base = answerRule === 'ONE'
+      ? 'Answer one item in this section.'
+      : answerRule === 'ANY'
+        ? 'Answer the required number of items indicated by the examination instructions.'
+        : 'Answer all items in this section.';
+    if (responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE') return `${base} Each item has four options; write the letter of the correct option.`;
+    if (responseType === 'ESSAY') return `${base} Write in continuous prose and support your points with relevant evidence or examples.`;
+    if (responseType === 'PRACTICAL' || responseType === 'DRAWING') return `${base} Show all diagrams, labels, readings or working clearly.`;
+    return base;
   }
 
   private findEvidence(curriculum: ComposerCurriculum, topic: string, subtopic?: string) {
@@ -538,6 +831,28 @@ export class ExaminationComposer {
       `A sports committee is using ${plannedTopic} to review results and decide how to allocate equipment.`,
       `A health centre has recorded figures involving ${plannedTopic} and needs a clear recommendation for the next month.`,
     ];
+    const demandVariants = Math.abs(variant) % 5;
+    const formulaPrompts = [
+      `State the formula or principle for ${plannedTopic} that is needed in this situation.`,
+      `Identify the relationship or rule involving ${plannedTopic} that applies to this scenario.`,
+      `Select the appropriate equation or principle for ${plannedTopic} and define each symbol.`,
+      `Write down the mathematical rule for ${plannedTopic} required to solve this problem.`,
+      `Explain the principle for ${plannedTopic} that connects the given quantities in this scenario.`,
+    ];
+    const applyPrompts = [
+      `Apply ${plannedTopic} to the information given and show each step of your working.`,
+      `Use the supplied values to carry out the ${plannedTopic} calculation, showing all working.`,
+      `Substitute the data into the relationship for ${plannedTopic} and calculate the required result.`,
+      `Work through the ${plannedTopic} procedure step by step using the information provided.`,
+      `Perform the necessary ${plannedTopic} calculations on the given data and state the units.`,
+    ];
+    const interpretPrompts = [
+      'Interpret your result and explain what it means for the decision described in the scenario.',
+      'Explain how the calculated value affects the choice that must be made in this context.',
+      'State the practical meaning of the result for the people or organisation in the scenario.',
+      'Use your answer to justify the most suitable course of action in the scenario.',
+      'Describe what the calculated outcome shows and what decision it supports.',
+    ];
     return {
       stem: contexts[Math.abs(variant) % contexts.length],
       topic: plannedTopic,
@@ -546,9 +861,9 @@ export class ExaminationComposer {
       difficulty: offset % 3 === 0 ? 'EASY' : offset % 3 === 1 ? 'MEDIUM' : 'HARD',
       bloomLevel: offset % 3 === 0 ? 'APPLY' : offset % 3 === 1 ? 'ANALYSE' : 'EVALUATE',
       tasks: [
-        { label: '', prompt: `State the formula or principle for ${plannedTopic} that is needed in this situation.`, marks: 4, answer: `Expected answer: The correct principle for ${plannedTopic} is the relationship that connects the given quantities, with each variable defined.`, criterion: 'Correct formula or principle and defined variables.' },
-        { label: '', prompt: `Apply ${plannedTopic} to the information given and show each step of your working.`, marks: 7, answer: 'Expected answer: Substitute the supplied values into the correct relationship, show every step and give the accurate final result with units.', criterion: 'Correct method, substitution and accuracy.' },
-        { label: '', prompt: 'Interpret your result and explain what it means for the decision described in the scenario.', marks: 5, answer: 'Expected answer: Interpret the calculated result in the context of the scenario and state the decision it supports.', criterion: 'Valid interpretation linked to the context.' },
+        { label: '', prompt: formulaPrompts[demandVariants], marks: 4, answer: `Expected answer: The correct principle for ${plannedTopic} is the relationship that connects the given quantities, with each variable defined.`, criterion: 'Correct formula or principle and defined variables.' },
+        { label: '', prompt: applyPrompts[demandVariants], marks: 7, answer: 'Expected answer: Substitute the supplied values into the correct relationship, show every step and give the accurate final result with units.', criterion: 'Correct method, substitution and accuracy.' },
+        { label: '', prompt: interpretPrompts[demandVariants], marks: 5, answer: 'Expected answer: Interpret the calculated result in the context of the scenario and state the decision it supports.', criterion: 'Valid interpretation linked to the context.' },
         { label: '', prompt: 'State one assumption or limitation of your calculation and explain how it could affect the recommendation.', marks: 4, answer: 'Expected answer: The stated assumption may change the calculated result and therefore the recommendation if the real conditions differ.', criterion: 'Relevant limitation with valid effect.' },
       ],
     };
