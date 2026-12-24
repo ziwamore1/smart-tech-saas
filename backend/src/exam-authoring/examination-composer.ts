@@ -257,6 +257,7 @@ export class ExaminationComposer {
         .filter(item => !usedStems.has(this.normaliseText(item.stem)))
         .filter(item => subtopic
           ? this.subtopicMatches(item.subtopic, subtopic)
+            || (this.topicMatches(item.topic, topic) && this.topicMatches(item.subtopic, topic))
           : availableSubtopics.length
             ? availableSubtopics.some(option => this.subtopicMatches(item.subtopic, option))
             : this.subtopicMatches(item.subtopic, topic))

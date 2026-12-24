@@ -160,4 +160,31 @@ describe('ExaminationComposer', () => {
     expect(answers).toContain('Expected answer: The aim is to find out whether light affects the germination of bean seeds');
     expect(answers).toContain('Expected answer: Mitosis');
   });
+
+  it('uses verified topic-level quick checks when selected biology subtopics have no dedicated item', () => {
+    const biologyCurriculum = {
+      subject: { id: 'biology', name: 'Biology', code: '4012' },
+      topics: [{ id: 'topic-1', name: 'Concepts and Methods in Biology', competencies: [] }],
+      eocs: [],
+      syllabusEntries: [
+        { code: 'B1', topic: 'Concepts and Methods in Biology', subtopic: 'Experimental Design', competency: 'Apply experimental design' },
+        { code: 'B2', topic: 'Concepts and Methods in Biology', subtopic: 'Limits of Science', competency: 'Identify limits of science' },
+        { code: 'B3', topic: 'Concepts and Methods in Biology', subtopic: 'Scientific Ethics', competency: 'Apply scientific ethics' },
+      ],
+    };
+    const result = new ExaminationComposer().compose({
+      ...blueprint,
+      sections: [{ code: 'A', title: 'Section A', totalMarks: 3, itemCount: 3, answerRule: 'ALL' as const }],
+      topicPlan: [
+        { topic: 'Concepts and Methods in Biology — Experimental Design', marks: 1 },
+        { topic: 'Concepts and Methods in Biology — Limits of Science', marks: 1 },
+        { topic: 'Concepts and Methods in Biology — Scientific Ethics', marks: 1 },
+      ],
+    }, biologyCurriculum);
+
+    const questions = result.sections[0].questions;
+    expect(questions).toHaveLength(3);
+    expect(new Set(questions.map((question: any) => question.stem)).size).toBe(3);
+    expect(questions.every((question: any) => question.topic === 'Concepts and Methods in Biology')).toBe(true);
+  });
 });
