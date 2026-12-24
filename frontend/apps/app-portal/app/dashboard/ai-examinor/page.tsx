@@ -28,7 +28,7 @@ import {
 
 const unwrap = (response: any) => response?.data?.data ?? response?.data ?? [];
 
-const defaultBlueprint = {
+const defaultBlueprint: any = {
   totalMarks: 100,
   durationMinutes: 150,
   sections: [
@@ -106,6 +106,15 @@ const responseFormat = (section: any) => {
   const space = answerSpace === "NONE" ? "no answer lines" : answerSpace === "GRID" ? "grid answer space" : answerSpace === "DIAGRAM" ? "diagram answer space" : "lined answer space";
   return { title: responseTypeLabels[responseType] || responseType, allocation, detail, marking, space };
 };
+
+const tariffLabel = (values: any[] | undefined, fallback: string) =>
+  Array.isArray(values) && values.length ? values.join(", ") : fallback;
+
+const parseTariff = (value: string) => value
+  .split(",")
+  .map(item => Number(item.trim()))
+  .filter(item => Number.isFinite(item) && item > 0)
+  .map(item => Math.round(item));
 
 export default function AiExaminorPage() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -712,7 +721,7 @@ export default function AiExaminorPage() {
                     <label className="text-[10px] uppercase tracking-wide text-slate-400">Items<input type="number" min="1" value={section.itemCount} onChange={e => updateSection(index, { itemCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg bg-white/10 px-2 py-2 text-sm text-white" /></label>
                   </div>
                   <div className="mt-2 grid gap-2 sm:grid-cols-6">
-                    <select value={section.answerRule} onChange={e => updateSection(index, { answerRule: e.target.value })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="ALL" className="text-slate-900">Answer all</option><option value="ONE" className="text-slate-900">Answer one</option><option value="ANY" className="text-slate-900">Answer required number</option></select>
+                    <select value={section.answerRule} onChange={e => updateSection(index, { answerRule: e.target.value, requiredCount: e.target.value === "ALL" ? section.itemCount : Math.min(Number(section.requiredCount || 1), Number(section.itemCount || 1)) })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="ALL" className="text-slate-900">Answer all</option><option value="ONE" className="text-slate-900">Answer one</option><option value="ANY" className="text-slate-900">Answer required number</option></select>
                     <select value={section.responseType} onChange={e => changeResponseType(index, e.target.value)} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="STRUCTURED" className="text-slate-900">Structured</option><option value="ESSAY" className="text-slate-900">Essay</option><option value="OBJECTIVE" className="text-slate-900">Objective</option><option value="MULTIPLE_CHOICE" className="text-slate-900">Multiple Choice</option><option value="PRACTICAL" className="text-slate-900">Practical</option><option value="DRAWING" className="text-slate-900">Drawing</option></select>
                     <select value={section.taskPattern} onChange={e => updateSection(index, { taskPattern: e.target.value })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="MULTI_TASK" className="text-slate-900">Multiple tasks</option><option value="SINGLE_TASK" className="text-slate-900">Single task</option></select>
                     <select value={section.markingMethod} onChange={e => updateSection(index, { markingMethod: e.target.value })} className="rounded-lg bg-white/10 px-2 py-2 text-xs text-white"><option value="ANALYTIC" className="text-slate-900">Analytic marking</option><option value="HOLISTIC" className="text-slate-900">Holistic marking</option><option value="OBJECTIVE_KEY" className="text-slate-900">Objective key</option></select>
@@ -722,6 +731,51 @@ export default function AiExaminorPage() {
                   <div className="mt-2 rounded-lg border border-indigo-300/20 bg-indigo-400/10 px-3 py-2 text-[11px] text-indigo-100">
                     <div className="font-semibold">{layout.title} · {layout.allocation}</div>
                     <div className="mt-0.5 text-indigo-200/80">{layout.detail} · {layout.marking} · {layout.space}</div>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-[10px] uppercase tracking-wide text-slate-400 sm:col-span-2">
+                      Section instructions
+                      <textarea
+                        value={section.instructions || ""}
+                        onChange={e => updateSection(index, { instructions: e.target.value })}
+                        placeholder="Generated from the answer rule unless you provide ECZ-specific instructions."
+                        rows={2}
+                        className="mt-1 w-full rounded-lg bg-white/10 px-2 py-2 text-xs normal-case text-white placeholder:text-slate-500"
+                      />
+                    </label>
+                    <label className="text-[10px] uppercase tracking-wide text-slate-400">
+                      Required answers
+                      <input
+                        type="number"
+                        min="1"
+                        max={section.itemCount}
+                        disabled={section.answerRule === "ALL"}
+                        value={section.answerRule === "ALL" ? section.itemCount : section.requiredCount || 1}
+                        onChange={e => updateSection(index, { requiredCount: Number(e.target.value) })}
+                        className="mt-1 w-full rounded-lg bg-white/10 px-2 py-2 text-xs text-white disabled:opacity-50"
+                      />
+                    </label>
+                    <label className="text-[10px] uppercase tracking-wide text-slate-400">
+                      Marks per item
+                      <input
+                        value={tariffLabel(section.questionMarks, "Auto from section marks")}
+                        onChange={e => updateSection(index, { questionMarks: parseTariff(e.target.value) })}
+                        placeholder="e.g. 20, 20, 20"
+                        className="mt-1 w-full rounded-lg bg-white/10 px-2 py-2 text-xs normal-case text-white placeholder:text-slate-500"
+                      />
+                    </label>
+                    <label className="text-[10px] uppercase tracking-wide text-slate-400">
+                      Tasks per item
+                      <input
+                        value={tariffLabel(section.taskCounts, "Auto by mark tariff")}
+                        onChange={e => updateSection(index, { taskCounts: parseTariff(e.target.value) })}
+                        placeholder="e.g. 2, 4, 4, 2"
+                        className="mt-1 w-full rounded-lg bg-white/10 px-2 py-2 text-xs normal-case text-white placeholder:text-slate-500"
+                      />
+                    </label>
+                    <div className="self-end rounded-lg border border-white/10 px-2 py-2 text-[11px] text-slate-300">
+                      ECZ metadata is applied when the blueprint is saved and during paper generation.
+                    </div>
                   </div>
                 </div>
               );})}
