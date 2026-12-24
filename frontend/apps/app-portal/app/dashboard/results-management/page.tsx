@@ -179,7 +179,8 @@ export default function ResultsManagementPage() {
   }, [currentAcYear, terms]);
 
   const examTypes = EXAM_TYPE_OPTIONS;
-  const canCleanup = allRoles.some(role => ['superadmin', 'director', 'deputydirector', 'headteacher'].includes(String(role).toLowerCase().replace(/[^a-z]/g, '')));
+  const cleanupRoles = [...allRoles, user?.role || '', ...(user?.roles || []), ...(user?.platformRoles || []), ...(user?.schoolRoles || [])];
+  const canCleanup = cleanupRoles.some(role => ['superadmin', 'director', 'deputydirector', 'headteacher'].includes(String(role).toLowerCase().replace(/[^a-z]/g, '')));
 
   return (
     <div>

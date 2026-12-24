@@ -59,7 +59,7 @@ export class ResultsManagementController {
   }
 
   @Post('sheets/cleanup-preview')
-  @Roles('Director', 'Deputy Director', 'Head Teacher')
+  @Roles('SuperAdmin', 'Director', 'Deputy Director', 'Head Teacher')
   async previewWrongResultCleanup(
     @Body() body: { academicYearId: string; termId: string; classId: string; examType: string },
     @Request() req,
@@ -69,7 +69,7 @@ export class ResultsManagementController {
   }
 
   @Post('sheets/cleanup')
-  @Roles('Director', 'Deputy Director', 'Head Teacher')
+  @Roles('SuperAdmin', 'Director', 'Deputy Director', 'Head Teacher')
   async cleanupWrongResultSheet(
     @Body() body: { academicYearId: string; termId: string; classId: string; examType: string; confirm?: boolean },
     @Request() req,
