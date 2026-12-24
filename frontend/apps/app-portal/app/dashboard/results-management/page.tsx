@@ -693,11 +693,11 @@ export default function ResultsManagementPage() {
           style={{
             position: 'fixed', inset: 0, zIndex: 110,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: 'rgba(0,0,0,0.55)', padding: '20px'
+            background: 'rgba(0,0,0,0.55)', padding: '20px', overflowY: 'auto'
           }}
           onClick={e => { if (e.target === e.currentTarget) setShowCleanupModal(false); }}
         >
-          <div style={{ background: '#fdfaf7', borderRadius: '16px', padding: '28px', width: '100%', maxWidth: '560px', boxShadow: '0 25px 80px rgba(0,0,0,0.25)' }}>
+          <div style={{ background: '#fdfaf7', borderRadius: '16px', padding: '28px', width: '100%', maxWidth: '560px', maxHeight: 'calc(100vh - 40px)', overflowY: 'auto', boxShadow: '0 25px 80px rgba(0,0,0,0.25)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
               <div>
                 <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#991b1b', margin: 0 }}>Clean Wrong-Year Results</h2>
