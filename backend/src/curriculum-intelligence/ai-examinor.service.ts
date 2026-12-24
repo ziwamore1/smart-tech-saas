@@ -4,7 +4,7 @@ import OpenAI from 'openai';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExaminationComposer } from '../exam-authoring/examination-composer';
 import { renderDiagramSvg } from '../exam-authoring/exam-diagram-renderer';
-import { normalizeBlueprintStructure } from '../exam-authoring/blueprint.types';
+import { candidateSectionMarks, normalizeBlueprintStructure } from '../exam-authoring/blueprint.types';
 import { canonicalSubjectTopicLabel, getSubjectProfile } from '../exam-authoring/exam-subject-profiles';
 import { loadCbcSyllabusRows } from './cbc-syllabus-source';
 import {
@@ -525,9 +525,12 @@ export class AiExaminorService {
       if (responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE') {
         if (!section.questions.every((question: any) => this.multipleChoiceReady(question))) return false;
       }
-      return expected.answerRule === 'ONE'
-        ? section.questions.every((question: any) => Number(question.marks || 0) === expected.totalMarks)
-        : section.questions.reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0) === expected.totalMarks;
+      const configuredMarksMatch = expected.questionMarks?.length
+        ? section.questions.every((question: any, itemIndex: number) => Number(question.marks || 0) === Number(expected.questionMarks[itemIndex]))
+        : expected.answerRule === 'ONE'
+          ? section.questions.every((question: any) => Number(question.marks || 0) === expected.totalMarks)
+          : true;
+      return configuredMarksMatch && candidateSectionMarks(expected, section.questions) === expected.totalMarks;
     });
   }
 
@@ -763,8 +766,12 @@ export class AiExaminorService {
       const responseType = String(expected.responseType || section.responseType || 'STRUCTURED').toUpperCase();
       const taskPattern = String(expected.taskPattern || section.taskPattern || 'MULTI_TASK').toUpperCase();
       if (!Array.isArray(section.questions) || section.questions.length !== expected.itemCount) throw new BadRequestException(`Section ${expected.code} has an invalid item count`);
-      const sectionMarks = section.questions.reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0);
-      if (expected.answerRule === 'ONE' ? section.questions.some((question: any) => Number(question.marks || 0) !== expected.totalMarks) : sectionMarks !== expected.totalMarks) throw new BadRequestException(`Section ${expected.code} marks do not match its blueprint`);
+      const configuredMarksMatch = expected.questionMarks?.length
+        ? section.questions.every((question: any, itemIndex: number) => Number(question.marks || 0) === Number(expected.questionMarks[itemIndex]))
+        : expected.answerRule === 'ONE'
+          ? section.questions.every((question: any) => Number(question.marks || 0) === expected.totalMarks)
+          : true;
+      if (!configuredMarksMatch || candidateSectionMarks(expected, section.questions) !== expected.totalMarks) throw new BadRequestException(`Section ${expected.code} marks do not match its blueprint`);
       for (const question of section.questions) {
         if (!this.questionMatchesResponse(question, responseType)) throw new BadRequestException(`Section ${expected.code} did not generate the configured ${responseType.replace('_', ' ').toLowerCase()} item format`);
         if (this.isMultipleChoiceType(responseType) && !this.multipleChoiceReady(question)) throw new BadRequestException(`Section ${expected.code} contains an incomplete multiple-choice item`);
@@ -846,7 +853,10 @@ export class AiExaminorService {
           candidateAnswerSpace: String(config.candidateAnswerSpace || section.candidateAnswerSpace || (this.isMultipleChoiceType(responseType) ? 'NONE' : 'LINED')).toUpperCase(),
           totalMarks: Number(config.totalMarks || section.totalMarks || 0),
           itemCount: Number(config.itemCount || section.itemCount || 0),
-          instructions: this.sectionInstructions(config.answerRule, responseType),
+          requiredCount: config.requiredCount,
+          questionMarks: config.questionMarks,
+          taskCounts: config.taskCounts,
+          instructions: config.instructions || this.sectionInstructions(config.answerRule, responseType),
           questions: section.questions.map((question: any) => ({
             ...question,
             difficulty: question.difficulty || 'MEDIUM',

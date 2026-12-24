@@ -88,6 +88,8 @@ const responseFormat = (section: any) => {
   const totalMarks = Number(section.totalMarks || 0);
   const allocation = section.answerRule === "ONE"
     ? `each optional item ${totalMarks} marks`
+    : section.answerRule === "ANY"
+      ? `${section.requiredCount || 1} of ${itemCount} items; candidate total ${totalMarks} marks`
     : itemCount && totalMarks
       ? totalMarks % itemCount === 0
         ? `${itemCount} items × ${totalMarks / itemCount} marks = ${totalMarks} marks`
@@ -118,6 +120,7 @@ export default function AiExaminorPage() {
   const [selectedTopicNames, setSelectedTopicNames] = useState<string[]>([]);
   const [selectedSubtopicNames, setSelectedSubtopicNames] = useState<string[]>([]);
   const [selectedBlueprint, setSelectedBlueprint] = useState<any>(null);
+  const [eczPreset, setEczPreset] = useState<any>(null);
   const [activeVersion, setActiveVersion] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -178,6 +181,29 @@ export default function AiExaminorPage() {
       const sections = current.structure.sections.filter((_, sectionIndex) => sectionIndex !== index);
       return { ...current, structure: { ...current.structure, sections, totalMarks: sections.reduce((sum, section) => sum + Number(section.totalMarks || 0), 0) } };
     });
+  };
+
+  const loadEczPreset = async (subjectId: string) => {
+    const subject = subjects.find(item => item.id === subjectId);
+    if (!subject) return;
+    try {
+      const response = await examAuthoringApi.getBlueprintPreset(subject.name, subject.code);
+      const preset = unwrap(response);
+      if (!preset?.structure) {
+        setEczPreset(null);
+        return;
+      }
+      setEczPreset(preset);
+      setBlueprintForm(current => ({
+        ...current,
+        subjectId,
+        name: `${subject.name} ECZ CBC Blueprint`,
+        description: `ECZ ${preset.paperCode} structure from assessment chapter ${preset.chapter}.`,
+        structure: preset.structure,
+      }));
+    } catch {
+      setEczPreset(null);
+    }
   };
 
   useEffect(() => {
@@ -613,7 +639,7 @@ export default function AiExaminorPage() {
               <div>
                 <h2 className="font-semibold">Create blueprint</h2>
                 <p className="text-xs text-slate-400">
-                  Starts with the Mathematics I pilot structure.
+                  Select a subject to load its ECZ CBC structure.
                 </p>
               </div>
             </div>
@@ -633,12 +659,11 @@ export default function AiExaminorPage() {
               <select
                 required
                 value={blueprintForm.subjectId}
-                onChange={(e) =>
-                  setBlueprintForm({
-                    ...blueprintForm,
-                    subjectId: e.target.value,
-                  })
-                }
+                onChange={(e) => {
+                  const subjectId = e.target.value;
+                  setBlueprintForm(current => ({ ...current, subjectId }));
+                  void loadEczPreset(subjectId);
+                }}
                 className="mt-2 w-full rounded-xl border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white outline-none ring-indigo-400 focus:ring-2"
               >
                 <option value="" className="text-slate-900">
@@ -655,6 +680,13 @@ export default function AiExaminorPage() {
                 ))}
               </select>
             </label>
+            {eczPreset && (
+              <div className="mb-5 rounded-xl border border-emerald-300/20 bg-emerald-400/10 px-3 py-3 text-xs text-emerald-100">
+                <div className="font-semibold">ECZ {eczPreset.paperCode} structure loaded</div>
+                <div className="mt-1 text-emerald-200/80">Chapter {eczPreset.chapter} | SBA {eczPreset.sbaWeighting?.sba}% / Final {eczPreset.sbaWeighting?.final}% | {eczPreset.durationMinutes} minutes | {eczPreset.totalMarks} final marks</div>
+                {eczPreset.sourceNotes?.length ? <div className="mt-1 text-amber-200">Source note: {eczPreset.sourceNotes[0]}</div> : null}
+              </div>
+            )}
             <div className="mb-5 grid grid-cols-2 gap-3">
               <label className="text-xs font-semibold uppercase tracking-wide text-slate-400">Total marks<input type="number" min="1" value={sectionMarks} readOnly className="mt-2 w-full rounded-xl border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white" /></label>
               <label className="text-xs font-semibold uppercase tracking-wide text-slate-400">Duration (minutes)<input type="number" min="1" value={blueprintStructure.durationMinutes} onChange={e => setBlueprintForm(current => ({ ...current, structure: { ...current.structure, durationMinutes: Number(e.target.value) } }))} className="mt-2 w-full rounded-xl border border-white/10 bg-white/10 px-3 py-2.5 text-sm text-white" /></label>

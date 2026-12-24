@@ -1,5 +1,6 @@
 import { renderDiagramSvg } from './exam-diagram-renderer';
 import { getInstitutionProfile, getSubjectProfile } from './exam-subject-profiles';
+import { candidateSectionMarks as blueprintCandidateSectionMarks, requiredQuestionCount } from './blueprint.types';
 
 export interface ExamPaperTemplateInput {
   version: number;
@@ -69,7 +70,7 @@ const sectionRules = (section: any) => {
   const base = section.answerRule === 'ONE'
     ? `Answer one item in ${section.title}.`
     : section.answerRule === 'ANY'
-      ? `Answer the required number of items in ${section.title}.`
+      ? `Answer ${requiredQuestionCount(section)} items in ${section.title}.`
       : section.answerRule === 'ALL'
         ? `Answer all items in ${section.title}.`
         : '';
@@ -99,14 +100,13 @@ const additionalMaterials = (snapshot: any, profile: ReturnType<typeof getInstit
   return [...new Set([...subjectMaterials, ...profile.defaultMaterials])];
 };
 
-const sectionCandidateMarks = (section: any) => section.answerRule === 'ONE'
-  ? Number(section.questions?.[0]?.marks || 0)
-  : (section.questions || []).reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0);
+const sectionCandidateMarks = (section: any) => blueprintCandidateSectionMarks(section, section.questions || []);
 
 const renderMarksTable = (sections: any[]) => {
   const rows = sections.map(section => {
     const marks = sectionCandidateMarks(section);
-    return `<tr><td>${escapeHtml(section.title)}</td><td>${(section.questions || []).length}</td><td>${marks}</td><td>${escapeHtml(section.answerRule === 'ONE' ? 'One item' : section.answerRule === 'ANY' ? 'Required number' : 'All items')}</td></tr>`;
+    const response = section.answerRule === 'ONE' ? 'One item' : section.answerRule === 'ANY' ? `${requiredQuestionCount(section)} items` : 'All items';
+    return `<tr><td>${escapeHtml(section.title)}</td><td>${(section.questions || []).length}</td><td>${marks}</td><td>${escapeHtml(response)}</td></tr>`;
   }).join('');
   const total = sections.reduce((sum, section) => sum + sectionCandidateMarks(section), 0);
   return `<table class="marks-table"><thead><tr><th>Section</th><th>Items</th><th>Marks</th><th>Candidate response</th></tr></thead><tbody>${rows}<tr class="total-row"><th colspan="2">Total</th><th>${total}</th><th></th></tr></tbody></table>`;

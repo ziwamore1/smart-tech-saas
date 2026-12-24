@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { createHash } from 'crypto';
 import { AiGenerationStatus, DifficultyLevel, ExamAuthoringStatus, ExamAuditAction, ExamValidationSeverity, QuestionType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { BlueprintStructureInput, normalizeBlueprintStructure } from './blueprint.types';
+import { BlueprintStructureInput, candidateSectionMarks, normalizeBlueprintStructure } from './blueprint.types';
 
 export interface CreateBlueprintInput {
   name: string;
@@ -127,6 +127,12 @@ export class ExamAuthoringService {
       if (!['SINGLE_TASK', 'MULTI_TASK'].includes(section.taskPattern)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'BLUEPRINT_TASK_PATTERN_INVALID', message: `Section ${section.code} has an unsupported task pattern.` });
       if (section.answerRule === 'ONE' && section.itemCount < 2) findings.push({ severity: ExamValidationSeverity.WARNING, code: 'BLUEPRINT_OPTIONAL_COUNT', message: `Section ${section.code} allows one answer but contains fewer than two items.` });
       if (section.answerRule === 'ONE' && section.totalMarks <= 0) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'BLUEPRINT_OPTIONAL_MARKS_INVALID', message: `Section ${section.code} must define the marks awarded for the selected optional item.` });
+      if (section.requiredCount < 1 || section.requiredCount > section.itemCount) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'BLUEPRINT_REQUIRED_COUNT_INVALID', message: `Section ${section.code} has an invalid required answer count.` });
+      if (section.questionMarks?.length) {
+        if (section.questionMarks.length !== section.itemCount || section.questionMarks.some(mark => Number(mark) <= 0)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'BLUEPRINT_QUESTION_MARKS_INVALID', message: `Section ${section.code} must provide one positive question mark value per item.` });
+        else if (candidateSectionMarks(section) !== Number(section.totalMarks)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'BLUEPRINT_QUESTION_MARK_TOTAL_MISMATCH', message: `Section ${section.code} question marks do not match its candidate mark total.` });
+      }
+      if (section.taskCounts?.length && (section.taskCounts.length !== section.itemCount || section.taskCounts.some(count => Number(count) <= 0))) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'BLUEPRINT_TASK_COUNTS_INVALID', message: `Section ${section.code} must provide one positive task-count value per item.` });
     }
     const topicPlanMarks = (structure?.topicPlan || []).reduce((sum, item) => sum + Number(item.marks || 0), 0);
     if (structure?.topicPlan?.length && topicPlanMarks !== Number(structure.totalMarks || 0)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'BLUEPRINT_TOPIC_MARK_MISMATCH', message: 'Topic-plan marks must equal the advertised examination marks.' });
@@ -149,7 +155,7 @@ export class ExamAuthoringService {
       let questionOrder = 0;
       for (let sectionIndex = 0; sectionIndex < input.artifact.sections.length; sectionIndex++) {
         const section = input.artifact.sections[sectionIndex];
-        const sectionMarks = blueprintSections[sectionIndex]?.answerRule === 'ONE' ? Number(section.questions[0]?.marks || 0) : section.questions.reduce((sum: number, q: any) => sum + Number(q.marks), 0);
+        const sectionMarks = candidateSectionMarks(blueprintSections[sectionIndex] || section, section.questions);
         const dbSection = await tx.examSection.create({ data: { examId: exam.id, title: section.title, instructions: section.instructions, type: this.sectionType(section.responseType, section.questions), totalMarks: sectionMarks, order: sectionIndex } });
         for (let questionIndex = 0; questionIndex < section.questions.length; questionIndex++) {
           const question = section.questions[questionIndex];
@@ -268,9 +274,7 @@ export class ExamAuthoringService {
       for (let sectionIndex = 0; sectionIndex < artifact.sections.length; sectionIndex++) {
         const section = artifact.sections[sectionIndex];
         const blueprintSection = blueprintSections[sectionIndex];
-        const sectionMarks = blueprintSection?.answerRule === 'ONE'
-          ? Number(section.questions?.[0]?.marks || 0)
-          : (section.questions || []).reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0);
+        const sectionMarks = candidateSectionMarks(blueprintSection || section, section.questions);
         const dbSection = await tx.examSection.create({
           data: {
             examId: version.examId,
@@ -378,7 +382,7 @@ export class ExamAuthoringService {
     const blueprintStructure = blueprint?.structure as any;
     const expectedTotal = Number(blueprintStructure?.totalMarks ?? snapshot?.totalMarks ?? 0);
     const blueprintSections = blueprintStructure?.sections || [];
-    const actualTotal = (snapshot?.sections || []).reduce((sum: number, section: any, index: number) => { const sectionMarks = (section.questions || []).reduce((sectionSum: number, question: any) => sectionSum + Number(question.marks || 0), 0); return sum + (blueprintSections[index]?.answerRule === 'ONE' ? Number(section.questions?.[0]?.marks || 0) : sectionMarks); }, 0);
+    const actualTotal = (snapshot?.sections || []).reduce((sum: number, section: any, index: number) => sum + candidateSectionMarks(blueprintSections[index] || section, section.questions), 0);
     if (actualTotal !== expectedTotal) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'MARK_TOTAL_MISMATCH', message: `Question marks total ${actualTotal}; expected ${expectedTotal}.`, suggestion: 'Rebalance question or task marks before moderation.' });
     if (!snapshot?.sections?.length) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'SECTIONS_MISSING', message: 'The examination has no sections.' });
     const seenStems = new Map<string, number>();
@@ -387,10 +391,15 @@ export class ExamAuthoringService {
       const section = snapshot.sections[sectionIndex];
       const blueprintSection = blueprintSections[sectionIndex];
       if (blueprintSection) {
-        const sectionMarks = (section.questions || []).reduce((sum: number, question: any) => sum + Number(question.marks || 0), 0);
-        const candidateSectionMarks = blueprintSection.answerRule === 'ONE' ? Number((section.questions || [])[0]?.marks || 0) : sectionMarks;
-        if (candidateSectionMarks !== Number(blueprintSection.totalMarks)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'SECTION_MARK_DRIFT', message: `Section ${blueprintSection.code} contributes ${candidateSectionMarks} candidate marks; expected ${blueprintSection.totalMarks}.`, location: `section:${blueprintSection.code}` });
-        if (blueprintSection.answerRule === 'ONE' && (section.questions || []).some((question: any) => Number(question.marks || 0) !== Number(blueprintSection.totalMarks))) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'OPTIONAL_ITEM_MARK_DRIFT', message: `Every optional item in Section ${blueprintSection.code} must be worth ${blueprintSection.totalMarks} marks.`, location: `section:${blueprintSection.code}` });
+        const candidateMarks = candidateSectionMarks(blueprintSection, section.questions);
+        if (candidateMarks !== Number(blueprintSection.totalMarks)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'SECTION_MARK_DRIFT', message: `Section ${blueprintSection.code} contributes ${candidateMarks} candidate marks; expected ${blueprintSection.totalMarks}.`, location: `section:${blueprintSection.code}` });
+        if (blueprintSection.answerRule !== 'ALL') {
+          const expectedMarks = blueprintSection.questionMarks || [];
+          const markDrift = expectedMarks.length
+            ? (section.questions || []).some((question: any, itemIndex: number) => Number(question.marks || 0) !== Number(expectedMarks[itemIndex]))
+            : blueprintSection.answerRule === 'ONE' && (section.questions || []).some((question: any) => Number(question.marks || 0) !== Number(blueprintSection.totalMarks));
+          if (markDrift) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'OPTIONAL_ITEM_MARK_DRIFT', message: `Optional item marks in Section ${blueprintSection.code} do not match the approved tariff.`, location: `section:${blueprintSection.code}` });
+        }
         if ((section.questions || []).length !== Number(blueprintSection.itemCount)) findings.push({ severity: ExamValidationSeverity.ERROR, code: 'SECTION_ITEM_COUNT_DRIFT', message: `Section ${blueprintSection.code} has an unexpected number of items.`, location: `section:${blueprintSection.code}` });
         const expectedResponse = String(blueprintSection.responseType || section.responseType || '').toUpperCase();
         const actualResponse = String(section.responseType || '').toUpperCase();

@@ -3,6 +3,7 @@ import { MarkAllocationEngine } from './mark-allocation.engine';
 import { DiagramSpec, renderDiagramSvg } from './exam-diagram-renderer';
 import { canonicalSubjectTopicLabel, getSubjectProfile, SubjectProfile } from './exam-subject-profiles';
 import { getBankItems, BankItem } from './exam-item-bank';
+import { requiredQuestionCount } from './blueprint.types';
 
 interface ComposerSection {
   code: string;
@@ -15,6 +16,10 @@ interface ComposerSection {
   taskPattern?: 'SINGLE_TASK' | 'MULTI_TASK';
   markingMethod?: 'ANALYTIC' | 'HOLISTIC' | 'OBJECTIVE_KEY';
   candidateAnswerSpace?: 'NONE' | 'LINED' | 'GRID' | 'DIAGRAM';
+  instructions?: string;
+  requiredCount?: number;
+  questionMarks?: number[];
+  taskCounts?: number[];
 }
 
 interface ComposerBlueprint {
@@ -100,9 +105,10 @@ export class ExaminationComposer {
       const taskPattern = section.taskPattern || 'MULTI_TASK';
       const questions = Array.from({ length: section.itemCount }, (_, index) => {
         const marks = this.questionMarks(section, index);
+        const taskCount = section.taskCounts?.[index];
         const template = selectedTemplates[questionNumber - 1] || (mathematics ? this.mathematicsGenericTemplate(curriculum, 'General Mathematics', questionNumber - 1) : undefined);
         if (!template) throw new BadRequestException(`No verified ${profile.name} item-bank question is available for question ${questionNumber}`);
-        const question = this.composeQuestion(template, questionNumber, marks, curriculum, mathematics, responseType, taskPattern, usedQuestionStems);
+        const question = this.composeQuestion(template, questionNumber, marks, curriculum, mathematics, responseType, taskPattern, usedQuestionStems, taskCount);
         usedQuestionStems.add(this.normaliseText(question.stem));
         questionNumber += 1;
         return question;
@@ -117,7 +123,10 @@ export class ExaminationComposer {
         candidateAnswerSpace: section.candidateAnswerSpace || (responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE' ? 'NONE' : responseType === 'DRAWING' || responseType === 'PRACTICAL' ? 'DIAGRAM' : 'LINED'),
         totalMarks: Number(section.totalMarks),
         itemCount: Number(section.itemCount),
-        instructions: this.instructions(section.answerRule, responseType),
+        requiredCount: requiredQuestionCount(section),
+        questionMarks: section.questionMarks,
+        taskCounts: section.taskCounts,
+        instructions: section.instructions || this.instructions(section.answerRule, responseType),
         questions,
       };
     });
@@ -498,13 +507,14 @@ export class ExaminationComposer {
     responseType: NonNullable<ComposerSection['responseType']>,
     taskPattern: NonNullable<ComposerSection['taskPattern']>,
     usedQuestionStems: Set<string>,
+    taskCount?: number,
   ): ComposedQuestion {
     if (responseType === 'MULTIPLE_CHOICE' || responseType === 'OBJECTIVE') {
       return this.composeMultipleChoice(template, number, marks, curriculum, usedQuestionStems);
     }
     const selectedTasks = taskPattern === 'SINGLE_TASK'
       ? [this.singleTask(template)]
-      : this.selectTemplateTasks(template, marks, responseType, template.variant ?? number - 1);
+      : this.selectTemplateTasks(template, marks, responseType, template.variant ?? number - 1, taskCount);
     const allocations = this.markAllocation.allocate(marks, selectedTasks.map((task, index) => ({ id: String(index), weight: task.marks })));
     const tasks = selectedTasks.map((task, index) => ({ label: taskPattern === 'SINGLE_TASK' ? '' : this.taskLabel(index, selectedTasks.length), prompt: task.prompt, marks: allocations[index].marks }));
     const evidence = this.findEvidence(curriculum, template.topic, template.subtopic);
@@ -602,9 +612,9 @@ export class ExaminationComposer {
     };
   }
 
-  private selectTemplateTasks(template: QuestionTemplate, marks: number, responseType: string, variant: number): ComposedTask[] {
+  private selectTemplateTasks(template: QuestionTemplate, marks: number, responseType: string, variant: number, taskCount?: number): ComposedTask[] {
     if (template.tasks.length <= 1 || marks <= 1) return template.tasks.slice(0, 1);
-    const desired = Math.max(1, Math.min(template.tasks.length, marks, Math.max(2, Math.ceil(marks / 5))));
+    const desired = Math.max(1, Math.min(template.tasks.length, marks, taskCount || Math.max(2, Math.ceil(marks / 5))));
     if (desired >= template.tasks.length) return [...template.tasks];
     const ranked = template.tasks
       .map((task, index) => ({ task, index, score: this.taskSelectionScore(task, responseType, variant) }))
@@ -785,7 +795,13 @@ export class ExaminationComposer {
   }
 
   private questionMarks(section: ComposerSection, index: number) {
+    if (Array.isArray(section.questionMarks) && section.questionMarks[index] !== undefined) return Number(section.questionMarks[index]);
     if (section.answerRule === 'ONE') return section.totalMarks;
+    if (section.answerRule === 'ANY') {
+      const required = requiredQuestionCount(section);
+      const allocations = this.markAllocation.allocate(section.totalMarks, Array.from({ length: required }, (_, item) => ({ id: String(item), weight: 1 })));
+      return allocations[index % allocations.length].marks;
+    }
     return this.markAllocation.allocate(section.totalMarks, Array.from({ length: section.itemCount }, (_, item) => ({ id: String(item), weight: 1 })))[index].marks;
   }
 

@@ -13,6 +13,17 @@ export type SubjectFamily =
   | 'fashion-fabrics'
   | 'design-technology'
   | 'ict'
+  | 'computer-science'
+  | 'english-language'
+  | 'french'
+  | 'chinese'
+  | 'zambian-languages'
+  | 'literature-zambian'
+  | 'musical-arts'
+  | 'art-design'
+  | 'hospitality'
+  | 'travel-tourism'
+  | 'physical-education'
   | 'literature'
   | 'religious-education'
   | 'generic';
@@ -79,7 +90,7 @@ export function canonicalSubjectTopicLabel(subjectName: string | undefined, valu
   return prefixed || cleaned;
 }
 
-const LOCAL_CONTEXTS: Record<SubjectFamily, string[]> = {
+const LOCAL_CONTEXTS: Partial<Record<SubjectFamily, string[]>> = {
   mathematics: [
     'a market trader in Lusaka buying and selling mealie meal',
     'a farmer in Mkushi budgeting for fertiliser and seed',
@@ -201,7 +212,7 @@ const LOCAL_CONTEXTS: Record<SubjectFamily, string[]> = {
   ],
 };
 
-const MARKING_GUIDANCE: Record<SubjectFamily, string> = {
+const MARKING_GUIDANCE: Partial<Record<SubjectFamily, string>> = {
   mathematics: 'Show method marks, accuracy marks and communication marks separately. Provide the exact expected answer, correct working, units and acceptable alternatives. For drawing tasks include a renderable diagram.',
   biology: 'For knowledge tasks give the exact expected biological term or statement, not instructions. For drawing or labelling tasks the marking key must include a complete labelled diagram showing every expected label. For practical tasks state expected observations and conclusions. Avoid vague guidelines only.',
   chemistry: 'Give the exact expected chemical term, equation, observation or calculation. For apparatus, particle or apparatus-diagram tasks include a labelled diagram in the marking key. Show ionic and balanced equations clearly.',
@@ -224,6 +235,18 @@ const MARKING_GUIDANCE: Record<SubjectFamily, string> = {
 export function detectSubjectFamily(name: string, code?: string): SubjectFamily {
   const text = `${name || ''} ${code || ''}`.toLowerCase();
   if (/principle.?s? of accounts|book.?keeping|accounting|accounts/.test(text)) return 'accounts';
+  if (/computer science|\b8010\b/.test(text)) return 'computer-science';
+  if (/information and communication technology|\bict\b|\b8011\b/.test(text)) return 'ict';
+  if (/literature in zambian|zambian literature|\b132[1-7]\b/.test(text)) return 'literature-zambian';
+  if (/zambian languages?|\b121[1-7]\b/.test(text)) return 'zambian-languages';
+  if (/english language|\b1021\b|\b1012\b/.test(text) && !/literature/.test(text)) return 'english-language';
+  if (/\bfrench\b|\b1120\b/.test(text)) return 'french';
+  if (/\bchinese\b|\b1125\b/.test(text)) return 'chinese';
+  if (/musical arts|\bmusic\b|\b5014\b/.test(text)) return 'musical-arts';
+  if (/art and design|\b5012\b/.test(text)) return 'art-design';
+  if (/hospitality|\b6015\b/.test(text)) return 'hospitality';
+  if (/travel and tourism|\b6016\b/.test(text)) return 'travel-tourism';
+  if (/physical education|sport|\b9010\b/.test(text)) return 'physical-education';
   if (/math/.test(text)) return 'mathematics';
   if (/biology/.test(text)) return 'biology';
   if (/chemistry/.test(text)) return 'chemistry';
@@ -236,7 +259,6 @@ export function detectSubjectFamily(name: string, code?: string): SubjectFamily 
   if (/food|nutrition/.test(text)) return 'food-nutrition';
   if (/fashion|fabric|textile/.test(text)) return 'fashion-fabrics';
   if (/design|technology/.test(text)) return 'design-technology';
-  if (/ict|information and communication|computer/.test(text)) return 'ict';
   if (/literature|english/.test(text)) return 'literature';
   if (/religious|re\b/.test(text)) return 'religious-education';
   return 'generic';
@@ -250,10 +272,10 @@ export function getSubjectProfile(name: string, code?: string): SubjectProfile {
     name: name || 'General Subject',
     isScience: science,
     requiresDiagrams: family !== 'mathematics' ? science || ['geography', 'fashion-fabrics', 'design-technology'].includes(family) : true,
-    isLanguagesOrArts: ['literature', 'religious-education', 'history', 'civic'].includes(family),
+    isLanguagesOrArts: ['literature', 'literature-zambian', 'english-language', 'french', 'chinese', 'zambian-languages', 'religious-education', 'history', 'civic', 'musical-arts', 'art-design'].includes(family),
     additionalMaterials: standardMaterialsFor(family),
-    markingSchemeGuidance: MARKING_GUIDANCE[family],
-    localContexts: LOCAL_CONTEXTS[family],
+    markingSchemeGuidance: MARKING_GUIDANCE[family] || MARKING_GUIDANCE.generic || '',
+    localContexts: LOCAL_CONTEXTS[family] || LOCAL_CONTEXTS.generic || [],
     eocFocus: eocFocusFor(family),
   };
 }
@@ -271,7 +293,7 @@ export function standardMaterialsFor(family: SubjectFamily): string[] {
 }
 
 export function eocFocusFor(family: SubjectFamily): string[] {
-  const map: Record<SubjectFamily, string[]> = {
+  const map: Partial<Record<SubjectFamily, string[]>> = {
     mathematics: ['Knowledge', 'Application', 'Reasoning', 'Communication', 'Problem solving'],
     biology: ['Knowledge and understanding', 'Practical and investigative skills', 'Scientific reasoning', 'Application to health and environment'],
     chemistry: ['Knowledge and understanding', 'Practical and investigative skills', 'Chemical reasoning', 'Application to everyday materials'],
@@ -290,7 +312,7 @@ export function eocFocusFor(family: SubjectFamily): string[] {
     'religious-education': ['Religious knowledge', 'Understanding of traditions', 'Moral reasoning', 'Application to life'],
     generic: ['Knowledge and understanding', 'Application', 'Analysis and reasoning', 'Communication'],
   };
-  return map[family];
+  return map[family] || map.generic;
 }
 
 export function detectInstitutionCode(input: { institutionCode?: string | null; schoolType?: string | null; levelName?: string | null; className?: string | null }): InstitutionCode {

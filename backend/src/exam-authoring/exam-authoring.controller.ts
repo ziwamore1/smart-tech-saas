@@ -8,6 +8,7 @@ import { ExamArtifactType } from '@prisma/client';
 import { ExamExportService } from './exam-export.service';
 import { DiagramInput, ExamDiagramService } from './exam-diagram.service';
 import { AiExaminorService } from '../curriculum-intelligence/ai-examinor.service';
+import { getEczBlueprintPreset, listEczBlueprintPresets } from './ecz-exam-blueprints';
 
 const AUTHORING_ROLES = ['Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'HOD', 'Teacher', 'Class Teacher'];
 
@@ -42,6 +43,11 @@ export class ExamAuthoringController {
 
   @Get('blueprints')
   listBlueprints(@Request() req: any, @Query('subjectId') subjectId?: string, @Query('status') status?: string) { return this.service.listBlueprints(req.user.schoolId, { subjectId, status }); }
+
+  @Get('blueprint-presets')
+  getBlueprintPreset(@Query('subjectName') subjectName?: string, @Query('subjectCode') subjectCode?: string) {
+    return subjectName || subjectCode ? getEczBlueprintPreset(subjectName, subjectCode) : listEczBlueprintPresets();
+  }
 
   @Get('examinations')
   listExaminations(@Request() req: any, @Query() query: { search?: string; status?: any; subjectId?: string; page?: number; limit?: number }) { return this.service.listExaminations(req.user.schoolId, query); }
