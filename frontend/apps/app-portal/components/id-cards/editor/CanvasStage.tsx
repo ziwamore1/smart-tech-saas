@@ -1,0 +1,6 @@
+'use client';
+import { Group, Layer, Rect, Stage } from 'react-konva';
+import type { IdCardDesign } from '@/lib/id-cards/types';
+import { ElementRenderer } from './ElementRenderer';
+export function CanvasStage({ design, side, zoom, selectedId, onSelect }: { design: IdCardDesign; side: 'front' | 'back'; zoom: number; selectedId: string | null; onSelect: (id: string | null) => void }) { const scale = 5 * zoom; const width = design.card.widthMm * scale; const height = design.card.heightMm * scale; return <div style={{ overflow: 'auto', padding: 30, background: '#e8edf4', borderRadius: 16 }}><Stage width={width + 60} height={height + 60} onMouseDown={(event) => { if (event.target === event.target.getStage()) onSelect(null); }}><Layer x={30} y={30}><Rect width={width} height={height} fill={design.card.background} shadowBlur={20} shadowOpacity={0.15} cornerRadius={4} />{design[side].elements.sort((a, b) => a.zIndex - b.zIndex).map((element) => <GroupSelect key={element.id} selected={element.id === selectedId} onClick={() => onSelect(element.id)}><ElementRenderer element={element} scale={scale} /></GroupSelect>)}</Layer></Stage></div>; }
+function GroupSelect({ children, onClick }: { children: React.ReactNode; selected: boolean; onClick: () => void }) { return <Group onClick={onClick}>{children}</Group>; }

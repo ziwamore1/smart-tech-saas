@@ -107,6 +107,7 @@ import { PricingModule } from './pricing/pricing.module';
 import { FinancialDocumentsModule } from './financial-documents/financial-documents.module';
 import { ProgressEngineModule } from './progress-engine/progress-engine.module';
 import { DistrictPlatformModule } from './district-platform/district-platform.module';
+import { IdCardsModule } from './id-cards/id-cards.module';
 import { getRedisConnectionOptions } from './queues/redis.config';
 
 @Module({
@@ -217,6 +218,7 @@ import { getRedisConnectionOptions } from './queues/redis.config';
     FinancialDocumentsModule,
     ProgressEngineModule,
     DistrictPlatformModule,
+    IdCardsModule,
   ],
   providers: [ProductionLogger],
 })

@@ -1,0 +1,3 @@
+'use client';
+import type { IdElement } from '@/lib/id-cards/types';
+export function LayersPanel({ elements, selectedId, select }: { elements: IdElement[]; selectedId: string | null; select: (id: string) => void }) { return <div className="id-layers"><p className="eyebrow">Layers</p>{elements.slice().sort((a, b) => b.zIndex - a.zIndex).map((element) => <button className={element.id === selectedId ? 'layer selected' : 'layer'} key={element.id} onClick={() => select(element.id)}><span>{element.type}</span><small>{element.locked ? 'Locked' : element.visible ? 'Visible' : 'Hidden'}</small></button>)}</div>; }

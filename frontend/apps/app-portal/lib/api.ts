@@ -33,6 +33,17 @@ export const api = axios.create({
   timeout: 30000,
 });
 
+export const idCardApi = {
+  listTemplates: () => api.get('/id-card-templates'),
+  getTemplate: (id: string) => api.get(`/id-card-templates/${id}`),
+  createTemplate: (data: unknown) => api.post('/id-card-templates', data),
+  updateTemplate: (id: string, data: unknown) => api.put(`/id-card-templates/${id}`, data),
+  deleteTemplate: (id: string) => api.delete(`/id-card-templates/${id}`),
+  duplicateTemplate: (id: string) => api.post(`/id-card-templates/${id}/duplicate`),
+  preview: (data: { templateId: string; studentId: string }) => api.post('/id-cards/preview', data),
+  generate: (data: { templateId: string; studentIds: string[]; layout?: string }) => api.post('/id-cards/generate-pdf', data),
+};
+
 const authedUrl = (path: string) => {
   const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
   const separator = token ? (path.includes('?') ? '&' : '?') : '';

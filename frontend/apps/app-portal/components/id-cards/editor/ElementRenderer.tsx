@@ -1,0 +1,15 @@
+'use client';
+import { Circle, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
+import type { IdElement } from '@/lib/id-cards/types';
+import { useEffect, useState } from 'react';
+
+function ImageElement({ element, scale }: { element: Extract<IdElement, { type: 'image' }>; scale: number }) { const [image, setImage] = useState<HTMLImageElement>(); useEffect(() => { if (!element.src) return; const next = new window.Image(); next.crossOrigin = 'anonymous'; next.src = element.src; next.onload = () => setImage(next); }, [element.src]); return <KonvaImage image={image} x={element.x * scale} y={element.y * scale} width={element.width * scale} height={element.height * scale} cornerRadius={element.shape === 'circle' ? element.width * scale / 2 : element.shape === 'rounded' ? 8 : 0} stroke={element.borderColor} strokeWidth={element.borderWidth * scale} />; }
+export function ElementRenderer({ element, scale }: { element: IdElement; scale: number }) {
+  if (!element.visible) return null;
+  const common = { x: element.x * scale, y: element.y * scale, width: element.width * scale, height: element.height * scale, rotation: element.rotation, listening: false };
+  if (element.type === 'text') return <Text {...common} text={element.binding ? `{{${element.binding}}}` : element.text} fontFamily={element.fontFamily} fontSize={element.fontSize * scale} fontStyle={element.fontWeight >= 700 ? 'bold' : 'normal'} fill={element.color} align={element.align} verticalAlign="middle" />;
+  if (element.type === 'image') return <ImageElement element={element} scale={scale} />;
+  if (element.type === 'shape') { if (element.shape === 'line') return <Line points={[element.x * scale, element.y * scale, (element.x + element.width) * scale, (element.y + element.height) * scale]} stroke={element.stroke} strokeWidth={element.strokeWidth * scale} />; return element.shape === 'circle' ? <Circle x={(element.x + element.width / 2) * scale} y={(element.y + element.height / 2) * scale} radius={Math.min(element.width, element.height) * scale / 2} fill={element.fill} stroke={element.stroke} strokeWidth={element.strokeWidth * scale} /> : <Rect {...common} fill={element.fill} stroke={element.stroke} strokeWidth={element.strokeWidth * scale} cornerRadius={element.shape === 'rounded' ? element.cornerRadius * scale : 0} />; }
+  if (element.type === 'qr') return <Group {...common}><Rect width={common.width} height={common.height} fill={element.background} stroke="#d5dce8" /><Text width={common.width} height={common.height} text="QR" align="center" verticalAlign="middle" fill={element.foreground} fontSize={16 * scale} /></Group>;
+  return <Group {...common}><Rect width={common.width} height={common.height} fill="#fff" stroke="#d5dce8" /><Line points={[0, common.height * .2, common.width, common.height * .2]} stroke="#111" strokeWidth={2 * scale} dash={[2 * scale, 2 * scale]} /><Text y={common.height * .55} width={common.width} text={element.showText ? '{{student.idNumber}}' : ''} align="center" fontSize={7 * scale} fill="#111" /></Group>;
+}

@@ -253,6 +253,7 @@ model School {
   timetables                     Timetable[]
   timetableConstraint            TimetableConstraint?
   users                          User[]
+  idCardTemplates                IdCardTemplate[]
   templateCategories             TemplateCategory[]
   templateAssets                 TemplateAsset[]
   marketplaceEntries             TemplateMarketplace[]
@@ -547,6 +548,9 @@ model User {
   school                         School?                        @relation(fields: [schoolId], references: [id])
   student                        Student?                       @relation(fields: [studentId], references: [id])
   studentPhotos                  StudentPhoto[]
+  createdIdCardTemplates         IdCardTemplate[] @relation("IdCardTemplateCreator")
+  createdIdCardVersions          IdCardTemplateVersion[] @relation("IdCardTemplateVersionCreator")
+  printedIdCards                 IdCardPrintLog[] @relation("IdCardPrinter")
   userRoles                      UserRole[]
   aiTutorSessions                AiTutorSession[]
   appliedStamps                  DocumentStamp[]                @relation("DocumentStampAppliedBy")
@@ -1495,6 +1499,7 @@ model Student {
   studentSubjects        StudentSubject[]
   leadershipAppointments StudentLeadershipAppointment[]
   sportsParticipations   StudentSportsParticipation[]
+  idCardPrintLogs        IdCardPrintLog[]
 
   @@unique([admissionNumber, classId])
   @@unique([studentUuid])
@@ -1504,6 +1509,77 @@ model Student {
   @@index([status])
   @@index([gender])
   @@index([promotionRequiresReview])
+}
+
+enum IdCardOrientation {
+  PORTRAIT
+  LANDSCAPE
+}
+
+enum IdCardTemplateStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum IdCardPrintFormat {
+  PNG
+  PDF_SINGLE
+  PDF_BULK
+}
+
+model IdCardTemplate {
+  id           String                @id @default(cuid())
+  schoolId     String
+  school       School                @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  name         String
+  description  String?
+  orientation  IdCardOrientation     @default(LANDSCAPE)
+  widthMm      Float                 @default(85.6)
+  heightMm     Float                 @default(53.98)
+  status       IdCardTemplateStatus  @default(DRAFT)
+  isDefault    Boolean               @default(false)
+  thumbnailUrl String?
+  designJson   Json
+  createdById  String?
+  createdBy    User?                 @relation("IdCardTemplateCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  versions     IdCardTemplateVersion[]
+  printLogs    IdCardPrintLog[]
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  @@index([schoolId, status])
+  @@index([schoolId, isDefault])
+}
+
+model IdCardTemplateVersion {
+  id         String       @id @default(cuid())
+  templateId String
+  template   IdCardTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  version    Int
+  designJson Json
+  note       String?
+  createdById String?
+  createdBy   User?        @relation("IdCardTemplateVersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+
+  @@unique([templateId, version])
+  @@index([templateId, createdAt])
+}
+
+model IdCardPrintLog {
+  id          String          @id @default(cuid())
+  templateId  String
+  template    IdCardTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  studentId   String
+  student     Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  printedById String?
+  printedBy   User?           @relation("IdCardPrinter", fields: [printedById], references: [id], onDelete: SetNull)
+  format      IdCardPrintFormat
+  createdAt   DateTime        @default(now())
+
+  @@index([studentId, createdAt])
+  @@index([templateId, createdAt])
 }
 
 model StudentPhoto {
