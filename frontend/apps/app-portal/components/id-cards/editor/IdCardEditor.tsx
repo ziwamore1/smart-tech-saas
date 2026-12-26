@@ -1,11 +1,76 @@
 'use client';
-import { useEffect } from 'react';
+
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { idCardApi } from '@/lib/api';
+import { getApiErrorMessage, idCardApi } from '@/lib/api';
 import type { IdCardTemplate } from '@/lib/id-cards/types';
 import { useIdCardEditorStore } from '@/store/idCardEditorStore';
 import { CanvasStage } from './CanvasStage';
 import { PropertiesPanel } from './PropertiesPanel';
 import { Toolbar } from './Toolbar';
 import './editor.css';
-export function IdCardEditor({ template }: { template: IdCardTemplate }) { const router = useRouter(); const { design, side, selectedId, setDesign, setSide, select, update, add, remove, undo, redo } = useIdCardEditorStore(); useEffect(() => setDesign(template.designJson), [template.designJson, setDesign]); const selected = design[side].elements.find((element) => element.id === selectedId) || null; const save = async () => { await idCardApi.updateTemplate(template.id, { designJson: design }); router.push('/admin/id-cards'); }; return <div className="id-editor"><Toolbar side={side} setSide={setSide} add={add} undo={undo} redo={redo} save={save} /><div className="id-editor-body"><main><div className="editor-heading"><div><p className="eyebrow">Template workspace</p><h1>{template.name}</h1></div><span className="editor-status">Draft autosaved locally</span></div><CanvasStage design={design} side={side} zoom={1} selectedId={selectedId} onSelect={select} /></main><PropertiesPanel element={selected} update={(patch) => selected && update(selected.id, patch)} remove={() => selected && remove(selected.id)} /></div></div>; }
+
+export function IdCardEditor({ template }: { template: IdCardTemplate }) {
+  const router = useRouter();
+  const { design, side, selectedId, setDesign, setSide, setCardBackground, select, update, add, remove, undo, redo } = useIdCardEditorStore();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    setDesign(template.designJson);
+  }, [template.designJson, setDesign]);
+
+  const selected = design[side].elements.find((element) => element.id === selectedId) || null;
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      await idCardApi.updateTemplate(template.id, { designJson: design });
+      router.push('/admin/id-cards');
+    } catch (error) {
+      setSaveError(getApiErrorMessage(error, 'Could not save this template. Please try again.'));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="id-editor">
+      <Toolbar side={side} setSide={setSide} add={add} undo={undo} redo={redo} save={save} saving={saving} />
+      <div className="id-editor-body">
+        <main>
+          <div className="editor-heading">
+            <div>
+              <p className="eyebrow">Template workspace</p>
+              <h1>{template.name}</h1>
+            </div>
+            <div className="editor-heading-meta">
+              <span className="editor-status">{side === 'front' ? 'Editing front side' : 'Editing back side'}</span>
+              {saveError && (
+                <span className="editor-error" role="alert">
+                  {saveError}
+                </span>
+              )}
+            </div>
+          </div>
+          <CanvasStage
+            design={design}
+            side={side}
+            zoom={1}
+            selectedId={selectedId}
+            onSelect={select}
+            onMove={(id, x, y) => update(id, { x, y })}
+          />
+        </main>
+        <PropertiesPanel
+          element={selected}
+          cardBackground={design.card.background}
+          update={(patch) => selected && update(selected.id, patch)}
+          remove={() => selected && remove(selected.id)}
+          setCardBackground={setCardBackground}
+        />
+      </div>
+    </div>
+  );
+}

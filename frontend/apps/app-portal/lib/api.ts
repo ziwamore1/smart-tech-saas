@@ -40,6 +40,7 @@ export const idCardApi = {
   updateTemplate: (id: string, data: unknown) => api.put(`/id-card-templates/${id}`, data),
   deleteTemplate: (id: string) => api.delete(`/id-card-templates/${id}`),
   duplicateTemplate: (id: string) => api.post(`/id-card-templates/${id}/duplicate`),
+  restoreStarterGallery: () => api.post('/id-card-templates/starter-gallery'),
   preview: (data: { templateId: string; studentId: string }) => api.post('/id-cards/preview', data),
   generate: (data: { templateId: string; studentIds: string[]; layout?: string }) => api.post('/id-cards/generate-pdf', data),
 };

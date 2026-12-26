@@ -1,0 +1,116 @@
+import type { IdCardDesign } from './id-card.types';
+import { PALETTES } from './starter-kit';
+import { landscapeCrest } from './starter-layout-landscape-crest';
+import { landscapeMinimal } from './starter-layout-landscape-minimal';
+import { landscapeModern } from './starter-layout-landscape-modern';
+import { portraitCrest } from './starter-layout-portrait-crest';
+import { portraitModern } from './starter-layout-portrait-modern';
+
+export type StarterTemplate = {
+  name: string;
+  description: string;
+  orientation: 'LANDSCAPE' | 'PORTRAIT';
+  isDefault: boolean;
+  designJson: IdCardDesign;
+};
+
+export const STARTER_TEMPLATES: StarterTemplate[] = [
+  {
+    name: '01 Campus Crest - Navy',
+    description: 'Reference-inspired navy crest card with photo, QR verification, guardian emergency block and barcode reverse.',
+    orientation: 'LANDSCAPE',
+    isDefault: true,
+    designJson: landscapeCrest(PALETTES.navy),
+  },
+  {
+    name: '02 Emerald Scholar - Crest',
+    description: 'Deep emerald campus crest with gold accents, ideal for senior secondary schools and colleges.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    designJson: landscapeCrest(PALETTES.emerald),
+  },
+  {
+    name: '03 Burgundy Prefect - Crest',
+    description: 'Prestigious burgundy and gold layout for prefects, leadership teams and heritage institutions.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    designJson: landscapeCrest(PALETTES.burgundy),
+  },
+  {
+    name: '04 Midnight Gold - Crest',
+    description: 'Premium black and gold identity card with a clean white reverse for formal campus environments.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    designJson: landscapeCrest(PALETTES.midnight),
+  },
+  {
+    name: '05 Royal Purple - Modern',
+    description: 'Light modern card with a bold purple sidebar, amber accent and crisp information grid.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    designJson: landscapeModern(PALETTES.purple),
+  },
+  {
+    name: '06 Ocean Teal - Modern',
+    description: 'Fresh teal sidebar layout with bright amber highlights and scannable student data.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    designJson: landscapeModern(PALETTES.teal),
+  },
+  {
+    name: '07 Coral Sunset - Modern',
+    description: 'Warm coral sidebar paired with a deep teal accent for energetic, friendly schools.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    designJson: landscapeModern(PALETTES.coral),
+  },
+  {
+    name: '08 Indigo Minimal',
+    description: 'Low-ink white layout with indigo typography and a clean verification QR. Great for everyday printing.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    designJson: landscapeMinimal(PALETTES.indigo),
+  },
+  {
+    name: '09 Monochrome Ink-Saver',
+    description: 'Budget-friendly monochrome card that keeps full front and back information on plain paper.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    designJson: landscapeMinimal(PALETTES.monochrome),
+  },
+  {
+    name: '10 Portrait Crest - Navy',
+    description: 'Vertical navy crest card with centred photo, prominent name and QR verification panel.',
+    orientation: 'PORTRAIT',
+    isDefault: false,
+    designJson: portraitCrest(PALETTES.navy),
+  },
+  {
+    name: '11 Portrait Emerald - Crest',
+    description: 'Vertical emerald and gold crest layout for lanyards, wallets and badge holders.',
+    orientation: 'PORTRAIT',
+    isDefault: false,
+    designJson: portraitCrest(PALETTES.emerald),
+  },
+  {
+    name: '12 Portrait Maroon Heritage',
+    description: 'Classic maroon heritage portrait card with gold detailing and a full reverse information panel.',
+    orientation: 'PORTRAIT',
+    isDefault: false,
+    designJson: portraitCrest(PALETTES.maroon),
+  },
+  {
+    name: '13 Portrait Indigo Modern',
+    description: 'Modern indigo header portrait card with a photo-led hero section and clear data columns.',
+    orientation: 'PORTRAIT',
+    isDefault: false,
+    designJson: portraitModern(PALETTES.indigo),
+  },
+  {
+    name: '14 Portrait Lilac Future',
+    description: 'Bright lilac and pink portrait card for creative, modern and future-focused campuses.',
+    orientation: 'PORTRAIT',
+    isDefault: false,
+    designJson: portraitModern(PALETTES.lilac),
+  },
+];

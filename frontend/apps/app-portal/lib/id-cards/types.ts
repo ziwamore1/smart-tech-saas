@@ -1,6 +1,6 @@
 export type IdCardOrientation = 'portrait' | 'landscape';
 export type IdElementBase = { id: string; x: number; y: number; width: number; height: number; rotation: number; zIndex: number; locked: boolean; visible: boolean };
-export type TextBinding = 'school.name' | 'student.fullName' | 'student.idNumber' | 'student.course' | 'student.className' | 'student.academicYear' | 'student.dateOfBirth' | 'student.bloodGroup' | 'guardian.name' | 'guardian.phone' | 'student.emergencyContact';
+export type TextBinding = 'school.name' | 'school.motto' | 'school.address' | 'school.phone' | 'school.email' | 'school.website' | 'student.fullName' | 'student.idNumber' | 'student.course' | 'student.className' | 'student.academicYear' | 'student.dateOfBirth' | 'student.bloodGroup' | 'student.emergencyContact' | 'student.verificationUrl' | 'guardian.name' | 'guardian.phone';
 export type IdElement =
   | (IdElementBase & { type: 'text'; text: string; binding?: TextBinding; fontFamily: string; fontSize: number; fontWeight: number; color: string; align: 'left' | 'center' | 'right' })
   | (IdElementBase & { type: 'image'; src: string; binding?: 'student.photo' | 'school.logo'; shape: 'rect' | 'circle' | 'rounded'; borderWidth: number; borderColor: string })
