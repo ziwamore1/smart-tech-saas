@@ -42,6 +42,7 @@ export default function TeacherLayout({
   ];
   const adminNavItems = [
     { href: '/dashboard', label: 'Dashboard', icon: '🏠' },
+    { href: '/admin/id-cards', label: 'Student ID Cards', icon: '🪪' },
     { href: '/dashboard/staff-records', label: 'Staff Returns Hub', icon: '📋' },
     { href: '/teacher/profile', label: 'Account Profile', icon: '👤' },
     { href: '/teacher/profile?section=advanced', label: 'Advanced Staff Profile', icon: '🪪' },
