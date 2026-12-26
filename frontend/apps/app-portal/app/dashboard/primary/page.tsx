@@ -108,6 +108,7 @@ export default function PrimaryDashboardPage() {
 
   const basicActions = [
     { key: 'primary.students', name: 'New Pupil Registration', href: '/dashboard/primary/students', icon: 'fa-user-plus', color: '#3b82f6', desc: 'Register new pupil (intake or transfer)' },
+    { key: 'primary.idCards', name: 'Student ID Cards', href: '/admin/id-cards', icon: 'fa-id-card', color: '#0f766e', desc: 'Design, preview and generate student ID cards' },
     { key: 'primary.classes', name: 'Assign Class Teacher', href: '/dashboard/primary/classes', icon: 'fa-chalkboard-teacher', color: '#10b981', desc: 'Assign teachers to Grade 1–7 classes' },
     { key: 'primary.attendance', name: 'Record Attendance', href: '/dashboard/attendance-register', icon: 'fa-clipboard-check', color: '#059669', desc: 'Mark daily class attendance' },
     { key: 'primary.results', name: 'Enter Scores', href: '/dashboard/results-management/result-entry', icon: 'fa-pencil-alt', color: '#d97706', desc: 'Assessment & final scores' },
