@@ -40,11 +40,19 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
     let current = '';
     for (const word of words) {
       const candidate = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(candidate, size) <= maxWidth || !current) {
+      if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
         current = candidate;
       } else {
-        lines.push(current);
-        current = word;
+        if (current) lines.push(current);
+        current = '';
+        let remainder = word;
+        while (remainder && font.widthOfTextAtSize(remainder, size) > maxWidth) {
+          let cut = remainder.length - 1;
+          while (cut > 1 && font.widthOfTextAtSize(remainder.slice(0, cut), size) > maxWidth) cut -= 1;
+          lines.push(remainder.slice(0, cut));
+          remainder = remainder.slice(cut);
+        }
+        current = remainder;
       }
     }
     if (current) lines.push(current);
@@ -116,14 +124,14 @@ function drawTextElement(page: PDFPage, ctx: RenderContext, element: Extract<IdC
   const left = cardX + element.x * MM_TO_PT;
   const top = cardTop - element.y * MM_TO_PT;
   let lines = wrapText(content, font, size, Math.max(8, width));
-  while (lines.length * size * 1.14 > height + 0.5 && size > 4) {
+  while (lines.length * size * 1.14 > height + 0.5 && size > 1.2) {
     size *= 0.9;
     lines = wrapText(content, font, size, Math.max(8, width));
   }
   const lineHeight = size * 1.14;
   const totalHeight = lines.length * lineHeight;
   const startY = top - Math.max(0, (height - totalHeight) / 2) - size * 0.86;
-  const maxLines = Math.max(1, Math.floor(height / lineHeight) + 1);
+  const maxLines = Math.max(1, Math.floor(height / lineHeight));
   lines.slice(0, maxLines).forEach((line, index) => {
     const textWidth = font.widthOfTextAtSize(line, size);
     const x = element.align === 'center' ? left + (width - textWidth) / 2 : element.align === 'right' ? left + width - textWidth : left;

@@ -42,7 +42,16 @@ export const idCardApi = {
   duplicateTemplate: (id: string) => api.post(`/id-card-templates/${id}/duplicate`),
   restoreStarterGallery: () => api.post('/id-card-templates/starter-gallery'),
   preview: (data: { templateId: string; studentId: string }) => api.post('/id-cards/preview', data),
+  previewBulk: (data: { templateId: string; studentIds: string[] }) => api.post('/id-cards/preview-bulk', data),
   generate: (data: { templateId: string; studentIds: string[]; layout?: string }) => api.post('/id-cards/generate-pdf', data),
+};
+
+export const studentPhotoApi = {
+  upload: (studentId: string, file: File) => {
+    const form = new FormData();
+    form.append('photo', file);
+    return api.post(`/student-photo/upload/${studentId}`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
 };
 
 const authedUrl = (path: string) => {

@@ -124,36 +124,30 @@ export function computeCardValidity(input: {
     (input.startDate ? input.startDate.getUTCFullYear() : undefined) ||
     new Date().getUTCFullYear();
 
-  let fromYear = startYear;
+  const fromYear = startYear;
   let untilYear = startYear + 3;
 
-  const formMatch = label.match(/\bform\s*([1-6])\b/i);
-  const gradeMatch = label.match(/\bgrade\s*([1-9]|1[0-2])\b/i);
+  const formMatch = label.match(/\bform\s*([1-6])(?:\b|[a-z])/i);
+  const gradeMatch = label.match(/\bgrade\s*(1[0-2]|[1-9])(?:\b|[a-z])/i);
   const level = (input.levelName || '').toLowerCase();
 
   if (formMatch) {
     const form = Number(formMatch[1]);
     if (form >= 1 && form <= 4) {
-      fromYear = startYear - (form - 1);
-      untilYear = fromYear + 3;
+      untilYear = startYear + (4 - form);
     } else {
-      fromYear = startYear;
       untilYear = startYear + 1;
     }
   } else if (gradeMatch) {
     const grade = Number(gradeMatch[1]);
     if (grade >= 8 && grade <= 12) {
-      fromYear = startYear - (grade - 8);
-      untilYear = fromYear + 4;
+      untilYear = startYear + (12 - grade);
     } else if (grade >= 1 && grade <= 7) {
-      fromYear = startYear - (grade - 1);
-      untilYear = fromYear + 6;
+      untilYear = startYear + (7 - grade);
     }
   } else if (/upper\s*6/.test(level)) {
-    fromYear = startYear - 1;
     untilYear = startYear;
   } else if (/lower\s*6/.test(level)) {
-    fromYear = startYear;
     untilYear = startYear + 1;
   }
 

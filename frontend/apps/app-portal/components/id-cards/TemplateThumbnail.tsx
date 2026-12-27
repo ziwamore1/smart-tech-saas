@@ -36,8 +36,9 @@ function BarcodeArt({ height, showText, value, textSize }: { height: number; sho
   );
 }
 
-function elementNode(element: IdElement, scale: number, cardHeight: number, data: StudentCardData) {
+function elementNode(element: IdElement, scale: number, cardHeight: number, data: StudentCardData, onStudentPhotoClick?: () => void) {
   if (!isElementActive(element, data)) return null;
+  const canReplacePhoto = element.type === 'image' && element.binding === 'student.photo' && Boolean(onStudentPhotoClick);
   const box: CSSProperties = {
     position: 'absolute',
     left: element.x * scale,
@@ -47,7 +48,7 @@ function elementNode(element: IdElement, scale: number, cardHeight: number, data
     transform: element.rotation ? `rotate(${element.rotation}deg)` : undefined,
     transformOrigin: 'top left',
     zIndex: element.zIndex,
-    pointerEvents: 'none',
+    pointerEvents: canReplacePhoto ? 'auto' : 'none',
   };
 
   if (element.type === 'shape') {
@@ -137,14 +138,14 @@ function elementNode(element: IdElement, scale: number, cardHeight: number, data
     };
     if (src) {
       return (
-        <div key={element.id} style={frame}>
+        <div key={element.id} style={canReplacePhoto ? { ...frame, cursor: 'pointer' } : frame} onClick={canReplacePhoto ? onStudentPhotoClick : undefined} title={canReplacePhoto ? 'Click to replace this student photo' : undefined}>
           <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: element.binding === 'ministry.logo' ? 'contain' : 'cover', display: 'block' }} />
         </div>
       );
     }
     if (element.binding === 'school.logo' || element.binding === 'ministry.logo') {
       return (
-        <div key={element.id} style={frame}>
+        <div key={element.id} style={canReplacePhoto ? { ...frame, cursor: 'pointer' } : frame} onClick={canReplacePhoto ? onStudentPhotoClick : undefined} title={canReplacePhoto ? 'Click to replace this student photo' : undefined}>
           <span style={{ fontWeight: 800, fontSize: Math.max(6, element.width * scale * 0.3), color: element.binding === 'ministry.logo' ? '#8a6a18' : '#2b5b86', fontFamily: 'Arial, sans-serif', letterSpacing: '0.02em' }}>
             {element.binding === 'ministry.logo' ? 'GRZ' : initialsFor(data.school?.name)}
           </span>
@@ -152,7 +153,7 @@ function elementNode(element: IdElement, scale: number, cardHeight: number, data
       );
     }
     return (
-      <div key={element.id} style={frame}>
+      <div key={element.id} style={canReplacePhoto ? { ...frame, cursor: 'pointer' } : frame} onClick={canReplacePhoto ? onStudentPhotoClick : undefined} title={canReplacePhoto ? 'Click to replace this student photo' : undefined}>
         <svg viewBox="0 0 64 64" style={{ width: '72%', height: '72%', display: 'block' }} aria-hidden="true">
           <circle cx="32" cy="23" r="12" fill="#8fa8c1" />
           <path d="M10 60c2-14 11-21 22-21s20 7 22 21z" fill="#8fa8c1" />
@@ -191,11 +192,13 @@ export function TemplateThumbnail({
   data = SAMPLE_CARD_DATA,
   showToggle = true,
   className,
+  onStudentPhotoClick,
 }: {
   design: IdCardDesign;
   data?: StudentCardData;
   showToggle?: boolean;
-  className?: string;
+    className?: string;
+  onStudentPhotoClick?: () => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -235,7 +238,7 @@ export function TemplateThumbnail({
           border: '1px solid rgba(15, 35, 60, 0.12)',
         }}
       >
-        {scale > 0 ? elements.map((element) => elementNode(element, scale, height || 0, effectiveData)) : null}
+         {scale > 0 ? elements.map((element) => elementNode(element, scale, height || 0, effectiveData, onStudentPhotoClick)) : null}
       </div>
       {showToggle ? (
         <button

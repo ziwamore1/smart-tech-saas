@@ -11,7 +11,7 @@ const ADMIN_ROLES = ['Director', 'Deputy Director', 'Head Teacher', 'Deputy Head
 const STUDENT_CARD_INCLUDE = {
   school: true,
   parents: { include: { parent: true }, take: 1 },
-  enrollments: { include: { academicYear: true }, orderBy: { academicYear: { startDate: 'desc' as const } }, take: 1 },
+  enrollments: { include: { academicYear: true, class: { select: { name: true } } }, orderBy: { academicYear: { startDate: 'desc' as const } }, take: 1 },
 } satisfies Prisma.StudentInclude;
 
 type CardStudentRecord = Prisma.StudentGetPayload<{ include: typeof STUDENT_CARD_INCLUDE }>;
@@ -265,6 +265,17 @@ export class IdCardService {
     return { template, student: this.safeStudent(student, schoolId) };
   }
 
+  async previewBulk(templateId: string, studentIds: string[], schoolId: string) {
+    const template = await this.get(templateId, schoolId);
+    const uniqueStudentIds = [...new Set(studentIds.filter(Boolean))];
+    const students = await this.prisma.student.findMany({
+      where: { id: { in: uniqueStudentIds }, schoolId },
+      include: STUDENT_CARD_INCLUDE,
+    });
+    if (students.length !== uniqueStudentIds.length) throw new BadRequestException('One or more students are invalid');
+    return { template, students: students.map((student) => this.safeStudent(student, schoolId)) };
+  }
+
   async generate(templateId: string, studentIds: string[], format: 'PNG' | 'PDF_SINGLE' | 'PDF_BULK', schoolId: string, userId: string, layout: 'front-back' | 'front-only' = 'front-back') {
     const template = await this.get(templateId, schoolId);
     const students = await this.prisma.student.findMany({
@@ -318,7 +329,7 @@ export class IdCardService {
   private safeStudent(student: CardStudentRecord, schoolId: string) {
     const guardian = student.parents?.[0]?.parent;
     const guardianName = guardian ? `${guardian.firstName} ${guardian.lastName}`.trim() : undefined;
-    const className = student.className || student.grade || undefined;
+    const className = student.enrollments?.[0]?.class?.name || student.className || student.grade || undefined;
     const academicYear = student.enrollments?.[0]?.academicYear?.name;
     const academicStart = student.enrollments?.[0]?.academicYear?.startDate;
     const dateOfBirth = student.dateOfBirth

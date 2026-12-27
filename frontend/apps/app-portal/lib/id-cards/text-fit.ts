@@ -50,7 +50,6 @@ function wrappedLineCount(ctx: CanvasRenderingContext2D, text: string, maxWidth:
 
 export function fitTextFontSize(text: string, maxWidth: number, maxHeight: number, fontSize: number, fontWeight: number, fontFamily: string, lineHeight = 1.08): number {
   if (!text || maxWidth <= 0 || maxHeight <= 0 || fontSize <= 1) return fontSize;
-  if (!text.includes('\n') && text.length * fontSize * 0.4 <= maxWidth && fontSize * lineHeight <= maxHeight) return fontSize;
   const ctx = getContext();
   if (!ctx) return fontSize;
   const key = `${text}|${maxWidth.toFixed(1)}|${maxHeight.toFixed(1)}|${fontSize.toFixed(2)}|${fontWeight}|${fontFamily}|${lineHeight}`;
