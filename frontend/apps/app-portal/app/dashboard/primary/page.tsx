@@ -12,6 +12,7 @@ import { SchoolLogo } from '@/components/SchoolLogo';
 import { useSchoolSocket } from '@/lib/use-school-socket';
 import { mergeLiveActivities } from '@/lib/live-results';
 import SchoolPerformanceOverview from '@/components/dashboard/SchoolPerformanceOverview';
+import ResultsEntryProgressPanel from '@/components/dashboard/ResultsEntryProgressPanel';
 
 const GRADE_LABELS = ['Pre', '1', '2', '3', '4', '5', '6', '7'];
 const GRADE_COLORS = ['#f59e0b', '#3b82f6', '#10b981', '#8b5cf6', '#ec4899', '#0891b2', '#ea6645', '#7c3aed'];
@@ -415,6 +416,7 @@ export default function PrimaryDashboardPage() {
              </>}
           </div>
          )}
+          <ResultsEntryProgressPanel />
           <SchoolPerformanceOverview termId={currentTerm?.id} accent="#059669" />
           <div className="mt-3 text-right"><Link href="/dashboard/analytics-enhanced" className="text-sm font-bold text-emerald-700 hover:text-emerald-800">Open Mid-Term / End-of-Term analytics →</Link></div>
          <div className="h-6" />

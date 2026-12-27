@@ -6,6 +6,7 @@ import { SchoolLogo } from '@/components/SchoolLogo';
 import SchoolPerformanceOverview from '@/components/dashboard/SchoolPerformanceOverview';
 import TierActionGrid from '@/components/dashboard/TierActionGrid';
 import { SubscriptionTier } from '@/types/subscription';
+import ResultsEntryProgressPanel from '@/components/dashboard/ResultsEntryProgressPanel';
 
 const tierActions = {
   BASIC: [
@@ -71,7 +72,8 @@ export default function UniversityDashboardPage() {
         )}
       </div>
 
-      <SchoolPerformanceOverview termId={currentTerm?.id} accent="#d97706" />
+       <ResultsEntryProgressPanel />
+       <SchoolPerformanceOverview termId={currentTerm?.id} accent="#d97706" />
       <div style={{ height: 24 }} />
 
       <TierActionGrid currentTier={(schoolProfile?.subscriptionTier || 'BASIC').toUpperCase() as SubscriptionTier} actions={tierActions} />

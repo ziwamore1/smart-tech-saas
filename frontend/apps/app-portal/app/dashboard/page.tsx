@@ -11,6 +11,7 @@ import { accessApi } from '@/lib/api';
 import { useSchoolSocket } from '@/lib/use-school-socket';
 import { mergeLiveActivities } from '@/lib/live-results';
 import SchoolPerformanceOverview from '@/components/dashboard/SchoolPerformanceOverview';
+import ResultsEntryProgressPanel from '@/components/dashboard/ResultsEntryProgressPanel';
 import { TermOptions } from '@/components/term-options';
 import { formatTermLabel } from '@/lib/term-utils';
 
@@ -770,6 +771,7 @@ export default function DashboardPage() {
 
       {/* Intelligence Modules - Admin only */}
       <div style={{ marginBottom: '32px' }}>
+        <ResultsEntryProgressPanel />
         <SchoolPerformanceOverview termId={selectedTermId || currentTerm?.id} accent="#ea6645" />
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
           <Link

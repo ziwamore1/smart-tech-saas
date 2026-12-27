@@ -11,6 +11,7 @@ import { useSchoolSocket } from '@/lib/use-school-socket';
 import { mergeLiveActivities } from '@/lib/live-results';
 import SchoolPerformanceOverview from '@/components/dashboard/SchoolPerformanceOverview';
 import TierActionGrid from '@/components/dashboard/TierActionGrid';
+import ResultsEntryProgressPanel from '@/components/dashboard/ResultsEntryProgressPanel';
 
 const tierNames: Record<SubscriptionTier, string> = { BASIC: 'Basic', STANDARD: 'Standard', PREMIUM: 'Premium' };
 const PLAN_LIMITS: Record<SubscriptionTier, { label: string; students: number; teachers: number; classes: number }> = {
@@ -261,6 +262,7 @@ export default function SecondaryDashboardPage() {
              </>}
           </div>
         )}
+         <ResultsEntryProgressPanel />
          <SchoolPerformanceOverview termId={currentTerm?.id} accent="#2563eb" />
          <div className="mt-6"><TierActionGrid currentTier={currentTier} actions={tierActions} /></div>
 

@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { schoolApi, termApi, teacherApi, teacherAnalyticsApi } from '@/lib/api';
 import { RoleGuard } from '@/lib/role-guard';
 import Icon3D from '@/components/Icon3D';
+import ResultsEntryProgressPanel from '@/components/dashboard/ResultsEntryProgressPanel';
 
 export default function TeacherDashboardPage() {
   return (
@@ -169,6 +170,8 @@ function TeacherDashboardContent() {
           </div>
         </div>
       </div>
+
+      <ResultsEntryProgressPanel />
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
