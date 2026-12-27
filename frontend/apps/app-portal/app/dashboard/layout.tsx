@@ -285,7 +285,7 @@ const regularNav: NavItem[] = [
   {
     name: 'Student ID Cards',
     href: '/admin/id-cards',
-    icon: 'fa-id-card-o',
+    icon: 'fa-id-card',
     color: '#0f766e',
     typeRoles: ROLE_MAP.admin,
     institutionTypes: ['PRIMARY_SCHOOL', 'SECONDARY_SCHOOL', 'ADVANCED_SECONDARY', 'COLLEGE', 'UNIVERSITY']

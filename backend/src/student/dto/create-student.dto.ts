@@ -22,6 +22,10 @@ export class CreateStudentDto {
 
   @IsString()
   @IsOptional()
+  examNumber?: string;
+
+  @IsString()
+  @IsOptional()
   gender?: string;
 
   @IsString()

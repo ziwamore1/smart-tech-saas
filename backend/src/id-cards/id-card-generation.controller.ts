@@ -10,5 +10,5 @@ import { IdCardService } from './id-card.service';
 export class IdCardGenerationController {
   constructor(private readonly service: IdCardService) {}
   @Post('preview') preview(@Body() body: { templateId: string; studentId: string }, @Req() req: { user: { schoolId: string } }) { return this.service.preview(body.templateId, body.studentId, req.user.schoolId); }
-  @Post('generate-pdf') generate(@Body() body: { templateId: string; studentIds: string[]; layout?: 'front-back' | 'front-only' }, @Req() req: { user: { schoolId: string; id: string } }) { return this.service.generate(body.templateId, body.studentIds, 'PDF_BULK', req.user.schoolId, req.user.id); }
+  @Post('generate-pdf') generate(@Body() body: { templateId: string; studentIds: string[]; layout?: 'front-back' | 'front-only' }, @Req() req: { user: { schoolId: string; id: string } }) { return this.service.generate(body.templateId, body.studentIds, 'PDF_BULK', req.user.schoolId, req.user.id, body.layout); }
 }

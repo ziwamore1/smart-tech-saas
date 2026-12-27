@@ -1,6 +1,6 @@
 'use client';
 
-import type { IdElement, TextBinding } from '@/lib/id-cards/types';
+import type { IdElement, ImageBinding, TextBinding } from '@/lib/id-cards/types';
 import { IMAGE_BINDINGS, TEXT_BINDINGS } from '@/lib/id-cards/bindings';
 
 const FONTS = ['Arial', 'Georgia', 'Times New Roman', 'Verdana', 'Trebuchet MS', 'Courier New', 'Impact'];
@@ -80,7 +80,10 @@ export function PropertiesPanel({
             <>
               <label className="property-wide">
                 Text content
-                <input value={element.text} onChange={(event) => update({ text: event.target.value })} />
+                <input
+                  value={element.binding ? element.text.replace(/\{\{[^}]+\}\}/g, '') : element.text}
+                  onChange={(event) => update(element.binding ? { text: event.target.value, binding: undefined } : { text: event.target.value })}
+                />
               </label>
               <label className="property-wide">
                 Data binding
@@ -92,7 +95,7 @@ export function PropertiesPanel({
                   ))}
                 </select>
               </label>
-              {element.binding && <p className="property-hint">Bound text shows live student data on preview and print; the value below is the fallback.</p>}
+              {element.binding && <p className="property-hint">Live data is shown while a binding is selected. Typing here clears the binding and turns this element into custom static text.</p>}
               <label className="property-wide">
                 Font family
                 <select value={element.fontFamily} onChange={(event) => update({ fontFamily: event.target.value })}>
@@ -132,7 +135,7 @@ export function PropertiesPanel({
             <>
               <label className="property-wide">
                 Image source
-                <select value={element.binding ?? ''} onChange={(event) => update({ binding: (event.target.value || undefined) as 'student.photo' | 'school.logo' | undefined })}>
+                <select value={element.binding ?? ''} onChange={(event) => update({ binding: (event.target.value || undefined) as ImageBinding | undefined })}>
                   <option value="">Direct image URL</option>
                   {IMAGE_BINDINGS.map((binding) => (
                     <option key={binding.value} value={binding.value}>

@@ -3,6 +3,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Group, Layer, Rect, Stage } from 'react-konva';
 import type { IdCardDesign } from '@/lib/id-cards/types';
+import type { StudentCardData } from '@/lib/id-cards/bindings';
 import { ElementRenderer } from './ElementRenderer';
 
 type StageLikeProps = {
@@ -22,6 +23,7 @@ export function CanvasStage({
   selectedId,
   onSelect,
   onMove,
+  data,
 }: {
   design: IdCardDesign;
   side: 'front' | 'back';
@@ -29,6 +31,7 @@ export function CanvasStage({
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onMove: (id: string, x: number, y: number) => void;
+  data?: StudentCardData;
 }) {
   const scale = 5 * zoom;
   const width = design.card.widthMm * scale;
@@ -71,7 +74,7 @@ export function CanvasStage({
                     if (stage) stage.container().style.cursor = 'default';
                   }}
                 >
-                  <ElementRenderer element={element} scale={scale} />
+                  <ElementRenderer element={element} scale={scale} data={data} />
                   <Rect
                     x={element.x * scale}
                     y={element.y * scale}

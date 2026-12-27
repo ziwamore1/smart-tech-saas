@@ -2,9 +2,9 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { IdCardPrintFormat, IdCardTemplateStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IdCardDesign, idCardDesignSchema } from './id-card.types';
-import { STARTER_TEMPLATES } from './starter-templates';
-import { PDFDocument, rgb } from 'pdf-lib';
-import QRCode from 'qrcode';
+import { STARTER_TEMPLATE_VERSION, STARTER_TEMPLATES } from './starter-templates';
+import { computeCardValidity, MINISTRY_HEADER_NAME, MINISTRY_HEADER_SUBTITLE, MINISTRY_LOGO_PATH } from './id-card-data';
+import { renderIdCardPdf } from './id-card-renderer';
 
 const ADMIN_ROLES = ['Director', 'Deputy Director', 'Head Teacher', 'Deputy Head', 'Deputy', 'HOD'];
 
@@ -27,6 +27,7 @@ const TEMPLATE_LIST_SELECT = {
   isDefault: true,
   thumbnailUrl: true,
   designJson: true,
+  starterVersion: true,
   updatedAt: true,
   _count: { select: { versions: true, printLogs: true } },
 } satisfies Prisma.IdCardTemplateSelect;
@@ -48,8 +49,45 @@ export class IdCardService {
     if (templates.length === 0) {
       await this.addStarterGallery(schoolId, userId, 'fill-empty');
       templates = await this.findTemplates(schoolId);
+    } else if (await this.upgradeStarterTemplates(schoolId)) {
+      templates = await this.findTemplates(schoolId);
     }
     return templates;
+  }
+
+  private async upgradeStarterTemplates(schoolId: string): Promise<number> {
+    const stale = await this.prisma.idCardTemplate.findMany({
+      where: { schoolId, OR: [{ starterVersion: null }, { starterVersion: { lt: STARTER_TEMPLATE_VERSION } }] },
+      select: { id: true, name: true, starterVersion: true, _count: { select: { versions: true } } },
+    });
+    let upgraded = 0;
+    for (const template of stale) {
+      const starter = STARTER_TEMPLATES.find((item) => item.name === template.name);
+      if (!starter) continue;
+      if (template._count.versions > 1) {
+        await this.prisma.idCardTemplate.update({ where: { id: template.id }, data: { starterVersion: STARTER_TEMPLATE_VERSION } });
+        continue;
+      }
+      const design = starter.designJson as Prisma.InputJsonValue;
+      await this.prisma.$transaction([
+        this.prisma.idCardTemplate.update({
+          where: { id: template.id },
+          data: {
+            orientation: starter.orientation,
+            widthMm: starter.designJson.card.widthMm,
+            heightMm: starter.designJson.card.heightMm,
+            designJson: design,
+            starterVersion: STARTER_TEMPLATE_VERSION,
+          },
+        }),
+        this.prisma.idCardTemplateVersion.updateMany({
+          where: { templateId: template.id, version: 1 },
+          data: { designJson: design },
+        }),
+      ]);
+      upgraded += 1;
+    }
+    return upgraded;
   }
 
   private findTemplates(schoolId: string) {
@@ -105,6 +143,7 @@ export class IdCardService {
           heightMm: starter.designJson.card.heightMm,
           status: 'ACTIVE',
           isDefault: makeDefault,
+          starterVersion: starter.starterVersion,
           designJson: design,
           createdById,
           versions: { create: { version: 1, designJson: design, createdById } },
@@ -201,7 +240,7 @@ export class IdCardService {
     return { template, student: this.safeStudent(student, schoolId) };
   }
 
-  async generate(templateId: string, studentIds: string[], format: 'PNG' | 'PDF_SINGLE' | 'PDF_BULK', schoolId: string, userId: string) {
+  async generate(templateId: string, studentIds: string[], format: 'PNG' | 'PDF_SINGLE' | 'PDF_BULK', schoolId: string, userId: string, layout: 'front-back' | 'front-only' = 'front-back') {
     const template = await this.get(templateId, schoolId);
     const students = await this.prisma.student.findMany({
       where: { id: { in: studentIds }, schoolId },
@@ -212,34 +251,18 @@ export class IdCardService {
       data: students.map((student) => ({ templateId, studentId: student.id, printedById: userId, format: format as IdCardPrintFormat })),
     });
 
-    const pdf = await PDFDocument.create();
-    const page = pdf.addPage([595, 842]);
-    const backPage = pdf.addPage([595, 842]);
-    const cardWidth = 242;
-    const cardHeight = 153;
-    for (const [index, student] of students.entries()) {
-      const x = 55 + (index % 2) * 270;
-      const y = 635 - Math.floor(index / 2) * 190;
-      page.drawRectangle({ x, y, width: cardWidth, height: cardHeight, borderColor: rgb(0.08, 0.22, 0.37), borderWidth: 1, color: rgb(0.98, 0.99, 1) });
-      page.drawText(student.school.name, { x: x + 12, y: y + cardHeight - 25, size: 9, color: rgb(0.08, 0.22, 0.37), maxWidth: cardWidth - 24 });
-      page.drawText(`${student.firstName} ${student.lastName}`, { x: x + 70, y: y + 92, size: 12, color: rgb(0.05, 0.1, 0.16), maxWidth: 155 });
-      page.drawText(`ID  ${student.admissionNumber}`, { x: x + 70, y: y + 73, size: 9, color: rgb(0.24, 0.32, 0.42) });
-      page.drawText(student.className || 'Student', { x: x + 70, y: y + 57, size: 9, color: rgb(0.24, 0.32, 0.42) });
-      backPage.drawRectangle({ x, y, width: cardWidth, height: cardHeight, borderColor: rgb(0.08, 0.22, 0.37), borderWidth: 1, color: rgb(1, 1, 1) });
-      backPage.drawText('EMERGENCY CONTACT', { x: x + 14, y: y + cardHeight - 28, size: 9, color: rgb(0.08, 0.22, 0.37) });
-      backPage.drawText('Present this card when assistance is required.', { x: x + 14, y: y + cardHeight - 48, size: 8, color: rgb(0.24, 0.32, 0.42) });
-      const verificationUrl = `${process.env.NEXT_PUBLIC_APP_URL || process.env.FRONTEND_URL || 'http://localhost:3000'}/verify/student/${student.studentUuid}`;
-      const qrDataUrl = await QRCode.toDataURL(verificationUrl, { margin: 0, width: 120 });
-      const qrImage = await pdf.embedPng(Buffer.from(qrDataUrl.split(',')[1], 'base64'));
-      page.drawImage(qrImage, { x: x + cardWidth - 48, y: y + 10, width: 36, height: 36 });
-      backPage.drawImage(qrImage, { x: x + cardWidth - 48, y: y + 10, width: 36, height: 36 });
-    }
+    const cardData = students.map((student) => this.safeStudent(student, schoolId));
+    const pdfBase64 = await renderIdCardPdf({
+      design: this.validate(template.designJson),
+      students: cardData,
+      layout,
+    });
     return {
       template,
-      students: students.map((student) => this.safeStudent(student, schoolId)),
+      students: cardData,
       format,
       fileName: `${template.name.replace(/\s+/g, '-').toLowerCase()}.pdf`,
-      pdfBase64: Buffer.from(await pdf.save()).toString('base64'),
+      pdfBase64,
     };
   }
 
@@ -272,38 +295,77 @@ export class IdCardService {
     const guardianName = guardian ? `${guardian.firstName} ${guardian.lastName}`.trim() : undefined;
     const className = student.className || student.grade || undefined;
     const academicYear = student.enrollments?.[0]?.academicYear?.name;
+    const academicStart = student.enrollments?.[0]?.academicYear?.startDate;
     const dateOfBirth = student.dateOfBirth
       ? student.dateOfBirth.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
       : undefined;
-    return {
-      id: student.id,
+    const verificationUrl = `${process.env.NEXT_PUBLIC_APP_URL || process.env.FRONTEND_URL || 'http://localhost:3000'}/verify/student/${student.studentUuid}`;
+    const validity = computeCardValidity({
+      className: student.className,
+      grade: student.grade,
+      academicYearName: academicYear,
+      startDate: academicStart,
+    });
+    const schoolLogo = student.school.logoUrl || student.school.logo || undefined;
+    const examNumber = student.examNumber || undefined;
+    const school = {
+      name: student.school.name,
+      logo: schoolLogo,
+      address: student.school.address || undefined,
+      phone: student.school.phone || undefined,
+      email: student.school.email || undefined,
+      website: student.school.website || undefined,
+      motto: student.school.motto || undefined,
+      showMinistryHeader: student.school.showMinistryHeader,
+    };
+    const ministry = {
+      enabled: Boolean(student.school.showMinistryHeader),
+      name: MINISTRY_HEADER_NAME,
+      subtitle: MINISTRY_HEADER_SUBTITLE,
+      logo: MINISTRY_LOGO_PATH,
+    };
+    const cardStudent = {
       fullName: `${student.firstName} ${student.lastName}`,
       idNumber: student.admissionNumber,
+      examNumber,
+      photo: student.photoUrl || undefined,
+      course: className,
+      className,
+      academicYear,
+      dateOfBirth,
+      emergencyContact: guardian?.phone || undefined,
+      verificationUrl,
+      validFrom: validity.validFrom,
+      validUntil: validity.validUntil,
+      validityPeriod: validity.validityPeriod,
+    };
+    return {
+      id: student.id,
+      fullName: cardStudent.fullName,
+      idNumber: student.admissionNumber,
+      examNumber,
       photoUrl: student.photoUrl,
       className,
       schoolName: student.school.name,
-      verificationUrl: `${process.env.NEXT_PUBLIC_APP_URL || process.env.FRONTEND_URL || 'http://localhost:3000'}/verify/student/${student.studentUuid}`,
+      verificationUrl,
       schoolId,
       course: className,
       academicYear,
       dateOfBirth,
       emergencyContact: guardian?.phone || undefined,
+      validFrom: validity.validFrom,
+      validUntil: validity.validUntil,
+      validityPeriod: validity.validityPeriod,
+      school,
+      ministry,
+      student: cardStudent,
       guardian: guardian ? { name: guardianName, phone: guardian.phone || undefined } : undefined,
-      school: {
-        name: student.school.name,
-        logo: student.school.logo || undefined,
-        address: student.school.address || undefined,
-        phone: student.school.phone || undefined,
-        email: student.school.email || undefined,
-        website: student.school.website || undefined,
-        motto: student.school.motto || undefined,
-      },
     };
   }
 
   private validate(value: unknown): IdCardDesign {
     const parsed = idCardDesignSchema.safeParse(value);
     if (!parsed.success) throw new BadRequestException(`Invalid ID card design: ${parsed.error.issues[0]?.message || 'invalid design'}`);
-    return parsed.data;
+    return parsed.data as IdCardDesign;
   }
 }

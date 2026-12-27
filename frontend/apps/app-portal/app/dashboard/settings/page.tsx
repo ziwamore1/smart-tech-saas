@@ -315,6 +315,7 @@ export default function SettingsPage() {
     website: '',
     headTeacherName: '',
     deputyName: '',
+    showMinistryHeader: false,
   });
 
   const [academicYearForm, setAcademicYearForm] = useState({
@@ -650,6 +651,7 @@ export default function SettingsPage() {
                       website: schoolData.website || '',
                       headTeacherName: schoolData.headTeacherName || '',
                       deputyName: schoolData.deputyName || '',
+                      showMinistryHeader: Boolean(schoolData.showMinistryHeader),
                     });
                   }
                   setIsEditing(true);
@@ -765,6 +767,28 @@ export default function SettingsPage() {
                   />
                 ) : (
                   <p className="text-gray-900 italic">{schoolData?.motto || '-'}</p>
+                )}
+              </div>
+
+              <div className="md:col-span-2 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+                {isEditing ? (
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={schoolForm.showMinistryHeader}
+                      onChange={(e) => setSchoolForm({ ...schoolForm, showMinistryHeader: e.target.checked })}
+                      className="mt-1 h-4 w-4"
+                    />
+                    <span>
+                      <span className="block font-medium text-gray-800">Show Ministry of Education header on ID cards</span>
+                      <span className="block text-sm text-gray-500">Displays the Republic of Zambia Coat of Arms and Ministry title alongside your school logo on templates that include the Ministry header.</span>
+                    </span>
+                  </label>
+                ) : (
+                  <>
+                    <p className="font-medium text-gray-800">Ministry of Education ID card header</p>
+                    <p className="text-sm text-gray-500">{schoolData?.showMinistryHeader ? 'Shown on ID cards that include the Ministry header.' : 'Hidden. Enable it when editing school information to show the Coat of Arms and Ministry title.'}</p>
+                  </>
                 )}
               </div>
 

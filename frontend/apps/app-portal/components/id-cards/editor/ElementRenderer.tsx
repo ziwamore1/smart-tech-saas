@@ -3,7 +3,7 @@
 import { Circle, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
 import { useEffect, useMemo, useState } from 'react';
 import type { IdElement } from '@/lib/id-cards/types';
-import { SAMPLE_CARD_DATA, resolveElementText, resolveImageSource, type StudentCardData } from '@/lib/id-cards/bindings';
+import { SAMPLE_CARD_DATA, isElementActive, resolveElementText, resolveImageSource, type StudentCardData } from '@/lib/id-cards/bindings';
 
 type ImageElementType = Extract<IdElement, { type: 'image' }>;
 type QrElementType = Extract<IdElement, { type: 'qr' }>;
@@ -45,22 +45,26 @@ function ImageElement({ element, scale, data }: { element: ImageElementType; sca
     );
   }
 
-  const isLogo = element.binding === 'school.logo';
-  const initials = isLogo
-    ? (data.school?.name || 'School').split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word.charAt(0)).join('').toUpperCase()
-    : '';
+  const isSchoolLogo = element.binding === 'school.logo';
+  const isMinistryLogo = element.binding === 'ministry.logo';
+  const isLogo = isSchoolLogo || isMinistryLogo;
+  const initials = isMinistryLogo
+    ? 'GRZ'
+    : isSchoolLogo
+      ? (data.school?.name || 'School').split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word.charAt(0)).join('').toUpperCase()
+      : '';
   return (
     <Group x={x} y={y} listening={false}>
       <Rect
         width={w}
         height={h}
-        fill={isLogo ? '#f4f8fc' : '#dbe7f2'}
+        fill={isMinistryLogo ? '#fff8e7' : isSchoolLogo ? '#f4f8fc' : '#dbe7f2'}
         cornerRadius={radius}
         stroke={element.borderColor}
         strokeWidth={element.borderWidth * scale}
       />
       {isLogo ? (
-        <Text width={w} height={h} text={initials} align="center" verticalAlign="middle" fontSize={Math.max(8, w * 0.34)} fontStyle="bold" fill="#2b5b86" fontFamily="Arial" />
+        <Text width={w} height={h} text={initials} align="center" verticalAlign="middle" fontSize={Math.max(8, w * (isMinistryLogo ? 0.28 : 0.34))} fontStyle="bold" fill={isMinistryLogo ? '#8a6a18' : '#2b5b86'} fontFamily="Arial" />
       ) : (
         <>
           <Circle x={w / 2} y={h * 0.36} radius={Math.min(w, h) * 0.15} fill="#8fa8c1" />
@@ -141,7 +145,7 @@ function BarcodeElement({ element, scale, data }: { element: BarcodeElementType;
 }
 
 export function ElementRenderer({ element, scale, data = SAMPLE_CARD_DATA }: { element: IdElement; scale: number; data?: StudentCardData }) {
-  if (!element.visible) return null;
+  if (!isElementActive(element, data)) return null;
 
   if (element.type === 'text') {
     const content = resolveElementText(element, data);

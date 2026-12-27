@@ -6,11 +6,14 @@ import { landscapeModern } from './starter-layout-landscape-modern';
 import { portraitCrest } from './starter-layout-portrait-crest';
 import { portraitModern } from './starter-layout-portrait-modern';
 
+export const STARTER_TEMPLATE_VERSION = 2;
+
 export type StarterTemplate = {
   name: string;
   description: string;
   orientation: 'LANDSCAPE' | 'PORTRAIT';
   isDefault: boolean;
+  starterVersion: number;
   designJson: IdCardDesign;
 };
 
@@ -20,6 +23,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Reference-inspired navy crest card with photo, QR verification, guardian emergency block and barcode reverse.',
     orientation: 'LANDSCAPE',
     isDefault: true,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeCrest(PALETTES.navy),
   },
   {
@@ -27,6 +31,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Deep emerald campus crest with gold accents, ideal for senior secondary schools and colleges.',
     orientation: 'LANDSCAPE',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeCrest(PALETTES.emerald),
   },
   {
@@ -34,6 +39,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Prestigious burgundy and gold layout for prefects, leadership teams and heritage institutions.',
     orientation: 'LANDSCAPE',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeCrest(PALETTES.burgundy),
   },
   {
@@ -41,6 +47,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Premium black and gold identity card with a clean white reverse for formal campus environments.',
     orientation: 'LANDSCAPE',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeCrest(PALETTES.midnight),
   },
   {
@@ -48,6 +55,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Light modern card with a bold purple sidebar, amber accent and crisp information grid.',
     orientation: 'LANDSCAPE',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeModern(PALETTES.purple),
   },
   {
@@ -55,6 +63,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Fresh teal sidebar layout with bright amber highlights and scannable student data.',
     orientation: 'LANDSCAPE',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeModern(PALETTES.teal),
   },
   {
@@ -62,6 +71,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Warm coral sidebar paired with a deep teal accent for energetic, friendly schools.',
     orientation: 'LANDSCAPE',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeModern(PALETTES.coral),
   },
   {
@@ -69,6 +79,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Low-ink white layout with indigo typography and a clean verification QR. Great for everyday printing.',
     orientation: 'LANDSCAPE',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeMinimal(PALETTES.indigo),
   },
   {
@@ -76,6 +87,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Budget-friendly monochrome card that keeps full front and back information on plain paper.',
     orientation: 'LANDSCAPE',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: landscapeMinimal(PALETTES.monochrome),
   },
   {
@@ -83,6 +95,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Vertical navy crest card with centred photo, prominent name and QR verification panel.',
     orientation: 'PORTRAIT',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: portraitCrest(PALETTES.navy),
   },
   {
@@ -90,6 +103,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Vertical emerald and gold crest layout for lanyards, wallets and badge holders.',
     orientation: 'PORTRAIT',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: portraitCrest(PALETTES.emerald),
   },
   {
@@ -97,6 +111,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Classic maroon heritage portrait card with gold detailing and a full reverse information panel.',
     orientation: 'PORTRAIT',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: portraitCrest(PALETTES.maroon),
   },
   {
@@ -104,6 +119,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Modern indigo header portrait card with a photo-led hero section and clear data columns.',
     orientation: 'PORTRAIT',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: portraitModern(PALETTES.indigo),
   },
   {
@@ -111,6 +127,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     description: 'Bright lilac and pink portrait card for creative, modern and future-focused campuses.',
     orientation: 'PORTRAIT',
     isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: portraitModern(PALETTES.lilac),
   },
 ];

@@ -207,6 +207,7 @@ export default function StudentsPage() {
     firstName: '',
     lastName: '',
     admissionNumber: '',
+    examNumber: '',
     dateOfBirth: '',
     gender: '',
     email: '',
@@ -279,6 +280,7 @@ export default function StudentsPage() {
     firstName: '',
     lastName: '',
     admissionNumber: '',
+    examNumber: '',
     dateOfBirth: '',
     gender: '',
     email: '',
@@ -319,6 +321,7 @@ export default function StudentsPage() {
       firstName: '',
       lastName: '',
       admissionNumber: '',
+      examNumber: '',
       dateOfBirth: '',
       gender: '',
       email: '',
@@ -342,6 +345,7 @@ export default function StudentsPage() {
       firstName: '',
       lastName: '',
       admissionNumber: '',
+      examNumber: '',
       dateOfBirth: '',
       gender: '',
       email: '',
@@ -556,7 +560,8 @@ export default function StudentsPage() {
     const matchesSearch = searchTerm === '' ||
       student.firstName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       student.lastName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      student.admissionNumber?.toLowerCase().includes(searchTerm.toLowerCase());
+      student.admissionNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      student.examNumber?.toLowerCase().includes(searchTerm.toLowerCase());
     const hasSelectedClass = student.enrollments?.some((e: any) => e.classId === filterClass && (includeInactive || e.status?.toUpperCase() === 'ACTIVE'));
     const isUngrouped = !student.enrollments?.some((e: any) => includeInactive || e.status?.toUpperCase() === 'ACTIVE');
     const matchesClass = filterClass === '' || hasSelectedClass || (isClassTeacher && filterClass === classTeacherClassId && isUngrouped);
@@ -647,7 +652,7 @@ export default function StudentsPage() {
           <td className="py-4 px-6 border border-gray-200">
             <div className="flex items-center justify-end gap-2">
               <button onClick={() => { setSelectedStudent(student); setShowViewModal(true); }} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">👁️ View</button>
-              <button onClick={() => { setSelectedStudent(student); setEditStatus(null); const parent = student.parents?.[0]?.parent; setEditForm({ firstName: student.firstName || '', lastName: student.lastName || '', admissionNumber: student.admissionNumber || '', dateOfBirth: student.dateOfBirth ? student.dateOfBirth.split('T')[0] : '', gender: student.gender || '', email: student.email || '', phone: student.phone || '', address: student.address || '', parentName: parent ? `${parent.firstName || ''} ${parent.lastName || ''}`.trim() : '', parentPhone: parent?.phone || '', parentEmail: parent?.email || '', }); setShowEditModal(true); }} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors">✏️ Edit</button>
+              <button onClick={() => { setSelectedStudent(student); setEditStatus(null); const parent = student.parents?.[0]?.parent; setEditForm({ firstName: student.firstName || '', lastName: student.lastName || '', admissionNumber: student.admissionNumber || '', examNumber: student.examNumber || '', dateOfBirth: student.dateOfBirth ? student.dateOfBirth.split('T')[0] : '', gender: student.gender || '', email: student.email || '', phone: student.phone || '', address: student.address || '', parentName: parent ? `${parent.firstName || ''} ${parent.lastName || ''}`.trim() : '', parentPhone: parent?.phone || '', parentEmail: parent?.email || '', }); setShowEditModal(true); }} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors">✏️ Edit</button>
               <button onClick={() => { setSelectedStudent(student); setShowEnrollmentModal(true); }} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-green-50 text-green-600 hover:bg-green-100 transition-colors">📚 Enroll</button>
               <button onClick={() => { setSelectedStudent(student); setShowLinkParentModal(true); setSelectedParentId(''); setLinkParentSearch(''); }} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-pink-50 text-pink-600 hover:bg-pink-100 transition-colors">👪 Parent</button>
               <button onClick={() => { setStatusModalStudent(student); setNewStatus(student.status || 'ACTIVE'); setStatusModalMessage(null); }} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-purple-50 text-purple-600 hover:bg-purple-100 transition-colors">🔁 Status</button>
@@ -999,6 +1004,20 @@ export default function StudentsPage() {
                       ⚠ Manual override: enter a unique admission number
                     </p>
                   )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Examination / Candidate Number
+                  </label>
+                  <input
+                    type="text"
+                    value={studentForm.examNumber}
+                    onChange={(e) => setStudentForm({ ...studentForm, examNumber: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-lg font-mono"
+                    placeholder="e.g. ECZ-2026-0148"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Optional. Appears on the ID card when bound to the exam number.</p>
                 </div>
 
                 <div>
@@ -1361,6 +1380,10 @@ export default function StudentsPage() {
                   <p className="mt-1 font-medium font-mono">{selectedStudent.admissionNumber}</p>
                 </div>
                 <div>
+                  <label className="block text-sm font-medium text-gray-500">Examination / Candidate Number</label>
+                  <p className="mt-1 font-medium font-mono">{selectedStudent.examNumber || '-'}</p>
+                </div>
+                <div>
                   <label className="block text-sm font-medium text-gray-500">Gender</label>
                   <p className="mt-1 font-medium">{selectedStudent.gender || '-'}</p>
                 </div>
@@ -1629,6 +1652,19 @@ export default function StudentsPage() {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Examination / Candidate Number
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.examNumber || ''}
+                    onChange={(e) => setEditForm({ ...editForm, examNumber: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-lg font-mono"
+                    placeholder="e.g. ECZ-2026-0148"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
                     Date of Birth
                   </label>
                   <input
@@ -1742,6 +1778,7 @@ export default function StudentsPage() {
                       firstName: '',
                       lastName: '',
                       admissionNumber: '',
+                      examNumber: '',
                       dateOfBirth: '',
                       gender: '',
                       email: '',
@@ -1763,6 +1800,7 @@ export default function StudentsPage() {
                               firstName: editForm.firstName,
                               lastName: editForm.lastName,
                               admissionNumber: editForm.admissionNumber,
+                              examNumber: editForm.examNumber?.trim() || undefined,
                               dateOfBirth: editForm.dateOfBirth,
                               gender: editForm.gender,
                               parentName: editForm.parentName || undefined,

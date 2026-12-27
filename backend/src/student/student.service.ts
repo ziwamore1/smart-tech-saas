@@ -111,6 +111,7 @@ export class StudentService {
       firstName: dto.firstName,
       lastName: dto.lastName,
       admissionNumber,
+      examNumber: dto.examNumber?.trim() || null,
       dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
       gender: dto.gender,
       status: (dto.status as StudentStatus) || StudentStatus.ACTIVE,
@@ -508,6 +509,7 @@ export class StudentService {
         { firstName: { contains: search, mode: 'insensitive' } },
         { lastName: { contains: search, mode: 'insensitive' } },
         { admissionNumber: { contains: search, mode: 'insensitive' } },
+        { examNumber: { contains: search, mode: 'insensitive' } },
         { studentUuid: { contains: search, mode: 'insensitive' } },
       ];
     }
@@ -522,7 +524,7 @@ export class StudentService {
         where,
         ...(sortByClassSequence ? {} : { skip, take: limit, orderBy: { lastName: 'asc' as const } }),
         select: {
-          id: true, admissionNumber: true, studentUuid: true, status: true,
+          id: true, admissionNumber: true, examNumber: true, studentUuid: true, status: true,
           dateOfBirth: true, schoolId: true, firstName: true, lastName: true,
           gender: true, photoUrl: true, photoPublicId: true,
           enrollments: {
@@ -580,7 +582,7 @@ export class StudentService {
     const student = await this.prisma.student.findUnique({
       where: { id, deletedAt: null },
       select: {
-        id: true, admissionNumber: true, studentUuid: true, status: true,
+        id: true, admissionNumber: true, examNumber: true, studentUuid: true, status: true,
         dateOfBirth: true, schoolId: true, firstName: true, lastName: true,
         gender: true, photoUrl: true, photoPublicId: true,
         enrollments: {
@@ -738,6 +740,9 @@ export class StudentService {
 
     if (dto.admissionNumber && this.canOverrideAdmission(userRoles)) {
       data.admissionNumber = dto.admissionNumber;
+    }
+    if (dto.examNumber !== undefined) {
+      data.examNumber = dto.examNumber?.trim() || null;
     }
 
     if (dto.status) {

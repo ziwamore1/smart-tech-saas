@@ -26,6 +26,7 @@ async function main() {
           heightMm: starter.designJson.card.heightMm,
           isDefault: makeDefault,
           status: 'ACTIVE',
+          starterVersion: starter.starterVersion,
           designJson: design,
           createdById: userId,
           versions: { create: { version: 1, designJson: design, createdById: userId } },

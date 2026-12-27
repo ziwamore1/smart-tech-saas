@@ -15,6 +15,10 @@ export class UpdateStudentDto {
 
   @IsString()
   @IsOptional()
+  examNumber?: string;
+
+  @IsString()
+  @IsOptional()
   gender?: string;
 
   @IsString()

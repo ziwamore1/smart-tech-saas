@@ -325,6 +325,7 @@ export class SchoolService {
         address: true,
         logo: true,
         logoUrl: true,
+        showMinistryHeader: true,
         registrationNumber: true,
         website: true,
         motto: true,
@@ -357,9 +358,16 @@ export class SchoolService {
         name: true,
         motto: true,
         logoUrl: true,
+        logo: true,
+        address: true,
+        phone: true,
+        email: true,
+        website: true,
+        showMinistryHeader: true,
       },
     });
-    return school;
+    if (!school) return null;
+    return { ...school, logoUrl: school.logoUrl || school.logo || null };
   }
 
   /**
@@ -398,7 +406,7 @@ export class SchoolService {
 
   async updateProfile(
     schoolId: string,
-    data: { name?: string; email?: string; phone?: string; address?: string; institutionType?: string; headTeacherName?: string; deputyName?: string },
+    data: { name?: string; email?: string; phone?: string; address?: string; institutionType?: string; headTeacherName?: string; deputyName?: string; motto?: string; website?: string; registrationNumber?: string; showMinistryHeader?: boolean },
   ) {
     if (!schoolId) {
       throw new Error('School ID is required');
@@ -406,6 +414,9 @@ export class SchoolService {
 
     const updateData: any = { ...data };
     delete updateData.institutionType;
+    if (data.showMinistryHeader !== undefined) {
+      updateData.showMinistryHeader = Boolean(data.showMinistryHeader);
+    }
 
     if (data.institutionType) {
       const instType = await this.prisma.institutionType.findUnique({

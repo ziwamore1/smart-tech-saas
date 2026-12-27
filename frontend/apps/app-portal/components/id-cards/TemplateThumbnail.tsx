@@ -3,7 +3,7 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { IdCardDesign, IdElement } from '@/lib/id-cards/types';
-import { SAMPLE_CARD_DATA, resolveElementText, resolveImageSource, type StudentCardData } from '@/lib/id-cards/bindings';
+import { SAMPLE_CARD_DATA, isElementActive, resolveElementText, resolveImageSource, type StudentCardData } from '@/lib/id-cards/bindings';
 
 function initialsFor(name?: string): string {
   const words = (name || 'School').split(/\s+/).filter(Boolean);
@@ -36,7 +36,7 @@ function BarcodeArt({ height, showText, value, textSize }: { height: number; sho
 }
 
 function elementNode(element: IdElement, scale: number, cardHeight: number, data: StudentCardData) {
-  if (!element.visible) return null;
+  if (!isElementActive(element, data)) return null;
   const box: CSSProperties = {
     position: 'absolute',
     left: element.x * scale,
@@ -128,7 +128,7 @@ function elementNode(element: IdElement, scale: number, cardHeight: number, data
       overflow: 'hidden',
       border: element.borderWidth > 0 ? `${element.borderWidth * scale}px solid ${element.borderColor}` : undefined,
       boxSizing: 'border-box',
-      background: element.binding === 'school.logo' ? '#f4f8fc' : '#dbe7f2',
+      background: element.binding === 'school.logo' ? '#f4f8fc' : element.binding === 'ministry.logo' ? '#ffffff' : '#dbe7f2',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
@@ -136,15 +136,15 @@ function elementNode(element: IdElement, scale: number, cardHeight: number, data
     if (src) {
       return (
         <div key={element.id} style={frame}>
-          <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+          <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: element.binding === 'ministry.logo' ? 'contain' : 'cover', display: 'block' }} />
         </div>
       );
     }
-    if (element.binding === 'school.logo') {
+    if (element.binding === 'school.logo' || element.binding === 'ministry.logo') {
       return (
         <div key={element.id} style={frame}>
-          <span style={{ fontWeight: 800, fontSize: Math.max(6, element.width * scale * 0.34), color: '#2b5b86', fontFamily: 'Arial, sans-serif', letterSpacing: '0.02em' }}>
-            {initialsFor(data.school?.name)}
+          <span style={{ fontWeight: 800, fontSize: Math.max(6, element.width * scale * 0.3), color: element.binding === 'ministry.logo' ? '#8a6a18' : '#2b5b86', fontFamily: 'Arial, sans-serif', letterSpacing: '0.02em' }}>
+            {element.binding === 'ministry.logo' ? 'GRZ' : initialsFor(data.school?.name)}
           </span>
         </div>
       );

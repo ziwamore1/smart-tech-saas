@@ -191,6 +191,7 @@ model School {
   logo                           String?
   motto                          String?
   primaryColor                   String?
+  showMinistryHeader             Boolean                        @default(false)
   subscriptionEndDate            DateTime?
   subscriptionStartDate          DateTime?
   subscriptionTier               String                         @default("basic")
@@ -1452,6 +1453,7 @@ model ActingPosition {
 model Student {
   id                     String                         @id @default(uuid())
   admissionNumber        String
+  examNumber             String?
   studentUuid            String                         @default(uuid())
   status                 StudentStatus                  @default(ACTIVE)
   deletedAt              DateTime?
@@ -1541,6 +1543,7 @@ model IdCardTemplate {
   isDefault    Boolean               @default(false)
   thumbnailUrl String?
   designJson   Json
+  starterVersion Int?
   createdById  String?
   createdBy    User?                 @relation("IdCardTemplateCreator", fields: [createdById], references: [id], onDelete: SetNull)
   versions     IdCardTemplateVersion[]

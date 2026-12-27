@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CircleAlert, Copy, LayoutTemplate, LoaderCircle, Palette, Plus, Printer, RefreshCw, Trash2 } from 'lucide-react';
-import { getApiErrorMessage, idCardApi } from '@/lib/api';
+import { getApiErrorMessage, idCardApi, schoolApi } from '@/lib/api';
 import type { IdCardTemplate } from '@/lib/id-cards/types';
+import { buildBrandedCardData, type StudentCardData } from '@/lib/id-cards/bindings';
 import { CARD_THEMES, recolorDesign, type CardTheme } from '@/lib/id-cards/themes';
 import { TemplateThumbnail } from './TemplateThumbnail';
 
@@ -22,17 +23,25 @@ export function TemplateHub() {
   const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [cardData, setCardData] = useState<StudentCardData | undefined>(undefined);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await idCardApi.listTemplates();
+      const [response, brandingResponse] = await Promise.all([
+        idCardApi.listTemplates(),
+        schoolApi.getBranding().catch(() => null),
+      ]);
       const payload = response.data?.data ?? response.data;
       const list: IdCardTemplate[] = Array.isArray(payload) ? payload : [];
       setTemplates(list);
       setOriginal(Object.fromEntries(list.map((template) => [template.id, structuredClone(template.designJson)])));
       setAppliedTheme({});
+      if (brandingResponse) {
+        const branding = brandingResponse.data?.data ?? brandingResponse.data;
+        setCardData(buildBrandedCardData(branding));
+      }
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to load templates. Check your connection and permissions.'));
     } finally {
@@ -187,7 +196,7 @@ export function TemplateHub() {
               return (
                 <article className="template-card" key={template.id} aria-busy={busy}>
                   <div className="template-preview-wrap">
-                    <TemplateThumbnail design={template.designJson} />
+                    <TemplateThumbnail design={template.designJson} data={cardData} />
                     {busy && (
                       <div className="template-busy">
                         <LoaderCircle size={18} className="hub-spin" /> Recoloring...

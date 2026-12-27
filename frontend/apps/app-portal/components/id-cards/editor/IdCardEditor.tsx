@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getApiErrorMessage, idCardApi } from '@/lib/api';
+import { getApiErrorMessage, idCardApi, schoolApi } from '@/lib/api';
 import type { IdCardTemplate } from '@/lib/id-cards/types';
+import { buildBrandedCardData, type StudentCardData } from '@/lib/id-cards/bindings';
 import { useIdCardEditorStore } from '@/store/idCardEditorStore';
 import { CanvasStage } from './CanvasStage';
 import { PropertiesPanel } from './PropertiesPanel';
@@ -15,10 +16,26 @@ export function IdCardEditor({ template }: { template: IdCardTemplate }) {
   const { design, side, selectedId, setDesign, setSide, setCardBackground, select, update, add, remove, undo, redo } = useIdCardEditorStore();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [cardData, setCardData] = useState<StudentCardData | undefined>(undefined);
 
   useEffect(() => {
     setDesign(template.designJson);
   }, [template.designJson, setDesign]);
+
+  useEffect(() => {
+    let active = true;
+    schoolApi
+      .getBranding()
+      .then((response) => {
+        if (!active) return;
+        const branding = response.data?.data ?? response.data;
+        setCardData(buildBrandedCardData(branding));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const selected = design[side].elements.find((element) => element.id === selectedId) || null;
 
@@ -61,6 +78,7 @@ export function IdCardEditor({ template }: { template: IdCardTemplate }) {
             selectedId={selectedId}
             onSelect={select}
             onMove={(id, x, y) => update(id, { x, y })}
+            data={cardData}
           />
         </main>
         <PropertiesPanel
