@@ -118,6 +118,7 @@ export default function GenerateCardsPage() {
   }, [students, search]);
   const focusedStudent = selectedStudents.find((student) => student.id === focusedStudentId) || selectedStudents[0];
   const focusedCard = previewStudents.find((student) => student.id === focusedStudent?.id);
+  const printReady = selectedIds.length > 0 && previewStudents.length === selectedIds.length && previewStudents.every((student) => Boolean(student.student?.photo && student.student?.verificationUrl));
 
   const fallbackCard = (student?: Student): StudentCardData | undefined => {
     if (!student) return brandingData;
@@ -183,7 +184,7 @@ export default function GenerateCardsPage() {
   };
 
   const generate = async () => {
-    if (!templateId || selectedIds.length === 0 || generating) return;
+    if (!templateId || selectedIds.length === 0 || !printReady || generating) return;
     setGenerating(true);
     setError('');
     setMessage('');
@@ -209,7 +210,7 @@ export default function GenerateCardsPage() {
       <button onClick={() => router.push('/admin/id-cards')} style={{ border: 0, background: 'transparent', color: '#356080', cursor: 'pointer' }}>Back to hub</button>
       <p className="eyebrow" style={{ marginTop: 30 }}>Issue student identities</p>
       <h1>Generate ID cards</h1>
-      <p style={{ color: '#718096' }}>Choose a class, select students, replace photos safely from the preview, and review the full batch before downloading.</p>
+       <p style={{ color: '#718096' }}>Choose a class, select students, replace photos safely from the preview, click any non-photo area to inspect the reverse, and review the verified batch before downloading.</p>
       <input ref={photoInputRef} type="file" accept="image/*" hidden onChange={(event) => void uploadPhoto(event.target.files?.[0])} />
 
       {loading ? <p style={{ marginTop: 24 }}>Loading templates, classes and students...</p> : (
@@ -254,9 +255,10 @@ export default function GenerateCardsPage() {
               </div>
               {error && <p role="alert" style={{ color: '#b91c1c', margin: 0 }}>{error}</p>}
               {message && <p role="status" style={{ color: '#047857', margin: 0 }}>{message}</p>}
-              <button type="button" onClick={() => void generate()} disabled={!templateId || selectedIds.length === 0 || generating} style={{ padding: '11px 16px', borderRadius: 8, border: 0, background: '#124a78', color: '#fff', fontWeight: 700, cursor: generating ? 'wait' : 'pointer', opacity: generating ? 0.7 : 1 }}>
-                {generating ? 'Generating PDF...' : `Generate ${selectedIds.length || ''} card${selectedIds.length === 1 ? '' : 's'} and download`}
+              <button type="button" onClick={() => void generate()} disabled={!templateId || selectedIds.length === 0 || !printReady || generating} style={{ padding: '11px 16px', borderRadius: 8, border: 0, background: '#124a78', color: '#fff', fontWeight: 700, cursor: generating ? 'wait' : 'pointer', opacity: generating || !printReady ? 0.7 : 1 }}>
+                {generating ? 'Generating duplex PDF...' : `Generate ${selectedIds.length || ''} verified card${selectedIds.length === 1 ? '' : 's'} and download`}
               </button>
+              <p style={{ color: '#64748b', fontSize: 11, lineHeight: 1.5, margin: 0 }}>Print at 100% scale on A4, duplex, flip on the long edge. Front and reverse sheets use matching positions for accurate trimming and card alignment.</p>
             </div>
 
             <div style={{ background: '#f8fafc', padding: 20, border: '1px solid #e2e8f0', borderRadius: 16 }}>
@@ -266,7 +268,7 @@ export default function GenerateCardsPage() {
               </div>
               {selectedTemplate && focusedStudent ? <TemplateThumbnail design={selectedTemplate.designJson} data={focusedCard || fallbackCard(focusedStudent)} onStudentPhotoClick={() => replacePhoto(focusedStudent.id)} /> : <p style={{ color: '#64748b' }}>Select at least one student to preview.</p>}
               {previewLoading && <p style={{ color: '#64748b', fontSize: 12, marginBottom: 0 }}>Calculating class, validity and card data...</p>}
-              {focusedStudent && <p style={{ color: '#64748b', fontSize: 12, marginBottom: 0 }}>Click the student photo placeholder to attach or replace the passport photo. The update is stored against this exact student record.</p>}
+               {focusedStudent && <p style={{ color: '#64748b', fontSize: 12, marginBottom: 0 }}>Click the card to switch between front and reverse. Click only the student photo placeholder to attach or replace the passport photo.</p>}
             </div>
           </section>
 
@@ -277,9 +279,10 @@ export default function GenerateCardsPage() {
                 <span style={{ color: '#64748b', fontSize: 12 }}>{previewStudents.length} card{previewStudents.length === 1 ? '' : 's'} selected</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 18 }}>
-                {previewStudents.map((student) => <div key={student.id} style={{ display: 'grid', gap: 8 }}><TemplateThumbnail design={selectedTemplate.designJson} data={student} showToggle={false} onStudentPhotoClick={() => replacePhoto(student.id)} /><div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 }}><strong>{student.fullName}</strong><button type="button" onClick={() => { setFocusedStudentId(student.id); replacePhoto(student.id); }} style={{ border: 0, background: 'transparent', color: '#124a78', fontWeight: 700, cursor: 'pointer' }}>Photo</button></div><span style={{ color: '#64748b', fontSize: 11 }}>{student.className || 'Class not assigned'} · {student.idNumber}</span></div>)}
-              </div>
-            </section>
+                 {previewStudents.map((student) => <div key={student.id} style={{ display: 'grid', gap: 8 }}><TemplateThumbnail design={selectedTemplate.designJson} data={student} showToggle={false} onStudentPhotoClick={() => replacePhoto(student.id)} /><div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 }}><strong>{student.fullName}</strong><button type="button" onClick={() => { setFocusedStudentId(student.id); replacePhoto(student.id); }} style={{ border: 0, background: 'transparent', color: '#124a78', fontWeight: 700, cursor: 'pointer' }}>Photo</button></div><span style={{ color: '#64748b', fontSize: 11 }}>{student.className || 'Class not assigned'} · {student.idNumber}</span></div>)}
+               </div>
+               {!printReady && <p role="status" style={{ color: '#9a6700', fontSize: 12, marginBottom: 0 }}>Printing is locked until every selected student has a verified active record, a passport photo, and a verification QR.</p>}
+             </section>
           )}
         </>
       )}

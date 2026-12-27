@@ -282,19 +282,27 @@ export class IdCardService {
 
   async generate(templateId: string, studentIds: string[], format: 'PNG' | 'PDF_SINGLE' | 'PDF_BULK', schoolId: string, userId: string, layout: 'front-back' | 'front-only' = 'front-back') {
     const template = await this.get(templateId, schoolId);
+    const design = this.validate(template.designJson);
+    this.assertPrintableDesign(design, layout);
     const students = await this.prisma.student.findMany({
       where: { id: { in: studentIds }, schoolId },
       include: STUDENT_CARD_INCLUDE,
     });
     if (students.length !== studentIds.length) throw new BadRequestException('One or more students are invalid');
+    const notReady = students.filter((student) => student.status !== 'ACTIVE' || Boolean(student.deletedAt) || !student.photoUrl);
+    if (notReady.length > 0) {
+      const names = notReady.map((student) => `${student.firstName} ${student.lastName}`.trim()).join(', ');
+      throw new BadRequestException(`Printing requires active, verified students with passport photos. Not ready: ${names}`);
+    }
     await this.prisma.idCardPrintLog.createMany({
       data: students.map((student) => ({ templateId, studentId: student.id, printedById: userId, format: format as IdCardPrintFormat })),
     });
 
     const headTeacherSignature = await this.resolveHeadTeacherSignature(schoolId, templateId);
+    if (!headTeacherSignature) throw new BadRequestException('Printing requires an active authorised Headteacher signature. Add one before printing.');
     const cardData = students.map((student) => this.safeStudent(student, schoolId, headTeacherSignature));
     const pdfBase64 = await renderIdCardPdf({
-      design: this.validate(template.designJson),
+      design,
       students: cardData,
       layout,
     });
@@ -348,6 +356,23 @@ export class IdCardService {
       select: { transparentImageUrl: true, processedImageUrl: true, imageUrl: true, signatureData: true },
     });
     return fallback?.transparentImageUrl || fallback?.processedImageUrl || fallback?.imageUrl || fallback?.signatureData || undefined;
+  }
+
+  private assertPrintableDesign(design: IdCardDesign, layout: 'front-back' | 'front-only'): void {
+    if (layout !== 'front-back') throw new BadRequestException('Professional ID-card printing requires both front and reverse sides.');
+    const front = design.front.elements;
+    const back = design.back.elements;
+    const hasVisibleBinding = (elements: IdCardDesign['front']['elements'], type: string, binding: string) => elements.some((element) => element.visible && element.type === type && 'binding' in element && element.binding === binding);
+    const hasQr = [...front, ...back].some((element) => element.visible && element.type === 'qr' && element.binding === 'student.verificationUrl');
+    if (design.card.settings?.showStudentPhoto === false || !hasVisibleBinding(front, 'image', 'student.photo')) {
+      throw new BadRequestException('The selected design must include a visible student passport photo on the front.');
+    }
+    if (design.card.settings?.showQrCode === false || !hasQr) {
+      throw new BadRequestException('The selected design must include a visible student verification QR code.');
+    }
+    if (!hasVisibleBinding(back, 'image', 'headTeacher.signature')) {
+      throw new BadRequestException('The selected design must include an authorised signature on the reverse.');
+    }
   }
 
   private safeStudent(student: CardStudentRecord, schoolId: string, headTeacherSignature?: string) {
