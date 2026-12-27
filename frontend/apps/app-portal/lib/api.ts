@@ -34,7 +34,7 @@ export const api = axios.create({
 });
 
 export const idCardApi = {
-  listTemplates: () => api.get('/id-card-templates'),
+  listTemplates: () => api.get('/id-card-templates', { timeout: 120000 }),
   getTemplate: (id: string) => api.get(`/id-card-templates/${id}`),
   createTemplate: (data: unknown) => api.post('/id-card-templates', data),
   updateTemplate: (id: string, data: unknown) => api.put(`/id-card-templates/${id}`, data),

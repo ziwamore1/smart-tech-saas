@@ -206,7 +206,8 @@ export default function GenerateCardsPage() {
   };
 
   return (
-    <main style={{ maxWidth: 1280, margin: '0 auto', padding: '36px 24px' }}>
+    <main className="id-card-generate-page" style={{ maxWidth: 1280, margin: '0 auto', padding: 'clamp(20px, 4vw, 36px) clamp(14px, 4vw, 24px)' }}>
+      <style>{`.id-card-generate-layout{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:24px;margin-top:24px;align-items:start}.id-card-generate-layout>div,.id-card-batch-grid>div{min-width:0}.id-card-batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}.id-card-generate-button{width:100%}@media(max-width:760px){.id-card-generate-layout{grid-template-columns:minmax(0,1fr);gap:16px}.id-card-batch-grid{grid-template-columns:minmax(0,1fr);gap:16px}.id-card-generate-page h1{font-size:clamp(28px,8vw,36px);line-height:1.05}.id-card-generate-page select,.id-card-generate-page input{max-width:100%;font-size:16px}.id-card-generate-page section{padding:16px!important}.id-card-generate-page .id-card-preview-header{align-items:flex-start;flex-wrap:wrap}.id-card-generate-page .id-card-preview-header button{width:100%}}`}</style>
       <button onClick={() => router.push('/admin/id-cards')} style={{ border: 0, background: 'transparent', color: '#356080', cursor: 'pointer' }}>Back to hub</button>
       <p className="eyebrow" style={{ marginTop: 30 }}>Issue student identities</p>
       <h1>Generate ID cards</h1>
@@ -215,7 +216,7 @@ export default function GenerateCardsPage() {
 
       {loading ? <p style={{ marginTop: 24 }}>Loading templates, classes and students...</p> : (
         <>
-          <section style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 360px) minmax(0, 1fr)', gap: 24, marginTop: 24, alignItems: 'start' }}>
+          <section className="id-card-generate-layout">
             <div style={{ background: '#fff', padding: 20, border: '1px solid #e2e8f0', borderRadius: 16, display: 'grid', gap: 14 }}>
               <label style={{ display: 'grid', gap: 6 }}>
                 <span style={{ fontWeight: 600 }}>ID card design</span>
@@ -255,14 +256,14 @@ export default function GenerateCardsPage() {
               </div>
               {error && <p role="alert" style={{ color: '#b91c1c', margin: 0 }}>{error}</p>}
               {message && <p role="status" style={{ color: '#047857', margin: 0 }}>{message}</p>}
-              <button type="button" onClick={() => void generate()} disabled={!templateId || selectedIds.length === 0 || !printReady || generating} style={{ padding: '11px 16px', borderRadius: 8, border: 0, background: '#124a78', color: '#fff', fontWeight: 700, cursor: generating ? 'wait' : 'pointer', opacity: generating || !printReady ? 0.7 : 1 }}>
+              <button className="id-card-generate-button" type="button" onClick={() => void generate()} disabled={!templateId || selectedIds.length === 0 || !printReady || generating} style={{ padding: '11px 16px', borderRadius: 8, border: 0, background: '#124a78', color: '#fff', fontWeight: 700, cursor: generating ? 'wait' : 'pointer', opacity: generating || !printReady ? 0.7 : 1 }}>
                 {generating ? 'Generating duplex PDF...' : `Generate ${selectedIds.length || ''} verified card${selectedIds.length === 1 ? '' : 's'} and download`}
               </button>
               <p style={{ color: '#64748b', fontSize: 11, lineHeight: 1.5, margin: 0 }}>Print at 100% scale on A4, duplex, flip on the long edge. Front and reverse sheets use matching positions for accurate trimming and card alignment.</p>
             </div>
 
             <div style={{ background: '#f8fafc', padding: 20, border: '1px solid #e2e8f0', borderRadius: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 14 }}>
+              <div className="id-card-preview-header" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 14 }}>
                 <div><p className="eyebrow" style={{ margin: 0 }}>Live preview</p><p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 12 }}>{focusedStudent ? `${focusedStudent.firstName} ${focusedStudent.lastName} · ${focusedStudent.className || 'Class not assigned'}` : 'Select a student'}</p></div>
                 {focusedStudent && <button type="button" onClick={() => replacePhoto(focusedStudent.id)} disabled={photoUploading} style={{ border: '1px solid #7aa7c7', color: '#124a78', background: '#fff', borderRadius: 8, padding: '8px 10px', fontSize: 12, fontWeight: 700 }}>{photoUploading ? 'Uploading...' : 'Replace photo'}</button>}
               </div>
@@ -278,7 +279,7 @@ export default function GenerateCardsPage() {
                 <div><p className="eyebrow" style={{ margin: 0 }}>Bulk live preview</p><h2 style={{ margin: '5px 0 0', fontSize: 20 }}>Publisher-style batch view</h2></div>
                 <span style={{ color: '#64748b', fontSize: 12 }}>{previewStudents.length} card{previewStudents.length === 1 ? '' : 's'} selected</span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 18 }}>
+              <div className="id-card-batch-grid">
                  {previewStudents.map((student) => <div key={student.id} style={{ display: 'grid', gap: 8 }}><TemplateThumbnail design={selectedTemplate.designJson} data={student} showToggle={false} onStudentPhotoClick={() => replacePhoto(student.id)} /><div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 }}><strong>{student.fullName}</strong><button type="button" onClick={() => { setFocusedStudentId(student.id); replacePhoto(student.id); }} style={{ border: 0, background: 'transparent', color: '#124a78', fontWeight: 700, cursor: 'pointer' }}>Photo</button></div><span style={{ color: '#64748b', fontSize: 11 }}>{student.className || 'Class not assigned'} · {student.idNumber}</span></div>)}
                </div>
                {!printReady && <p role="status" style={{ color: '#9a6700', fontSize: 12, marginBottom: 0 }}>Printing is locked until every selected student has a verified active record, a passport photo, and a verification QR.</p>}

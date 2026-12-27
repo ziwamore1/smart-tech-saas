@@ -79,9 +79,9 @@ export function CanvasStage({
                   <ElementRenderer element={element} scale={scale} data={effectiveData} />
                   <Rect
                     x={element.x * scale}
-                    y={element.y * scale}
+                    y={element.type === 'shape' && element.shape === 'line' ? element.y * scale - Math.max(8, element.height * scale) / 2 : element.y * scale}
                     width={element.width * scale}
-                    height={element.height * scale}
+                    height={element.type === 'shape' && element.shape === 'line' ? Math.max(8, element.height * scale) : element.height * scale}
                     rotation={element.rotation}
                     fill="rgba(0,0,0,0.001)"
                     visible={element.visible && active}
