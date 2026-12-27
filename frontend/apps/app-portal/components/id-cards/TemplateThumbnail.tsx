@@ -3,7 +3,8 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { IdCardDesign, IdElement } from '@/lib/id-cards/types';
-import { SAMPLE_CARD_DATA, isElementActive, resolveElementText, resolveImageSource, type StudentCardData } from '@/lib/id-cards/bindings';
+import { SAMPLE_CARD_DATA, applyCardSettings, isElementActive, resolveElementText, resolveImageSource, type StudentCardData } from '@/lib/id-cards/bindings';
+import { fitTextFontSize } from '@/lib/id-cards/text-fit';
 
 function initialsFor(name?: string): string {
   const words = (name || 'School').split(/\s+/).filter(Boolean);
@@ -95,6 +96,7 @@ function elementNode(element: IdElement, scale: number, cardHeight: number, data
 
   if (element.type === 'text') {
     const content = resolveElementText(element, data);
+    const fittedSize = fitTextFontSize(content, element.width * scale, element.height * scale, element.fontSize * scale, element.fontWeight, element.fontFamily, 1.08);
     return (
       <div
         key={element.id}
@@ -106,7 +108,7 @@ function elementNode(element: IdElement, scale: number, cardHeight: number, data
           textAlign: element.align,
           color: element.color,
           fontFamily: element.fontFamily,
-          fontSize: element.fontSize * scale,
+          fontSize: fittedSize,
           fontWeight: element.fontWeight,
           lineHeight: 1.08,
           overflow: 'hidden',
@@ -213,6 +215,7 @@ export function TemplateThumbnail({
   const scale = width > 0 ? width / design.card.widthMm : 0;
   const height = cardHeightPx(design, scale);
   const portrait = design.card.orientation === 'portrait';
+  const effectiveData = applyCardSettings(design.card.settings, data);
   const elements = [...design[side].elements].sort((a, b) => a.zIndex - b.zIndex);
 
   return (
@@ -232,7 +235,7 @@ export function TemplateThumbnail({
           border: '1px solid rgba(15, 35, 60, 0.12)',
         }}
       >
-        {scale > 0 ? elements.map((element) => elementNode(element, scale, height || 0, data)) : null}
+        {scale > 0 ? elements.map((element) => elementNode(element, scale, height || 0, effectiveData)) : null}
       </div>
       {showToggle ? (
         <button

@@ -3,7 +3,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Group, Layer, Rect, Stage } from 'react-konva';
 import type { IdCardDesign } from '@/lib/id-cards/types';
-import type { StudentCardData } from '@/lib/id-cards/bindings';
+import { SAMPLE_CARD_DATA, applyCardSettings, isElementActive, type StudentCardData } from '@/lib/id-cards/bindings';
 import { ElementRenderer } from './ElementRenderer';
 
 type StageLikeProps = {
@@ -36,6 +36,7 @@ export function CanvasStage({
   const scale = 5 * zoom;
   const width = design.card.widthMm * scale;
   const height = design.card.heightMm * scale;
+  const effectiveData = applyCardSettings(design.card.settings, data ?? SAMPLE_CARD_DATA);
   const elements = [...design[side].elements].sort((a, b) => a.zIndex - b.zIndex);
 
   return (
@@ -52,10 +53,11 @@ export function CanvasStage({
           <Group clipX={0} clipY={0} clipWidth={width} clipHeight={height}>
             {elements.map((element) => {
               const selected = element.id === selectedId;
+              const active = isElementActive(element, effectiveData);
               return (
                 <Group
                   key={element.id}
-                  draggable={!element.locked && element.visible}
+                  draggable={!element.locked && element.visible && active}
                   onClick={() => onSelect(element.id)}
                   onTap={() => onSelect(element.id)}
                   onDragEnd={(event: DragEvent) => {
@@ -67,14 +69,14 @@ export function CanvasStage({
                   }}
                   onMouseEnter={(event: HoverEvent) => {
                     const stage = event.target.getStage();
-                    if (stage) stage.container().style.cursor = element.locked || !element.visible ? 'pointer' : 'move';
+                    if (stage) stage.container().style.cursor = element.locked || !element.visible || !active ? 'pointer' : 'move';
                   }}
                   onMouseLeave={(event: HoverEvent) => {
                     const stage = event.target.getStage();
                     if (stage) stage.container().style.cursor = 'default';
                   }}
                 >
-                  <ElementRenderer element={element} scale={scale} data={data} />
+                  <ElementRenderer element={element} scale={scale} data={effectiveData} />
                   <Rect
                     x={element.x * scale}
                     y={element.y * scale}
@@ -82,9 +84,9 @@ export function CanvasStage({
                     height={element.height * scale}
                     rotation={element.rotation}
                     fill="rgba(0,0,0,0.001)"
-                    visible={element.visible}
+                    visible={element.visible && active}
                   />
-                  {selected && element.visible && (
+                  {selected && element.visible && active && (
                     <Rect
                       x={element.x * scale - 2}
                       y={element.y * scale - 2}

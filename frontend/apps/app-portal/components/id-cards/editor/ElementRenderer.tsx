@@ -4,6 +4,7 @@ import { Circle, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konv
 import { useEffect, useMemo, useState } from 'react';
 import type { IdElement } from '@/lib/id-cards/types';
 import { SAMPLE_CARD_DATA, isElementActive, resolveElementText, resolveImageSource, type StudentCardData } from '@/lib/id-cards/bindings';
+import { fitTextFontSize } from '@/lib/id-cards/text-fit';
 
 type ImageElementType = Extract<IdElement, { type: 'image' }>;
 type QrElementType = Extract<IdElement, { type: 'qr' }>;
@@ -149,6 +150,7 @@ export function ElementRenderer({ element, scale, data = SAMPLE_CARD_DATA }: { e
 
   if (element.type === 'text') {
     const content = resolveElementText(element, data);
+    const fontSize = fitTextFontSize(content, element.width * scale, element.height * scale, element.fontSize * scale, element.fontWeight, element.fontFamily, 1.08);
     return (
       <Text
         x={element.x * scale}
@@ -159,7 +161,7 @@ export function ElementRenderer({ element, scale, data = SAMPLE_CARD_DATA }: { e
         listening={false}
         text={content}
         fontFamily={element.fontFamily}
-        fontSize={element.fontSize * scale}
+        fontSize={fontSize}
         fontStyle={element.fontWeight >= 700 ? 'bold' : 'normal'}
         fill={element.color}
         align={element.align}

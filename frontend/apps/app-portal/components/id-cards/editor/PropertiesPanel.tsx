@@ -1,9 +1,19 @@
 'use client';
 
-import type { IdElement, ImageBinding, TextBinding } from '@/lib/id-cards/types';
+import type { IdCardSettings, IdElement, ImageBinding, TextBinding } from '@/lib/id-cards/types';
 import { IMAGE_BINDINGS, TEXT_BINDINGS } from '@/lib/id-cards/bindings';
 
 const FONTS = ['Arial', 'Georgia', 'Times New Roman', 'Verdana', 'Trebuchet MS', 'Courier New', 'Impact'];
+
+const FEATURE_TOGGLES: { key: keyof IdCardSettings; label: string }[] = [
+  { key: 'showSchoolHeader', label: 'School name, logo & contact details' },
+  { key: 'showStudentPhoto', label: 'Student photo' },
+  { key: 'showExamNumber', label: 'Examination / candidate number' },
+  { key: 'showValidity', label: 'Card validity period' },
+  { key: 'showQrCode', label: 'Verification QR code' },
+  { key: 'showBarcode', label: 'ID barcode' },
+  { key: 'showGuardianDetails', label: 'Guardian / emergency contact' },
+];
 
 function normalizeHex(value: string): string {
   const match = value.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
@@ -46,13 +56,17 @@ function NumberField({ label, value, onChange, min, step }: { label: string; val
 export function PropertiesPanel({
   element,
   cardBackground,
+  settings,
   update,
+  updateSettings,
   remove,
   setCardBackground,
 }: {
   element: IdElement | null;
   cardBackground: string;
+  settings?: IdCardSettings;
   update: (patch: Partial<IdElement>) => void;
+  updateSettings: (patch: Partial<IdCardSettings>) => void;
   remove: () => void;
   setCardBackground: (color: string) => void;
 }) {
@@ -220,6 +234,32 @@ export function PropertiesPanel({
           </label>
         </>
       )}
+
+      <p className="property-section-title">Card settings</p>
+      <label className="property-wide">
+        Ministry header
+        <select
+          value={settings?.ministryHeader ?? 'auto'}
+          onChange={(event) => updateSettings({ ministryHeader: event.target.value as IdCardSettings['ministryHeader'] })}
+        >
+          <option value="auto">Follow school setting</option>
+          <option value="show">Always show on this card</option>
+          <option value="hide">Hide on this card</option>
+        </select>
+      </label>
+      <p className="property-hint">Controls the Ministry of Education coat of arms, name and subtitle on this template. &quot;Always show&quot; overrides the school-wide setting for this card only.</p>
+      <div className="property-settings-list">
+        {FEATURE_TOGGLES.map((toggle) => (
+          <label className="property-wide checkbox" key={toggle.key}>
+            <input
+              type="checkbox"
+              checked={settings?.[toggle.key] !== false}
+              onChange={(event) => updateSettings({ [toggle.key]: event.target.checked } as Partial<IdCardSettings>)}
+            />
+            {toggle.label}
+          </label>
+        ))}
+      </div>
 
       <p className="property-section-title">Card background</p>
       <ColorField label="Background color" value={cardBackground} onChange={setCardBackground} />

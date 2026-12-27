@@ -5,7 +5,7 @@ import { PDFDocument, PDFFont, PDFImage, PDFPage, StandardFonts, degrees, rgb } 
 import QRCode from 'qrcode';
 import sharp from 'sharp';
 import type { CardStudentData, IdCardElement } from './id-card-data';
-import { isElementActive, resolveBinding, resolveElementText } from './id-card-data';
+import { applyCardSettings, isElementActive, resolveBinding, resolveElementText } from './id-card-data';
 import type { IdCardDesign } from './id-card.types';
 
 const MM_TO_PT = 72 / 25.4;
@@ -110,12 +110,16 @@ function drawTextElement(page: PDFPage, ctx: RenderContext, element: Extract<IdC
   const content = resolveElementText(element, data).trim();
   if (!content) return;
   const font = element.fontWeight >= 700 ? ctx.fonts.bold : ctx.fonts.regular;
-  const size = Math.max(1, element.fontSize * MM_TO_PT);
+  let size = Math.max(1, element.fontSize * MM_TO_PT);
   const width = element.width * MM_TO_PT;
   const height = element.height * MM_TO_PT;
   const left = cardX + element.x * MM_TO_PT;
   const top = cardTop - element.y * MM_TO_PT;
-  const lines = wrapText(content, font, size, Math.max(8, width));
+  let lines = wrapText(content, font, size, Math.max(8, width));
+  while (lines.length * size * 1.14 > height + 0.5 && size > 4) {
+    size *= 0.9;
+    lines = wrapText(content, font, size, Math.max(8, width));
+  }
   const lineHeight = size * 1.14;
   const totalHeight = lines.length * lineHeight;
   const startY = top - Math.max(0, (height - totalHeight) / 2) - size * 0.86;
@@ -303,7 +307,8 @@ export async function renderIdCardPdf(input: {
   const renderPage = async (chunk: CardStudentData[], side: 'front' | 'back') => {
     const page = pdf.addPage(A4);
     const elements = [...design[side].elements].sort((a, b) => a.zIndex - b.zIndex);
-    for (const [index, data] of chunk.entries()) {
+    for (const [index, rawData] of chunk.entries()) {
+      const data = applyCardSettings(design.card.settings, rawData);
       const col = index % columns;
       const row = Math.floor(index / columns);
       const cardX = PAGE_MARGIN + col * (cardWidth + CARD_GAP);

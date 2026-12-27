@@ -8,6 +8,20 @@ import { portraitModern } from './starter-layout-portrait-modern';
 
 export const STARTER_TEMPLATE_VERSION = 2;
 
+export const LEGACY_STARTER_ALIASES: Record<string, string> = {
+  '01 Professional Blue Landscape Front+Back': '01 Campus Crest - Navy',
+  '02 Modern Minimal Portrait': '13 Portrait Indigo Modern',
+  '03 School Crest Classic Portrait': '10 Portrait Crest - Navy',
+  '04 Bold Header Landscape': '06 Ocean Teal - Modern',
+  '05 Photo Left Landscape': '07 Coral Sunset - Modern',
+  '06 Low-Ink Simple Front Only': '08 Indigo Minimal',
+};
+
+export function findStarterTemplate(name: string): StarterTemplate | undefined {
+  const targetName = LEGACY_STARTER_ALIASES[name] ?? name;
+  return STARTER_TEMPLATES.find((item) => item.name === targetName);
+}
+
 export type StarterTemplate = {
   name: string;
   description: string;

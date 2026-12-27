@@ -197,6 +197,21 @@
 .checkbox input {
   width: auto !important;
 }
+.property-settings-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid #e7edf4;
+  border-radius: 9px;
+  background: #f9fbfd;
+}
+.property-settings-list .property-wide {
+  margin-top: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #44566d;
+}
 .danger-button {
   color: #b42318;
   background: #fff5f4;

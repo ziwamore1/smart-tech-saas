@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { IdCardPrintFormat, IdCardTemplateStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IdCardDesign, idCardDesignSchema } from './id-card.types';
-import { STARTER_TEMPLATE_VERSION, STARTER_TEMPLATES } from './starter-templates';
+import { STARTER_TEMPLATE_VERSION, STARTER_TEMPLATES, findStarterTemplate } from './starter-templates';
 import { computeCardValidity, MINISTRY_HEADER_NAME, MINISTRY_HEADER_SUBTITLE, MINISTRY_LOGO_PATH } from './id-card-data';
 import { renderIdCardPdf } from './id-card-renderer';
 
@@ -62,7 +62,7 @@ export class IdCardService {
     });
     let upgraded = 0;
     for (const template of stale) {
-      const starter = STARTER_TEMPLATES.find((item) => item.name === template.name);
+      const starter = findStarterTemplate(template.name);
       if (!starter) continue;
       if (template._count.versions > 1) {
         await this.prisma.idCardTemplate.update({ where: { id: template.id }, data: { starterVersion: STARTER_TEMPLATE_VERSION } });

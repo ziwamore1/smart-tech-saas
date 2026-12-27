@@ -1,8 +1,18 @@
-import type { IdCardDesign } from './id-card.types';
+import type { IdCardDesign, IdCardSettings } from './id-card.types';
 
 export const MINISTRY_HEADER_NAME = 'MINISTRY OF EDUCATION';
 export const MINISTRY_HEADER_SUBTITLE = 'REPUBLIC OF ZAMBIA';
 export const MINISTRY_LOGO_PATH = '/ministry/coat-of-arms-zambia.png';
+
+export type CardFeatureFlags = {
+  schoolHeader?: boolean;
+  studentPhoto?: boolean;
+  examNumber?: boolean;
+  validity?: boolean;
+  qrCode?: boolean;
+  barcode?: boolean;
+  guardianDetails?: boolean;
+};
 
 export type CardStudentData = {
   school: {
@@ -13,6 +23,7 @@ export type CardStudentData = {
     email?: string;
     website?: string;
     motto?: string;
+    showMinistryHeader?: boolean;
   };
   ministry: {
     enabled: boolean;
@@ -40,18 +51,43 @@ export type CardStudentData = {
     name?: string;
     phone?: string;
   };
+  features?: CardFeatureFlags;
 };
 
 export type IdCardElement = IdCardDesign['front']['elements'][number];
 
+export function applyCardSettings(settings: IdCardSettings | undefined, data: CardStudentData): CardStudentData {
+  const ministryEnabled = settings?.ministryHeader === 'show' ? true : settings?.ministryHeader === 'hide' ? false : Boolean(data.ministry?.enabled ?? data.school?.showMinistryHeader);
+  return {
+    ...data,
+    ministry: { ...data.ministry, enabled: ministryEnabled },
+    features: {
+      schoolHeader: settings?.showSchoolHeader ?? data.features?.schoolHeader ?? true,
+      studentPhoto: settings?.showStudentPhoto ?? data.features?.studentPhoto ?? true,
+      examNumber: settings?.showExamNumber ?? data.features?.examNumber ?? true,
+      validity: settings?.showValidity ?? data.features?.validity ?? true,
+      qrCode: settings?.showQrCode ?? data.features?.qrCode ?? true,
+      barcode: settings?.showBarcode ?? data.features?.barcode ?? true,
+      guardianDetails: settings?.showGuardianDetails ?? data.features?.guardianDetails ?? true,
+    },
+  };
+}
+
 export function isBindingActive(binding: string | undefined, data: CardStudentData): boolean {
   if (!binding) return true;
   if (binding.startsWith('ministry.')) return Boolean(data.ministry?.enabled);
+  if (binding.startsWith('school.')) return data.features?.schoolHeader !== false;
+  if (binding === 'student.photo') return data.features?.studentPhoto !== false;
+  if (binding === 'student.examNumber') return data.features?.examNumber !== false;
+  if (binding.startsWith('student.valid')) return data.features?.validity !== false;
+  if (binding.startsWith('guardian.')) return data.features?.guardianDetails !== false;
   return true;
 }
 
 export function isElementActive(element: IdCardElement, data: CardStudentData): boolean {
   if (!element.visible) return false;
+  if (element.type === 'qr' && data.features?.qrCode === false) return false;
+  if (element.type === 'barcode' && data.features?.barcode === false) return false;
   const binding = 'binding' in element ? element.binding : undefined;
   return isBindingActive(binding, data);
 }

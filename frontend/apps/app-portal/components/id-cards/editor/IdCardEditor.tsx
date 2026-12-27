@@ -13,7 +13,7 @@ import './editor.css';
 
 export function IdCardEditor({ template }: { template: IdCardTemplate }) {
   const router = useRouter();
-  const { design, side, selectedId, setDesign, setSide, setCardBackground, select, update, add, remove, undo, redo } = useIdCardEditorStore();
+  const { design, side, selectedId, setDesign, setSide, setCardBackground, setCardSettings, select, update, add, remove, undo, redo } = useIdCardEditorStore();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [cardData, setCardData] = useState<StudentCardData | undefined>(undefined);
@@ -84,7 +84,9 @@ export function IdCardEditor({ template }: { template: IdCardTemplate }) {
         <PropertiesPanel
           element={selected}
           cardBackground={design.card.background}
+          settings={design.card.settings}
           update={(patch) => selected && update(selected.id, patch)}
+          updateSettings={setCardSettings}
           remove={() => selected && remove(selected.id)}
           setCardBackground={setCardBackground}
         />

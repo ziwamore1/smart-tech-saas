@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { IdCardDesign, IdElement } from '@/lib/id-cards/types';
+import type { IdCardDesign, IdCardSettings, IdElement } from '@/lib/id-cards/types';
 
 type Side = 'front' | 'back';
 
@@ -12,6 +12,7 @@ type State = {
   setDesign: (design: IdCardDesign) => void;
   setSide: (side: Side) => void;
   setCardBackground: (background: string) => void;
+  setCardSettings: (settings: Partial<IdCardSettings>) => void;
   select: (id: string | null) => void;
   update: (id: string, patch: Partial<IdElement>) => void;
   add: (element: IdElement) => void;
@@ -37,6 +38,12 @@ export const useIdCardEditorStore = create<State>((set) => ({
         future: [],
       };
     }),
+  setCardSettings: (settings) =>
+    set((state) => ({
+      design: { ...state.design, card: { ...state.design.card, settings: { ...state.design.card.settings, ...settings } } },
+      past: [...state.past, state.design],
+      future: [],
+    })),
   select: (selectedId) => set({ selectedId }),
   update: (id, patch) =>
     set((state) => {
