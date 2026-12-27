@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CircleAlert, Copy, LayoutTemplate, LoaderCircle, Palette, Plus, Printer, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, CircleAlert, Copy, LayoutTemplate, LoaderCircle, Palette, Plus, Printer, RefreshCw, Trash2 } from 'lucide-react';
 import { getApiErrorMessage, idCardApi, schoolApi } from '@/lib/api';
 import type { IdCardTemplate } from '@/lib/id-cards/types';
 import { buildBrandedCardData, type StudentCardData } from '@/lib/id-cards/bindings';
@@ -114,6 +114,9 @@ export function TemplateHub() {
     <section className="hub">
       <div className="hub-hero">
         <div>
+          <button className="hub-back" type="button" onClick={() => router.replace('/dashboard')} aria-label="Back to dashboard">
+            <ArrowLeft size={15} /> Dashboard
+          </button>
           <p className="eyebrow">Student identity operations</p>
           <h1>Student ID Card Hub</h1>
           <p>Design once, issue consistently, and verify every card in the field.</p>
@@ -267,6 +270,7 @@ export function TemplateHub() {
 const hubStyles = `
 .hub{--hub-ink:#10243e;--hub-navy:#11365f;--hub-blue:#4d6580;--hub-slate:#5f7388;--hub-green:#177245;--hub-amber:#8a5b0e;max-width:1240px;margin:0 auto;padding:34px 24px;color:#10243e}
 .hub-hero{background:linear-gradient(120deg,#102f54,#1c5078);border-radius:22px;padding:32px;color:#fff;display:flex;justify-content:space-between;gap:20px;align-items:end}
+.hub-back{border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;border-radius:8px;padding:7px 10px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;font:inherit;font-size:12px;font-weight:750;margin-bottom:10px}
 .hub-hero h1{font-size:34px;margin:6px 0}
 .hub-hero p:not(.eyebrow){margin:0;color:#c7dae9}
 .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.14em;font-weight:800;color:#6f849c}
