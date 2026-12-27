@@ -13,9 +13,13 @@ export default function StudentVerificationPage() {
   const [result, setResult] = useState<Verification | null>(null);
 
   useEffect(() => {
-    const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1').replace(/\/$/, '');
-    fetch(`${base}/public/student-verification/${encodeURIComponent(uuid)}`)
-      .then((response) => response.json())
+    const configuredBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/+$/, '');
+    const base = /\/api\/v1$/i.test(configuredBase) ? configuredBase : `${configuredBase}/api/v1`;
+    fetch(`${base}/public/student-verification/${encodeURIComponent(uuid)}`, { cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Verification request failed: ${response.status}`);
+        return response.json();
+      })
       .then((payload) => setResult(payload?.data?.data ?? payload?.data ?? payload))
       .catch(() => setResult({ valid: false }));
   }, [uuid]);
