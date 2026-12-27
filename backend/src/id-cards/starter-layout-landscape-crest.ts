@@ -39,8 +39,6 @@ export function landscapeCrest(p: Palette) {
      shape('student-signature-panel', 'rounded', 4.6, 46.7, 20.8, 6.1, p.surface, 2, { stroke: p.line, strokeWidth: 0.25, cornerRadius: 0.8 }),
      line('signature-line', 5.4, 48.2, 19, p.ink, 0.22),
      text('signature-caption', 5.4, 49.2, 23, 2.2, 'STUDENT SIGNATURE', { fontSize: 1.02, fontWeight: 700, color: p.ink }),
-     image('headteacher-signature', 27, 44.7, 18, 3.1, 'headTeacher.signature', { shape: 'rect', borderWidth: 0 }),
-     text('headteacher-caption', 27, 48.1, 18, 1.8, 'HEAD TEACHER', { fontSize: 0.86, fontWeight: 700, color: p.onDarkMuted, align: 'center' }),
     text('footer-return', 36, 48.4, 44.2, 2.6, 'IF FOUND, PLEASE RETURN TO THE SCHOOL OFFICE', { fontSize: 1.25, fontWeight: 600, color: p.onDarkMuted, align: 'right' }),
   ];
 
@@ -61,7 +59,8 @@ export function landscapeCrest(p: Palette) {
     text('emergency-label', 8.4, 30, 33, 2.2, 'IN CASE OF EMERGENCY', { fontSize: 1.3, fontWeight: 800, color: p.primary }),
     text('guardian-name', 8.4, 32.4, 33, 3.2, '{{guardian.name}}', { binding: 'guardian.name', fontSize: 2.1, fontWeight: 700, color: p.ink }),
     text('guardian-phone', 8.4, 35.8, 33, 3, '{{guardian.phone}}', { binding: 'guardian.phone', fontSize: 1.95, fontWeight: 600, color: p.primary }),
-    text('back-terms', 5, 42.4, 38.6, 8.6, 'This card is the property of {{school.name}} and must be surrendered on request. It is non-transferable and must be presented for campus access, library services and student verification.', { fontSize: 1.35, fontWeight: 500, color: p.muted }),
+     text('back-terms', 5, 42.4, 38.6, 5.4, 'This card is the property of {{school.name}} and must be surrendered on request. It is non-transferable and must be presented for campus access, library services and student verification.', { fontSize: 1.18, fontWeight: 500, color: p.muted }),
+     image('back-headteacher-signature', 5, 48.1, 19, 3.1, 'headTeacher.signature', { shape: 'rect', borderWidth: 0 }),
     line('back-signature-line', 5, 51.6, 19, p.line, 0.25),
     text('back-signature-caption', 5, 52.2, 22, 1.9, 'AUTHORISED SIGNATURE', { fontSize: 1.1, fontWeight: 600, color: p.muted }),
     shape('mag-stripe', 'rect', 47.5, 10.8, 33.2, 5.2, '#10253d', 2),

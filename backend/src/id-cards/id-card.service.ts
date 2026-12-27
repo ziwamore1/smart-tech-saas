@@ -62,7 +62,9 @@ export class IdCardService {
     for (const element of [...design.front.elements, ...design.back.elements]) {
       if ('binding' in element && typeof element.binding === 'string') bindings.add(element.binding);
     }
-    return bindings.has('ministry.name') && bindings.has('student.examNumber') && bindings.has('student.validityPeriod') && bindings.has('headTeacher.signature');
+    const frontHasHeadTeacherSignature = design.front.elements.some((element) => element.type === 'image' && element.binding === 'headTeacher.signature');
+    const backHasHeadTeacherSignature = design.back.elements.some((element) => element.type === 'image' && element.binding === 'headTeacher.signature');
+    return bindings.has('ministry.name') && bindings.has('student.examNumber') && bindings.has('student.validityPeriod') && backHasHeadTeacherSignature && !frontHasHeadTeacherSignature;
   }
 
   private async upgradeStarterTemplates(schoolId: string): Promise<number> {

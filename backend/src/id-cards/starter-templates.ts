@@ -7,7 +7,7 @@ import { landscapeWave } from './starter-layout-landscape-wave';
 import { portraitCrest } from './starter-layout-portrait-crest';
 import { portraitModern } from './starter-layout-portrait-modern';
 
-export const STARTER_TEMPLATE_VERSION = 4;
+export const STARTER_TEMPLATE_VERSION = 5;
 
 export const LEGACY_STARTER_ALIASES: Record<string, string> = {
   '01 Professional Blue Landscape Front+Back': '01 Campus Crest - Navy',
