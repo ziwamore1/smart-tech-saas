@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getApiErrorMessage, idCardApi } from '@/lib/api';
-import { DEFAULT_DESIGN } from '@/lib/id-cards/types';
 
 export default function NewIdCardTemplatePage() {
   const router = useRouter();
@@ -21,7 +20,6 @@ export default function NewIdCardTemplatePage() {
         name,
         description: 'Professional landscape student ID with verification-ready front and back.',
         orientation: 'LANDSCAPE',
-        designJson: DEFAULT_DESIGN,
       });
       const created = response.data?.data ?? response.data;
       if (!created?.id) throw new Error('Template was created without an id.');
@@ -36,7 +34,7 @@ export default function NewIdCardTemplatePage() {
     <main style={{ maxWidth: 680, margin: '50px auto', padding: 24 }}>
       <p className="eyebrow">Template library</p>
       <h1>New ID card template</h1>
-      <p style={{ color: '#718096' }}>Start with a blank CR80 landscape canvas, then add your school identity and student fields. You can also duplicate and recolor any design from the Student ID Card Hub.</p>
+      <p style={{ color: '#718096' }}>Start with the complete campus crest landscape design, then customise your school identity and student fields. You can also duplicate and recolor any design from the Student ID Card Hub.</p>
       <form onSubmit={submit} style={{ background: '#fff', border: '1px solid #e5eaf1', borderRadius: 14, padding: 24, display: 'grid', gap: 16 }}>
         <label>
           Template name

@@ -22,7 +22,7 @@ export class IdCardTemplateController {
 
   @Post()
   create(
-    @Body() body: { name: string; description?: string; orientation?: 'PORTRAIT' | 'LANDSCAPE'; widthMm?: number; heightMm?: number; designJson: unknown; thumbnailUrl?: string },
+    @Body() body: { name: string; description?: string; orientation?: 'PORTRAIT' | 'LANDSCAPE'; widthMm?: number; heightMm?: number; designJson?: unknown; thumbnailUrl?: string },
     @Req() req: { user: { schoolId: string; id: string; roles: string[] } },
   ) {
     this.service.assertAdmin(req.user.roles);

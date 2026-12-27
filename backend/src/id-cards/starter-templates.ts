@@ -6,10 +6,11 @@ import { landscapeModern } from './starter-layout-landscape-modern';
 import { portraitCrest } from './starter-layout-portrait-crest';
 import { portraitModern } from './starter-layout-portrait-modern';
 
-export const STARTER_TEMPLATE_VERSION = 2;
+export const STARTER_TEMPLATE_VERSION = 3;
 
 export const LEGACY_STARTER_ALIASES: Record<string, string> = {
   '01 Professional Blue Landscape Front+Back': '01 Campus Crest - Navy',
+  'Professional Blue Landscape': '01 Campus Crest - Navy',
   '02 Modern Minimal Portrait': '13 Portrait Indigo Modern',
   '03 School Crest Classic Portrait': '10 Portrait Crest - Navy',
   '04 Bold Header Landscape': '06 Ocean Teal - Modern',

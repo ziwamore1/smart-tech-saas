@@ -55,36 +55,61 @@ export class IdCardService {
     return templates;
   }
 
+  private hasModernStarterElements(designJson: unknown): boolean {
+    const design = designJson as Partial<IdCardDesign> | null;
+    if (!design || !Array.isArray(design.front?.elements) || !Array.isArray(design.back?.elements)) return false;
+    const bindings = new Set<string>();
+    for (const element of [...design.front.elements, ...design.back.elements]) {
+      if ('binding' in element && typeof element.binding === 'string') bindings.add(element.binding);
+    }
+    return bindings.has('ministry.name') && bindings.has('student.examNumber') && bindings.has('student.validityPeriod');
+  }
+
   private async upgradeStarterTemplates(schoolId: string): Promise<number> {
     const stale = await this.prisma.idCardTemplate.findMany({
       where: { schoolId, OR: [{ starterVersion: null }, { starterVersion: { lt: STARTER_TEMPLATE_VERSION } }] },
-      select: { id: true, name: true, starterVersion: true, _count: { select: { versions: true } } },
+      select: { id: true, name: true, designJson: true, starterVersion: true, _count: { select: { versions: true } } },
     });
     let upgraded = 0;
     for (const template of stale) {
       const starter = findStarterTemplate(template.name);
       if (!starter) continue;
-      if (template._count.versions > 1) {
+      if (template._count.versions > 1 && this.hasModernStarterElements(template.designJson)) {
         await this.prisma.idCardTemplate.update({ where: { id: template.id }, data: { starterVersion: STARTER_TEMPLATE_VERSION } });
         continue;
       }
       const design = starter.designJson as Prisma.InputJsonValue;
-      await this.prisma.$transaction([
-        this.prisma.idCardTemplate.update({
-          where: { id: template.id },
+      const templateUpdate = this.prisma.idCardTemplate.update({
+        where: { id: template.id },
+        data: {
+          orientation: starter.orientation,
+          widthMm: starter.designJson.card.widthMm,
+          heightMm: starter.designJson.card.heightMm,
+          designJson: design,
+          starterVersion: STARTER_TEMPLATE_VERSION,
+        },
+      });
+      let versionUpdate: Prisma.PrismaPromise<unknown>;
+      if (template._count.versions > 1) {
+        const latest = await this.prisma.idCardTemplateVersion.findFirst({
+          where: { templateId: template.id },
+          orderBy: { version: 'desc' },
+          select: { version: true },
+        });
+        versionUpdate = this.prisma.idCardTemplateVersion.create({
           data: {
-            orientation: starter.orientation,
-            widthMm: starter.designJson.card.widthMm,
-            heightMm: starter.designJson.card.heightMm,
+            templateId: template.id,
+            version: (latest?.version || 0) + 1,
             designJson: design,
-            starterVersion: STARTER_TEMPLATE_VERSION,
           },
-        }),
-        this.prisma.idCardTemplateVersion.updateMany({
+        });
+      } else {
+        versionUpdate = this.prisma.idCardTemplateVersion.updateMany({
           where: { templateId: template.id, version: 1 },
           data: { designJson: design },
-        }),
-      ]);
+        });
+      }
+      await this.prisma.$transaction([templateUpdate, versionUpdate]);
       upgraded += 1;
     }
     return upgraded;
@@ -163,11 +188,11 @@ export class IdCardService {
   }
 
   async create(
-    body: { name: string; description?: string; orientation?: 'PORTRAIT' | 'LANDSCAPE'; widthMm?: number; heightMm?: number; designJson: unknown; thumbnailUrl?: string },
+    body: { name: string; description?: string; orientation?: 'PORTRAIT' | 'LANDSCAPE'; widthMm?: number; heightMm?: number; designJson?: unknown; thumbnailUrl?: string },
     schoolId: string,
     userId: string,
   ) {
-    const design = this.validate(body.designJson);
+    const design = this.resolveNewDesign(body.designJson);
     return this.prisma.idCardTemplate.create({
       data: {
         name: body.name,
@@ -361,6 +386,15 @@ export class IdCardService {
       student: cardStudent,
       guardian: guardian ? { name: guardianName, phone: guardian.phone || undefined } : undefined,
     };
+  }
+
+  private resolveNewDesign(value: unknown): IdCardDesign {
+    if (value === undefined || value === null) return STARTER_TEMPLATES[0].designJson;
+    const parsed = idCardDesignSchema.safeParse(value);
+    if (parsed.success && parsed.data.front.elements.length === 0 && parsed.data.back.elements.length === 0) {
+      return STARTER_TEMPLATES[0].designJson;
+    }
+    return this.validate(value);
   }
 
   private validate(value: unknown): IdCardDesign {
