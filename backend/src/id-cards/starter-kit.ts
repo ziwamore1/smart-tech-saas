@@ -98,7 +98,7 @@ export const image = (
   y: number,
   width: number,
   height: number,
-  binding: NonNullable<ImageElement['binding']>,
+   binding: NonNullable<ImageElement['binding']>,
   options: { shape?: ImageElement['shape']; borderColor?: string; borderWidth?: number; zIndex?: number } = {},
 ): ImageElement => ({
   ...base(id, x, y, width, height, options.zIndex ?? 4),
@@ -213,5 +213,10 @@ export const PALETTES = {
     deep: '#3b1d6e', primary: '#6d3fc0', soft: '#8d63dd', accent: '#f472b6',
     surface: '#ffffff', tint: '#f8f3fd', ink: '#271445', muted: '#6c6085', line: '#e6daf5',
     onDark: '#ffffff', onDarkMuted: '#d5c4f0', band: '#2b1452',
+  },
+  zambia: {
+    deep: '#0b4d2b', primary: '#16834b', soft: '#2ba866', accent: '#e58a16',
+    surface: '#ffffff', tint: '#f5faf7', ink: '#10231a', muted: '#5c7065', line: '#d8e8dd',
+    onDark: '#ffffff', onDarkMuted: '#c7e7d2', band: '#b42318',
   },
 } satisfies Record<string, Palette>;

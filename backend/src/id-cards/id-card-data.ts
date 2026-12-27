@@ -31,6 +31,7 @@ export type CardStudentData = {
     subtitle: string;
     logo?: string;
   };
+  headTeacher?: { signature?: string };
   student: {
     fullName: string;
     idNumber: string;
@@ -75,12 +76,12 @@ export function applyCardSettings(settings: IdCardSettings | undefined, data: Ca
 
 export function isBindingActive(binding: string | undefined, data: CardStudentData): boolean {
   if (!binding) return true;
-  if (binding.startsWith('ministry.')) return Boolean(data.ministry?.enabled);
+   if (binding.startsWith('ministry.')) return Boolean(data.ministry?.enabled);
   if (binding.startsWith('school.')) return data.features?.schoolHeader !== false;
   if (binding === 'student.photo') return data.features?.studentPhoto !== false;
   if (binding === 'student.examNumber') return data.features?.examNumber !== false;
   if (binding.startsWith('student.valid')) return data.features?.validity !== false;
-  if (binding.startsWith('guardian.')) return data.features?.guardianDetails !== false;
+   if (binding.startsWith('guardian.')) return data.features?.guardianDetails !== false;
   return true;
 }
 

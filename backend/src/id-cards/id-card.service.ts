@@ -62,7 +62,7 @@ export class IdCardService {
     for (const element of [...design.front.elements, ...design.back.elements]) {
       if ('binding' in element && typeof element.binding === 'string') bindings.add(element.binding);
     }
-    return bindings.has('ministry.name') && bindings.has('student.examNumber') && bindings.has('student.validityPeriod');
+    return bindings.has('ministry.name') && bindings.has('student.examNumber') && bindings.has('student.validityPeriod') && bindings.has('headTeacher.signature');
   }
 
   private async upgradeStarterTemplates(schoolId: string): Promise<number> {
@@ -262,7 +262,8 @@ export class IdCardService {
   async preview(templateId: string, studentId: string, schoolId: string) {
     const template = await this.get(templateId, schoolId);
     const student = await this.student(studentId, schoolId);
-    return { template, student: this.safeStudent(student, schoolId) };
+    const headTeacherSignature = await this.resolveHeadTeacherSignature(schoolId, templateId);
+    return { template, student: this.safeStudent(student, schoolId, headTeacherSignature) };
   }
 
   async previewBulk(templateId: string, studentIds: string[], schoolId: string) {
@@ -273,7 +274,8 @@ export class IdCardService {
       include: STUDENT_CARD_INCLUDE,
     });
     if (students.length !== uniqueStudentIds.length) throw new BadRequestException('One or more students are invalid');
-    return { template, students: students.map((student) => this.safeStudent(student, schoolId)) };
+    const headTeacherSignature = await this.resolveHeadTeacherSignature(schoolId, templateId);
+    return { template, students: students.map((student) => this.safeStudent(student, schoolId, headTeacherSignature)) };
   }
 
   async generate(templateId: string, studentIds: string[], format: 'PNG' | 'PDF_SINGLE' | 'PDF_BULK', schoolId: string, userId: string, layout: 'front-back' | 'front-only' = 'front-back') {
@@ -287,7 +289,8 @@ export class IdCardService {
       data: students.map((student) => ({ templateId, studentId: student.id, printedById: userId, format: format as IdCardPrintFormat })),
     });
 
-    const cardData = students.map((student) => this.safeStudent(student, schoolId));
+    const headTeacherSignature = await this.resolveHeadTeacherSignature(schoolId, templateId);
+    const cardData = students.map((student) => this.safeStudent(student, schoolId, headTeacherSignature));
     const pdfBase64 = await renderIdCardPdf({
       design: this.validate(template.designJson),
       students: cardData,
@@ -326,7 +329,26 @@ export class IdCardService {
     return student;
   }
 
-  private safeStudent(student: CardStudentRecord, schoolId: string) {
+  private async resolveHeadTeacherSignature(schoolId: string, templateId: string): Promise<string | undefined> {
+    const bound = await this.prisma.templateSignatory.findMany({
+      where: { templateId },
+      include: { signature: { select: { transparentImageUrl: true, processedImageUrl: true, imageUrl: true, signatureData: true } } },
+    });
+    const head = bound.find((slot) => `${slot.role || ''} ${slot.label || ''}`.toLowerCase().replace(/[_-]/g, ' ').includes('head teacher'));
+    const boundUrl = head?.signature
+      ? head.signature.transparentImageUrl || head.signature.processedImageUrl || head.signature.imageUrl || head.signature.signatureData
+      : undefined;
+    if (boundUrl) return boundUrl;
+
+    const fallback = await this.prisma.digitalSignature.findFirst({
+      where: { schoolId, status: 'ACTIVE', isDefault: true },
+      orderBy: { updatedAt: 'desc' },
+      select: { transparentImageUrl: true, processedImageUrl: true, imageUrl: true, signatureData: true },
+    });
+    return fallback?.transparentImageUrl || fallback?.processedImageUrl || fallback?.imageUrl || fallback?.signatureData || undefined;
+  }
+
+  private safeStudent(student: CardStudentRecord, schoolId: string, headTeacherSignature?: string) {
     const guardian = student.parents?.[0]?.parent;
     const guardianName = guardian ? `${guardian.firstName} ${guardian.lastName}`.trim() : undefined;
     const className = student.enrollments?.[0]?.class?.name || student.className || student.grade || undefined;
@@ -394,6 +416,7 @@ export class IdCardService {
       validityPeriod: validity.validityPeriod,
       school,
       ministry,
+      headTeacher: { signature: headTeacherSignature },
       student: cardStudent,
       guardian: guardian ? { name: guardianName, phone: guardian.phone || undefined } : undefined,
     };

@@ -29,8 +29,10 @@ export function landscapeMinimal(p: Palette) {
     text('student-validity', 52, 40.8, 20, 2.6, '{{student.validityPeriod}}', { binding: 'student.validityPeriod', fontSize: 1.45, fontWeight: 700, color: p.ink }),
     qr('student-qr', 69.6, 19, 11.2, p.ink, '#ffffff', 5),
     text('qr-caption', 66.4, 30.8, 17.6, 1.8, 'SCAN TO VERIFY', { fontSize: 0.95, fontWeight: 700, color: p.muted, align: 'center' }),
-    line('signature-line', 31, 45.2, 22, p.line, 0.25),
-    text('signature-caption', 31, 46, 25, 2, 'STUDENT SIGNATURE', { fontSize: 1.05, fontWeight: 600, color: p.muted }),
+     image('headteacher-signature', 56, 41.9, 20, 3.2, 'headTeacher.signature', { shape: 'rect', borderWidth: 0 }),
+     line('signature-line', 31, 45.2, 22, p.line, 0.25),
+     text('signature-caption', 31, 46, 22, 2, 'STUDENT SIGNATURE', { fontSize: 0.98, fontWeight: 600, color: p.muted }),
+     text('headteacher-caption', 56, 45.2, 20, 1.6, 'HEAD TEACHER', { fontSize: 0.8, fontWeight: 700, color: p.muted, align: 'center' }),
     text('footer-note', 31, 49.5, 44, 2, 'VALID FOR STUDENT IDENTIFICATION ONLY', { fontSize: 1.05, fontWeight: 600, color: p.muted }),
     shape('footer-line', 'rect', 0, 53.3, W, 0.68, p.accent, 3),
   ];

@@ -35,8 +35,11 @@ export function portraitCrest(p: Palette) {
     text('student-validity', 19.8, 76.8, 14, 3.2, '{{student.validityPeriod}}', { binding: 'student.validityPeriod', fontSize: 1.34, fontWeight: 700, color: p.accent }),
     text('label-dob', 34.6, 75, 14, 1.9, 'DATE OF BIRTH', { fontSize: 0.95, fontWeight: 700, color: p.onDarkMuted }),
     text('student-dob', 34.6, 76.8, 14, 3.2, '{{student.dateOfBirth}}', { binding: 'student.dateOfBirth', fontSize: 1.32, fontWeight: 700, color: p.onDark }),
-    line('signature-line', 6, 81.8, 18, p.onDarkMuted, 0.2),
-    text('signature-caption', 6, 82.5, 22, 1.8, 'STUDENT SIGNATURE', { fontSize: 1.02, fontWeight: 600, color: p.onDarkMuted }),
+     shape('student-signature-panel', 'rounded', 5.2, 79.2, 19.8, 5.1, p.surface, 2, { stroke: p.line, strokeWidth: 0.25, cornerRadius: 0.7 }),
+     line('signature-line', 6, 81.8, 18, p.ink, 0.2),
+     text('signature-caption', 6, 82.5, 22, 1.8, 'STUDENT SIGNATURE', { fontSize: 0.92, fontWeight: 700, color: p.ink }),
+     image('headteacher-signature', 28, 77.6, 18, 3.8, 'headTeacher.signature', { shape: 'rect', borderWidth: 0 }),
+     text('headteacher-caption', 28, 82.1, 18, 1.8, 'HEAD TEACHER', { fontSize: 0.8, fontWeight: 700, color: p.onDarkMuted, align: 'center' }),
     text('footer-note', 30, 82.5, 18.6, 1.8, 'OFFICIAL ID', { fontSize: 1.02, fontWeight: 600, color: p.onDarkMuted, align: 'right' }),
     shape('footer-accent', 'rect', 0, 85.04, W, 0.56, p.accent, 5),
   ];

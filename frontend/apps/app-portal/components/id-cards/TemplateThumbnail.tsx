@@ -163,6 +163,9 @@ function elementNode(element: IdElement, scale: number, cardHeight: number, data
   }
 
   if (element.type === 'qr') {
+    if (!data.student?.verificationUrl) {
+      return <div key={element.id} style={{ ...box, display: 'grid', placeItems: 'center', background: element.background, color: element.foreground, fontSize: Math.max(7, element.width * scale * 0.12), fontWeight: 800, textAlign: 'center', padding: 4, boxSizing: 'border-box' }}>PREVIEW ONLY</div>;
+    }
     return (
       <div key={element.id} style={{ ...box, background: element.background, color: element.foreground }}>
         <QRCodeSVG

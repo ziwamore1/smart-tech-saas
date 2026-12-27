@@ -36,8 +36,11 @@ export function landscapeCrest(p: Palette) {
     shape('qr-backing', 'rounded', 69.6, 31, 12.6, 12.6, '#ffffff', 4, { cornerRadius: 1.2 }),
     qr('student-qr', 70.4, 31.8, 11, p.deep, '#ffffff', 5),
     text('qr-caption', 68.2, 43.55, 15.4, 2, 'SCAN TO VERIFY', { fontSize: 1.1, fontWeight: 700, color: p.onDarkMuted, align: 'center' }),
-    line('signature-line', 5.4, 48.2, 19, p.onDarkMuted, 0.22),
-    text('signature-caption', 5.4, 49.2, 23, 2.2, 'STUDENT SIGNATURE', { fontSize: 1.15, fontWeight: 600, color: p.onDarkMuted }),
+     shape('student-signature-panel', 'rounded', 4.6, 46.7, 20.8, 6.1, p.surface, 2, { stroke: p.line, strokeWidth: 0.25, cornerRadius: 0.8 }),
+     line('signature-line', 5.4, 48.2, 19, p.ink, 0.22),
+     text('signature-caption', 5.4, 49.2, 23, 2.2, 'STUDENT SIGNATURE', { fontSize: 1.02, fontWeight: 700, color: p.ink }),
+     image('headteacher-signature', 27, 44.7, 18, 3.1, 'headTeacher.signature', { shape: 'rect', borderWidth: 0 }),
+     text('headteacher-caption', 27, 48.1, 18, 1.8, 'HEAD TEACHER', { fontSize: 0.86, fontWeight: 700, color: p.onDarkMuted, align: 'center' }),
     text('footer-return', 36, 48.4, 44.2, 2.6, 'IF FOUND, PLEASE RETURN TO THE SCHOOL OFFICE', { fontSize: 1.25, fontWeight: 600, color: p.onDarkMuted, align: 'right' }),
   ];
 

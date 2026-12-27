@@ -76,6 +76,7 @@ async function loadImage(ctx: RenderContext, element: Extract<IdCardElement, { t
     if (element.binding === 'student.photo') source = data.student.photo || '';
     else if (element.binding === 'school.logo') source = data.school.logo || '';
     else if (element.binding === 'ministry.logo') source = data.ministry.logo || '';
+    else if (element.binding === 'headTeacher.signature') source = data.headTeacher?.signature || '';
   }
   if (!source) return null;
   if (ctx.imageCache.has(source)) return ctx.imageCache.get(source) || null;

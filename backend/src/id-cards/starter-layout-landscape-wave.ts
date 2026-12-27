@@ -1,0 +1,72 @@
+import { type IdElement, type Palette, barcode, design, image, line, qr, shape, text } from './starter-kit';
+
+export function landscapeWave(p: Palette) {
+  const W = 85.6;
+  const H = 53.98;
+  const front: IdElement[] = [
+    shape('wave-front-bg', 'rect', 0, 0, W, H, p.surface, 1),
+    shape('wave-front-top', 'rect', 0, 0, W, 18, p.deep, 1),
+    shape('wave-front-red', 'rect', 0, 0, W, 1.4, p.band, 2),
+    shape('wave-front-white-cut', 'circle', 28, 7, 72, 27, p.surface, 2),
+    shape('wave-front-green-ribbon', 'circle', 48, 7, 42, 22, p.primary, 2),
+    shape('wave-front-orange-ribbon', 'circle', 64, 9, 28, 18, p.accent, 2),
+    image('school-logo', 4.2, 3.2, 10.2, 10.2, 'school.logo', { shape: 'circle', borderColor: p.accent, borderWidth: 0.45 }),
+    text('school-name', 16.8, 3.5, 37, 5.4, '{{school.name}}', { binding: 'school.name', fontSize: 2.45, fontWeight: 700, color: p.onDark }),
+    text('school-motto', 16.8, 9.1, 37, 2.8, '{{school.motto}}', { binding: 'school.motto', fontSize: 1.15, fontWeight: 500, color: p.onDarkMuted }),
+    text('student-word', 61, 3.6, 20, 2.8, 'STUDENT', { fontSize: 1.65, fontWeight: 800, color: p.onDark, align: 'right' }),
+    text('student-word-2', 61, 6.2, 20, 2, 'IDENTITY CARD', { fontSize: 0.92, fontWeight: 700, color: p.accent, align: 'right' }),
+    image('student-photo', 5.2, 20.2, 21, 26.4, 'student.photo', { shape: 'rounded', borderColor: p.primary, borderWidth: 0.65 }),
+    text('label-name', 30, 19.4, 47, 2.2, 'NAME', { fontSize: 1.2, fontWeight: 700, color: p.muted }),
+    text('student-name', 30, 21.6, 49, 5.8, '{{student.fullName}}', { binding: 'student.fullName', fontSize: 4.25, fontWeight: 800, color: p.ink }),
+    shape('name-rule', 'rect', 30, 28.2, 47, 0.35, p.primary, 3),
+    text('label-id', 30, 30, 17, 2, 'STUDENT ID', { fontSize: 1.05, fontWeight: 700, color: p.muted }),
+    text('student-id', 30, 32, 17, 3.2, '{{student.idNumber}}', { binding: 'student.idNumber', fontSize: 1.95, fontWeight: 700, color: p.ink }),
+    text('label-class', 49, 30, 18, 2, 'CLASS', { fontSize: 1.05, fontWeight: 700, color: p.muted }),
+    text('student-class', 49, 32, 18, 3.2, '{{student.className}}', { binding: 'student.className', fontSize: 1.72, fontWeight: 700, color: p.ink }),
+    text('label-exam', 69, 30, 12, 2, 'EXAM NO', { fontSize: 0.92, fontWeight: 700, color: p.muted }),
+    text('student-exam', 69, 32, 12, 3.2, '{{student.examNumber}}', { binding: 'student.examNumber', fontSize: 1.28, fontWeight: 700, color: p.primary }),
+    text('label-year', 30, 37, 15, 2, 'YEAR', { fontSize: 1, fontWeight: 700, color: p.muted }),
+    text('student-year', 30, 39, 15, 3, '{{student.academicYear}}', { binding: 'student.academicYear', fontSize: 1.45, fontWeight: 700, color: p.ink }),
+    text('label-validity', 47, 37, 17, 2, 'VALIDITY', { fontSize: 1, fontWeight: 700, color: p.muted }),
+    text('student-validity', 47, 39, 17, 3, '{{student.validityPeriod}}', { binding: 'student.validityPeriod', fontSize: 1.4, fontWeight: 700, color: p.ink }),
+    shape('student-signature-panel', 'rounded', 5, 47.8, 21.4, 5.2, p.surface, 2, { stroke: p.line, strokeWidth: 0.25, cornerRadius: 0.7 }),
+    line('signature-line', 6, 49.2, 19, p.ink, 0.22),
+    text('signature-caption', 6, 50, 20, 1.7, 'STUDENT SIGNATURE', { fontSize: 0.88, fontWeight: 700, color: p.ink }),
+    image('headteacher-signature', 30, 44.9, 18, 3.2, 'headTeacher.signature', { shape: 'rect', borderWidth: 0 }),
+    text('headteacher-caption', 30, 48.3, 18, 1.6, 'HEAD TEACHER', { fontSize: 0.8, fontWeight: 700, color: p.muted, align: 'center' }),
+    shape('wave-front-bottom-green', 'rect', 0, 51.9, W, 2.08, p.primary, 2),
+    shape('wave-front-bottom-red', 'rect', 0, 51.9, 2.2, 2.08, p.band, 3),
+    shape('wave-front-bottom-orange', 'rect', 2.2, 51.9, 2.2, 2.08, p.accent, 3),
+    shape('qr-backing', 'rounded', 69.4, 38.2, 12.5, 12.5, '#ffffff', 3, { stroke: p.line, strokeWidth: 0.25, cornerRadius: 1 }),
+    qr('student-qr', 70.2, 39, 10.9, p.deep, '#ffffff', 4),
+    text('qr-caption', 67.8, 50.2, 15.8, 1.6, 'SCAN TO VERIFY', { fontSize: 0.85, fontWeight: 700, color: p.muted, align: 'center' }),
+  ];
+
+  const back: IdElement[] = [
+    shape('wave-back-bg', 'rect', 0, 0, W, H, p.surface, 1),
+    shape('wave-back-top', 'rect', 0, 0, W, 8.5, p.deep, 1),
+    shape('wave-back-red', 'rect', 0, 0, W, 1.2, p.band, 2),
+    image('back-logo', 4.2, 1.8, 5.2, 5.2, 'school.logo', { shape: 'circle', borderColor: p.accent, borderWidth: 0.3 }),
+    text('back-school-name', 11.2, 2.2, 45, 3.4, '{{school.name}}', { binding: 'school.name', fontSize: 2.2, fontWeight: 700, color: p.onDark }),
+    text('back-side', 59, 3, 22, 2.2, 'STUDENT SERVICES', { fontSize: 1.05, fontWeight: 700, color: p.accent, align: 'right' }),
+    text('return-label', 5.5, 12.2, 40, 2.2, 'IF FOUND, PLEASE RETURN TO', { fontSize: 1.2, fontWeight: 800, color: p.primary }),
+    text('return-school', 5.5, 14.6, 40, 3.4, '{{school.name}}', { binding: 'school.name', fontSize: 2.15, fontWeight: 700, color: p.ink }),
+    text('return-address', 5.5, 18.4, 40, 4.2, '{{school.address}}', { binding: 'school.address', fontSize: 1.45, fontWeight: 500, color: p.muted }),
+    text('return-contact', 5.5, 22.8, 40, 2.4, '{{school.phone}} / {{school.email}}', { fontSize: 1.25, fontWeight: 500, color: p.muted }),
+    shape('emergency-card', 'rounded', 5.5, 27.5, 40, 12.2, '#eef7f1', 2, { stroke: '#d3e6da', strokeWidth: 0.25, cornerRadius: 1.4 }),
+    text('emergency-label', 8.5, 29.2, 33, 2.1, 'IN CASE OF EMERGENCY', { fontSize: 1.16, fontWeight: 800, color: p.band }),
+    text('guardian-name', 8.5, 31.8, 33, 3, '{{guardian.name}}', { binding: 'guardian.name', fontSize: 1.9, fontWeight: 700, color: p.ink }),
+    text('guardian-phone', 8.5, 35, 33, 2.6, '{{guardian.phone}}', { binding: 'guardian.phone', fontSize: 1.75, fontWeight: 600, color: p.primary }),
+    shape('back-barcode-bg', 'rounded', 49, 12, 31.5, 14.5, '#ffffff', 2, { stroke: p.line, strokeWidth: 0.25, cornerRadius: 1 }),
+    barcode('back-barcode', 50.5, 14, 28.5, 9),
+    text('back-terms', 49, 28.5, 31.5, 11, 'This card remains the property of {{school.name}}. It is non-transferable and must be presented for campus access, library services and student verification.', { fontSize: 1.15, fontWeight: 500, color: p.muted }),
+    shape('wave-back-footer', 'rect', 0, 46.2, W, 7.78, p.primary, 2),
+    shape('wave-back-footer-red', 'rect', 0, 46.2, 2.2, 7.78, p.band, 3),
+    shape('wave-back-footer-orange', 'rect', 2.2, 46.2, 2.2, 7.78, p.accent, 3),
+    image('back-headteacher-signature', 63, 46.6, 17, 3, 'headTeacher.signature', { shape: 'rect', borderWidth: 0 }),
+    text('back-headteacher-caption', 62, 50, 18, 1.8, 'HEAD TEACHER', { fontSize: 0.8, fontWeight: 700, color: p.onDark, align: 'center' }),
+    text('back-footer-text', 7, 48.2, 47, 2.1, 'OFFICIAL STUDENT IDENTITY CARD', { fontSize: 1.15, fontWeight: 700, color: p.onDark }),
+  ];
+
+  return design('landscape', p.surface, front, back);
+}

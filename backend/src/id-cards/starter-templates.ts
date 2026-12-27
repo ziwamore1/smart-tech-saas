@@ -3,10 +3,11 @@ import { PALETTES } from './starter-kit';
 import { landscapeCrest } from './starter-layout-landscape-crest';
 import { landscapeMinimal } from './starter-layout-landscape-minimal';
 import { landscapeModern } from './starter-layout-landscape-modern';
+import { landscapeWave } from './starter-layout-landscape-wave';
 import { portraitCrest } from './starter-layout-portrait-crest';
 import { portraitModern } from './starter-layout-portrait-modern';
 
-export const STARTER_TEMPLATE_VERSION = 3;
+export const STARTER_TEMPLATE_VERSION = 4;
 
 export const LEGACY_STARTER_ALIASES: Record<string, string> = {
   '01 Professional Blue Landscape Front+Back': '01 Campus Crest - Navy',
@@ -144,5 +145,13 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     isDefault: false,
     starterVersion: STARTER_TEMPLATE_VERSION,
     designJson: portraitModern(PALETTES.lilac),
+  },
+  {
+    name: '15 Zambia Wave - National',
+    description: 'White-space wave layout using Zambia-inspired green, red and orange accents with a clean official front and reverse.',
+    orientation: 'LANDSCAPE',
+    isDefault: false,
+    starterVersion: STARTER_TEMPLATE_VERSION,
+    designJson: landscapeWave(PALETTES.zambia),
   },
 ];

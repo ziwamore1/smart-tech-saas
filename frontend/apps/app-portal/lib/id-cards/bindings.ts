@@ -31,6 +31,7 @@ export type StudentCardData = {
     subtitle?: string;
     logo?: string | null;
   };
+  headTeacher?: { signature?: string | null };
   student?: {
     fullName?: string;
     idNumber?: string;
@@ -154,6 +155,7 @@ export const IMAGE_BINDINGS: { value: ImageBinding; label: string }[] = [
   { value: 'student.photo', label: 'Student photo' },
   { value: 'school.logo', label: 'School logo' },
   { value: 'ministry.logo', label: 'Ministry Coat of Arms (shown when enabled)' },
+  { value: 'headTeacher.signature', label: 'Head Teacher digital signature' },
 ];
 
 export function applyCardSettings(settings: IdCardSettings | undefined, data: StudentCardData): StudentCardData {
@@ -210,5 +212,6 @@ export function resolveImageSource(element: Extract<IdElement, { type: 'image' }
   if (element.binding === 'student.photo') return element.src || data.student?.photo || '';
   if (element.binding === 'school.logo') return element.src || data.school?.logo || '';
   if (element.binding === 'ministry.logo') return element.src || data.ministry?.logo || '';
+  if (element.binding === 'headTeacher.signature') return element.src || data.headTeacher?.signature || '';
   return element.src;
 }
