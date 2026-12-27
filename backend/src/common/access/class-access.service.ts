@@ -750,6 +750,267 @@ export class ClassAccessService {
     })));
   }
 
+  async resultsEntryProgress(user: AccessUser, termId?: string) {
+    if (!user.schoolId) throw new ForbiddenException('No school context is active');
+    if (!(await this.canAccessClasses(user))) throw new ForbiddenException('You do not have permission to view results entry progress');
+
+    const examTypes = ['MID_TERM', 'END_TERM'] as const;
+    type ExamTypeKey = (typeof examTypes)[number];
+    const emptyExam = (examType: ExamTypeKey) => ({
+      examType,
+      totalStudents: 0,
+      totalSubjects: 0,
+      completeSubjects: 0,
+      completionRate: 0,
+      complete: false,
+      subjects: [] as Array<{
+        subjectId: string;
+        subjectName: string;
+        subjectCode: string | null;
+        enteredCount: number;
+        totalStudents: number;
+        unenteredCount: number;
+        completionRate: number;
+        complete: boolean;
+        teachers: Array<{ id: string; name: string }>;
+      }>,
+      outstandingTeachers: [] as Array<{
+        id: string;
+        name: string;
+        pendingSubjects: number;
+        enteredCount: number;
+        totalExpected: number;
+        completionRate: number;
+        subjects: Array<{ subjectId: string; subjectName: string; enteredCount: number; totalStudents: number; completionRate: number }>;
+      }>,
+    });
+    const emptySummary = (examType: ExamTypeKey) => ({
+      examType,
+      totalClasses: 0,
+      completeClasses: 0,
+      totalSubjects: 0,
+      completeSubjects: 0,
+      completionRate: 0,
+      complete: false,
+    });
+    const emptyPayload = {
+      termId: null,
+      termName: null,
+      academicYearId: null,
+      generatedAt: new Date().toISOString(),
+      examTypes: [...examTypes],
+      classes: [],
+      summary: Object.fromEntries(examTypes.map((examType) => [examType, emptySummary(examType)])),
+    };
+
+    const term = termId
+      ? await this.prisma.term.findFirst({
+          where: { id: termId, academicYear: { schoolId: user.schoolId } },
+          select: { id: true, name: true, academicYearId: true },
+        })
+      : await this.prisma.term.findFirst({
+          where: { isCurrent: true, academicYear: { schoolId: user.schoolId } },
+          select: { id: true, name: true, academicYearId: true },
+        });
+    if (!term) return emptyPayload;
+
+    const [classes, enrollments, computedRows, legacyRows, teachingAssignments] = await Promise.all([
+      this.prisma.class.findMany({
+        where: { schoolId: user.schoolId },
+        select: {
+          id: true,
+          name: true,
+          order: true,
+          classTeacher: { select: { id: true, firstName: true, lastName: true } },
+          classSubjects: {
+            where: { isActive: true, OR: [{ academicYearId: null }, { academicYearId: term.academicYearId }] },
+            select: { subjectId: true, subject: { select: { id: true, name: true, code: true } } },
+          },
+        },
+        orderBy: [{ order: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.enrollment.findMany({
+        where: { schoolId: user.schoolId, academicYearId: term.academicYearId, status: 'ACTIVE', student: { status: 'ACTIVE' } },
+        select: { classId: true, studentId: true },
+      }),
+      this.prisma.computedResult.findMany({
+        where: {
+          schoolId: user.schoolId,
+          termId: term.id,
+          examType: { in: [...examTypes] },
+          OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }],
+          student: { status: 'ACTIVE' },
+        },
+        select: { classId: true, subjectId: true, studentId: true, examType: true },
+      }),
+      this.prisma.result.findMany({
+        where: { schoolId: user.schoolId, termId: term.id, student: { status: 'ACTIVE' } },
+        select: { subjectId: true, studentId: true },
+      }),
+      this.prisma.teachingAssignment.findMany({
+        where: { schoolId: user.schoolId, academicYearId: term.academicYearId },
+        select: { classId: true, subjectId: true, teacher: { select: { id: true, firstName: true, lastName: true } } },
+      }),
+    ]);
+
+    const activeStudentsByClass = new Map<string, Set<string>>();
+    const classByStudent = new Map<string, string>();
+    for (const enrollment of enrollments) {
+      if (!activeStudentsByClass.has(enrollment.classId)) activeStudentsByClass.set(enrollment.classId, new Set());
+      activeStudentsByClass.get(enrollment.classId)!.add(enrollment.studentId);
+      if (!classByStudent.has(enrollment.studentId)) classByStudent.set(enrollment.studentId, enrollment.classId);
+    }
+
+    const computedStudentsByClass = new Map<string, Set<string>>();
+    const enteredStudents = new Map<string, Set<string>>();
+    for (const row of computedRows) {
+      if (!computedStudentsByClass.has(row.classId)) computedStudentsByClass.set(row.classId, new Set());
+      computedStudentsByClass.get(row.classId)!.add(row.studentId);
+      if (!examTypes.includes(row.examType as ExamTypeKey)) continue;
+      const key = `${row.classId}:${row.subjectId}:${row.examType}`;
+      if (!enteredStudents.has(key)) enteredStudents.set(key, new Set());
+      enteredStudents.get(key)!.add(row.studentId);
+    }
+    for (const row of legacyRows) {
+      const classId = classByStudent.get(row.studentId);
+      if (!classId) continue;
+      const key = `${classId}:${row.subjectId}:END_TERM`;
+      if (!enteredStudents.has(key)) enteredStudents.set(key, new Set());
+      enteredStudents.get(key)!.add(row.studentId);
+    }
+
+    const teachersByClassSubject = new Map<string, Array<{ id: string; name: string }>>();
+    for (const assignment of teachingAssignments) {
+      const key = `${assignment.classId}:${assignment.subjectId}`;
+      if (!teachersByClassSubject.has(key)) teachersByClassSubject.set(key, []);
+      const list = teachersByClassSubject.get(key)!;
+      if (list.some((teacher) => teacher.id === assignment.teacher.id)) continue;
+      const name = `${assignment.teacher.firstName || ''} ${assignment.teacher.lastName || ''}`.trim() || 'Teacher';
+      list.push({ id: assignment.teacher.id, name });
+    }
+
+    const classProgress = classes.map((classEntity) => {
+      const enrolledStudents = activeStudentsByClass.get(classEntity.id);
+      const classStudents = enrolledStudents && enrolledStudents.size > 0
+        ? enrolledStudents
+        : computedStudentsByClass.get(classEntity.id) || new Set<string>();
+      const totalStudents = classStudents.size;
+      const classTeacher = classEntity.classTeacher;
+      const classTeacherName = classTeacher ? `${classTeacher.firstName || ''} ${classTeacher.lastName || ''}`.trim() : null;
+      const subjects = [...new Map(classEntity.classSubjects.map((item) => [item.subjectId, item])).values()];
+
+      const examDetails = {} as Record<ExamTypeKey, ReturnType<typeof emptyExam>>;
+      for (const examType of examTypes) {
+        const subjectProgress = subjects.map(({ subjectId, subject }) => {
+          const entered = enteredStudents.get(`${classEntity.id}:${subjectId}:${examType}`) || new Set<string>();
+          let enteredCount = 0;
+          for (const studentId of entered) {
+            if (classStudents.has(studentId)) enteredCount += 1;
+          }
+          if (totalStudents > 0 && enteredCount > totalStudents) enteredCount = totalStudents;
+          const completionRate = totalStudents > 0 ? Math.round((enteredCount / totalStudents) * 100) : 0;
+          return {
+            subjectId,
+            subjectName: subject?.name || 'Subject',
+            subjectCode: subject?.code || null,
+            enteredCount,
+            totalStudents,
+            unenteredCount: Math.max(totalStudents - enteredCount, 0),
+            completionRate,
+            complete: totalStudents > 0 && enteredCount >= totalStudents,
+            teachers: teachersByClassSubject.get(`${classEntity.id}:${subjectId}`) || [],
+          };
+        });
+
+        const incompleteByTeacher = new Map<string, {
+          id: string;
+          name: string;
+          subjects: Array<{ subjectId: string; subjectName: string; enteredCount: number; totalStudents: number; completionRate: number }>;
+        }>();
+        for (const subject of subjectProgress) {
+          if (subject.complete) continue;
+          const responsible = subject.teachers.length > 0
+            ? subject.teachers
+            : [{ id: 'unassigned', name: 'No teacher assigned' }];
+          for (const teacher of responsible) {
+            if (!incompleteByTeacher.has(teacher.id)) {
+              incompleteByTeacher.set(teacher.id, { id: teacher.id, name: teacher.name, subjects: [] });
+            }
+            incompleteByTeacher.get(teacher.id)!.subjects.push({
+              subjectId: subject.subjectId,
+              subjectName: subject.subjectName,
+              enteredCount: subject.enteredCount,
+              totalStudents: subject.totalStudents,
+              completionRate: subject.completionRate,
+            });
+          }
+        }
+        const outstandingTeachers = [...incompleteByTeacher.values()]
+          .map((teacher) => {
+            const enteredCount = teacher.subjects.reduce((sum, item) => sum + item.enteredCount, 0);
+            const totalExpected = teacher.subjects.reduce((sum, item) => sum + item.totalStudents, 0);
+            return {
+              ...teacher,
+              pendingSubjects: teacher.subjects.length,
+              enteredCount,
+              totalExpected,
+              completionRate: totalExpected > 0 ? Math.round((enteredCount / totalExpected) * 100) : 0,
+            };
+          })
+          .sort((a, b) => b.pendingSubjects - a.pendingSubjects || a.name.localeCompare(b.name));
+
+        const completeSubjects = subjectProgress.filter((subject) => subject.complete).length;
+        const completionRate = subjectProgress.length > 0
+          ? Math.round(subjectProgress.reduce((sum, subject) => sum + subject.completionRate, 0) / subjectProgress.length)
+          : 0;
+        examDetails[examType] = {
+          examType,
+          totalStudents,
+          totalSubjects: subjectProgress.length,
+          completeSubjects,
+          completionRate,
+          complete: subjectProgress.length > 0 && completeSubjects === subjectProgress.length,
+          subjects: subjectProgress,
+          outstandingTeachers,
+        };
+      }
+
+      return {
+        classId: classEntity.id,
+        className: classEntity.name,
+        classTeacherName: classTeacherName || null,
+        totalStudents,
+        exams: examDetails,
+      };
+    });
+
+    const summary = Object.fromEntries(examTypes.map((examType) => {
+      const classExams = classProgress.map((item) => item.exams[examType]);
+      const allSubjects = classExams.flatMap((item) => item.subjects);
+      return [examType, {
+        examType,
+        totalClasses: classProgress.length,
+        completeClasses: classExams.filter((item) => item.complete).length,
+        totalSubjects: allSubjects.length,
+        completeSubjects: allSubjects.filter((item) => item.complete).length,
+        completionRate: allSubjects.length > 0
+          ? Math.round(allSubjects.reduce((sum, item) => sum + item.completionRate, 0) / allSubjects.length)
+          : 0,
+        complete: classProgress.length > 0 && classExams.every((item) => item.complete),
+      }];
+    }));
+
+    return {
+      termId: term.id,
+      termName: term.name,
+      academicYearId: term.academicYearId,
+      generatedAt: new Date().toISOString(),
+      examTypes: [...examTypes],
+      classes: classProgress,
+      summary,
+    };
+  }
+
   async getUserAccess(actor: AccessUser, userId: string) {
     if (!actor.schoolId) throw new ForbiddenException('No school context is active');
     const membership = await this.prisma.schoolUser.findFirst({

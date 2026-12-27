@@ -387,6 +387,14 @@ const regularNav: NavItem[] = [
     institutionTypes: ['PRIMARY_SCHOOL', 'SECONDARY_SCHOOL', 'ADVANCED_SECONDARY', 'COLLEGE', 'UNIVERSITY']
   },
   {
+    name: 'Results Entry Progress',
+    href: '/dashboard/results-entry-progress',
+    icon: 'fa-stream',
+    color: '#0d9488',
+    typeRoles: ROLE_MAP.teaching,
+    institutionTypes: ['PRIMARY_SCHOOL', 'SECONDARY_SCHOOL', 'ADVANCED_SECONDARY', 'COLLEGE', 'UNIVERSITY']
+  },
+  {
     name: 'Results',
     href: '/dashboard/results',
     icon: 'fa-chart-bar',

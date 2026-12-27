@@ -2873,6 +2873,7 @@ export const accessApi = {
     api.patch(`/users/${userId}/permissions`, { permissions, resultEntryPermissions }),
   getLiveResults: (termId?: string) => api.get('/results/live', { params: termId ? { termId } : undefined }),
   getResultsCompletion: (termId?: string) => api.get('/results/completion', { params: termId ? { termId } : undefined }),
+  getResultsEntryProgress: (termId?: string) => api.get('/results/entry-progress', { params: termId ? { termId } : undefined }),
 };
 
 export const platformRoleApi = {
