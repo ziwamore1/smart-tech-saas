@@ -686,7 +686,7 @@ export class AiTutorService {
     }
 
     // Extract the actual topic/question content
-    const topicMatch = message.match(/(?:explain|what is|how does|why does|define|tell me about|what are|what's|describe)\s+(.+?)(?:\?|$)/i);
+    const topicMatch = message.match(/(?:explain|what is|how does|why does|define|tell me about|what are|what's|describe|let's dive into|dive into|work on|learn about)\s+(.+?)(?:\?|$)/i);
     const topic = topicMatch ? topicMatch[1].trim() : '';
 
     // Greetings
@@ -775,7 +775,7 @@ export class AiTutorService {
     }
 
     // Performance-based guidance
-    if (weakAreas?.length && context.currentPerformance?.average != null && context.currentPerformance.average < 50) {
+    if (!context.subject && weakAreas?.length && context.currentPerformance?.average != null && context.currentPerformance.average < 50) {
       const explanation = `Let's work on improving **${weakAreas.slice(0, 2).join(' and ')}**. Your current average is ${context.currentPerformance.average}%. Would you like me to:\n\n1. Explain a concept from ${weakAreas[0]}?\n2. Give you a practice problem?\n3. Create a simple study plan?`;
       if (structured) {
         return JSON.stringify({
