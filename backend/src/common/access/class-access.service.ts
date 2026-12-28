@@ -728,22 +728,63 @@ export class ClassAccessService {
     if (!term) return [];
     const classes = await this.prisma.class.findMany({
       where: { schoolId: user.schoolId },
-      select: { id: true, name: true, classSubjects: { select: { subjectId: true, subject: { select: { id: true, name: true, code: true } } } } },
+      select: { id: true, name: true, classSubjects: { select: { subjectId: true, isCore: true, subject: { select: { id: true, name: true, code: true } } } } },
       orderBy: { name: 'asc' },
     });
     return Promise.all(classes.map((classEntity) => this.runExclusive(async () => {
-      const enrolled = await this.prisma.enrollment.count({ where: { schoolId: user.schoolId, classId: classEntity.id, academicYearId: term.academicYearId, status: 'ACTIVE', student: { status: 'ACTIVE' } } });
-      const enrolledFallback = await this.prisma.computedResult.findMany({ where: { schoolId: user.schoolId, classId: classEntity.id, termId: term.id, OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } }, select: { studentId: true }, distinct: ['studentId'] }).then(r => r.length);
-      const effectiveEnrolled = enrolled || enrolledFallback;
-      const subjects = await Promise.all(classEntity.classSubjects.map(async ({ subjectId, subject }) => {
+      const [enrolledStudents, assignedSubjectRows] = await Promise.all([
+        this.prisma.enrollment.findMany({
+          where: { schoolId: user.schoolId, classId: classEntity.id, academicYearId: term.academicYearId, status: 'ACTIVE', student: { status: 'ACTIVE' } },
+          select: { studentId: true },
+          distinct: ['studentId'],
+        }),
+        this.prisma.studentSubject.findMany({
+          where: {
+            schoolId: user.schoolId,
+            classId: classEntity.id,
+            isActive: true,
+            OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }],
+          },
+          select: { studentId: true, subjectId: true },
+          distinct: ['studentId', 'subjectId'],
+        }),
+      ]);
+      let classStudentIds = new Set(enrolledStudents.map((row) => row.studentId));
+      if (classStudentIds.size === 0) {
+        const fallbackRows = await this.prisma.computedResult.findMany({
+          where: { schoolId: user.schoolId, classId: classEntity.id, termId: term.id, OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } },
+          select: { studentId: true },
+          distinct: ['studentId'],
+        });
+        classStudentIds = new Set(fallbackRows.map((row) => row.studentId));
+      }
+      const effectiveEnrolled = classStudentIds.size;
+      const assignedStudentsBySubject = new Map<string, Set<string>>();
+      for (const row of assignedSubjectRows) {
+        if (!assignedStudentsBySubject.has(row.subjectId)) assignedStudentsBySubject.set(row.subjectId, new Set());
+        assignedStudentsBySubject.get(row.subjectId)!.add(row.studentId);
+      }
+      const hasExplicitAssignments = assignedSubjectRows.length > 0;
+      const subjects = await Promise.all(classEntity.classSubjects.map(async ({ subjectId, isCore, subject }) => {
+        const assignedStudents = assignedStudentsBySubject.get(subjectId);
+        const isOptional = isCore === false;
+        const expectedStudentIds = isOptional && hasExplicitAssignments
+          ? new Set([...classStudentIds].filter((studentId) => assignedStudents?.has(studentId)))
+          : classStudentIds;
+        const expectedCount = expectedStudentIds.size;
         const [entered, componentEntered, computedEntered] = await Promise.all([
           this.prisma.result.findMany({ where: { schoolId: user.schoolId, termId: term.id, subjectId, student: { status: 'ACTIVE', enrollments: { some: { classId: classEntity.id, academicYearId: term.academicYearId, status: 'ACTIVE' } } } }, select: { studentId: true }, distinct: ['studentId'] }),
           this.prisma.studentAssessmentResult.findMany({ where: { classId: classEntity.id, termId: term.id, subjectId, student: { status: 'ACTIVE' }, OR: [{ rawScore: { not: null } }, { isAbsent: true }] }, select: { studentId: true }, distinct: ['studentId'] }),
           this.prisma.computedResult.findMany({ where: { classId: classEntity.id, termId, subjectId, OR: [{ finalPercentage: { not: null } }, { totalRawScore: { not: null } }, { isAbsent: true }], student: { status: 'ACTIVE' } }, select: { studentId: true }, distinct: ['studentId'] }),
         ]);
-        const enteredStudentIds = new Set([...entered, ...componentEntered, ...computedEntered].map((row) => row.studentId));
+        const enteredStudentIds = new Set([...entered, ...componentEntered, ...computedEntered]
+          .map((row) => row.studentId)
+          .filter((studentId) => expectedStudentIds.has(studentId)));
         const enteredCount = enteredStudentIds.size;
-        return { ...subject, enteredCount, totalStudents: effectiveEnrolled, completionRate: effectiveEnrolled ? Math.round((enteredCount / effectiveEnrolled) * 100) : 0, complete: effectiveEnrolled > 0 && enteredCount >= effectiveEnrolled };
+        const complete = expectedCount > 0
+          ? enteredCount >= expectedCount
+          : (isOptional && hasExplicitAssignments);
+        return { ...subject, enteredCount, totalStudents: expectedCount, completionRate: expectedCount ? Math.round((enteredCount / expectedCount) * 100) : (complete ? 100 : 0), complete };
       }));
       const completeSubjects = subjects.filter((subject) => subject.complete).length;
       return { classId: classEntity.id, className: classEntity.name, totalStudents: effectiveEnrolled, totalSubjects: subjects.length, completeSubjects, completionRate: subjects.length ? Math.round((subjects.reduce((sum, subject) => sum + subject.completionRate, 0) / subjects.length)) : 0, complete: subjects.length > 0 && completeSubjects === subjects.length, subjects };
@@ -814,7 +855,8 @@ export class ClassAccessService {
         });
     if (!term) return emptyPayload;
 
-    const [classes, enrollments, computedRows, legacyRows, teachingAssignments] = await Promise.all([
+    const normalizeExam = (value: unknown) => String(value || '').trim().toUpperCase().replace(/[ -]+/g, '_');
+    const [classes, enrollments, computedRows, legacyRows, teachingAssignments, assignmentRows, componentRows, configRows] = await Promise.all([
       this.prisma.class.findMany({
         where: { schoolId: user.schoolId },
         select: {
@@ -824,7 +866,7 @@ export class ClassAccessService {
           classTeacher: { select: { id: true, firstName: true, lastName: true } },
           classSubjects: {
             where: { isActive: true, OR: [{ academicYearId: null }, { academicYearId: term.academicYearId }] },
-            select: { subjectId: true, subject: { select: { id: true, name: true, code: true } } },
+            select: { subjectId: true, isCore: true, subject: { select: { id: true, name: true, code: true } } },
           },
         },
         orderBy: [{ order: 'asc' }, { name: 'asc' }],
@@ -851,6 +893,41 @@ export class ClassAccessService {
         where: { schoolId: user.schoolId, academicYearId: term.academicYearId },
         select: { classId: true, subjectId: true, teacher: { select: { id: true, firstName: true, lastName: true } } },
       }),
+      this.prisma.studentSubject.findMany({
+        where: {
+          schoolId: user.schoolId,
+          isActive: true,
+          OR: [{ academicYearKey: term.academicYearId }, { academicYearId: term.academicYearId }],
+        },
+        select: { classId: true, subjectId: true, studentId: true },
+        distinct: ['classId', 'subjectId', 'studentId'],
+      }),
+      this.prisma.studentAssessmentResult.findMany({
+        where: {
+          termId: term.id,
+          class: { schoolId: user.schoolId },
+          student: { status: 'ACTIVE' },
+          OR: [{ rawScore: { not: null } }, { isAbsent: true }],
+        },
+        select: {
+          classId: true,
+          subjectId: true,
+          studentId: true,
+          assessmentDefId: true,
+          assessmentDef: { select: { examType: true } },
+        },
+      }),
+      this.prisma.termAssessmentConfiguration.findMany({
+        where: { termId: term.id, class: { schoolId: user.schoolId } },
+        select: {
+          classId: true,
+          subjectId: true,
+          assessmentDefId: true,
+          aggregateExamType: true,
+          weightPercentage: true,
+          assessmentDef: { select: { examType: true } },
+        },
+      }),
     ]);
 
     const activeStudentsByClass = new Map<string, Set<string>>();
@@ -861,23 +938,86 @@ export class ClassAccessService {
       if (!classByStudent.has(enrollment.studentId)) classByStudent.set(enrollment.studentId, enrollment.classId);
     }
 
+    const assignedStudentsByClassSubject = new Map<string, Set<string>>();
+    const classesWithExplicitAssignments = new Set<string>();
+    for (const row of assignmentRows) {
+      classesWithExplicitAssignments.add(row.classId);
+      const key = `${row.classId}:${row.subjectId}`;
+      if (!assignedStudentsByClassSubject.has(key)) assignedStudentsByClassSubject.set(key, new Set());
+      assignedStudentsByClassSubject.get(key)!.add(row.studentId);
+    }
+
+    const configsByClassSubject = new Map<string, typeof configRows>();
+    for (const config of configRows) {
+      const key = `${config.classId}:${config.subjectId}`;
+      if (!configsByClassSubject.has(key)) configsByClassSubject.set(key, []);
+      configsByClassSubject.get(key)!.push(config);
+    }
+    const componentExamTypeByKey = new Map<string, string>();
+    for (const [classSubjectKey, configs] of configsByClassSubject) {
+      const examTypesForConfigs = configs.map((config) => normalizeExam(config.assessmentDef?.examType)).filter(Boolean);
+      const uniqueExamTypes = new Set(examTypesForConfigs);
+      const totalWeight = configs.reduce((sum, config) => sum + (Number(config.weightPercentage) || 0), 0);
+      const allWeighted = configs.length > 1
+        && configs.every((config) => Number(config.weightPercentage) > 0)
+        && Math.abs(totalWeight - 100) < 0.001;
+      let aggregateTarget: string | null = null;
+      if (uniqueExamTypes.size > 1 && allWeighted && examTypesForConfigs.length === configs.length) {
+        const explicit = configs
+          .map((config) => config.aggregateExamType ? normalizeExam(config.aggregateExamType) : null)
+          .filter(Boolean) as string[];
+        if (explicit.length > 0) aggregateTarget = explicit[0];
+        else if (uniqueExamTypes.has('END_TERM')) aggregateTarget = 'END_TERM';
+        else if (uniqueExamTypes.has('MID_TERM')) aggregateTarget = 'MID_TERM';
+        else aggregateTarget = examTypesForConfigs[0] || null;
+      }
+      for (const config of configs) {
+        const target = aggregateTarget || normalizeExam(config.assessmentDef?.examType);
+        if (target) componentExamTypeByKey.set(`${classSubjectKey}:${config.assessmentDefId}`, target);
+      }
+    }
+
     const computedStudentsByClass = new Map<string, Set<string>>();
     const enteredStudents = new Map<string, Set<string>>();
+    const addEnteredStudent = (classId: string, subjectId: string, studentId: string, examType: string) => {
+      if (!examTypes.includes(examType as ExamTypeKey)) return;
+      const key = `${classId}:${subjectId}:${examType}`;
+      if (!enteredStudents.has(key)) enteredStudents.set(key, new Set());
+      enteredStudents.get(key)!.add(studentId);
+    };
     for (const row of computedRows) {
       if (!computedStudentsByClass.has(row.classId)) computedStudentsByClass.set(row.classId, new Set());
       computedStudentsByClass.get(row.classId)!.add(row.studentId);
-      if (!examTypes.includes(row.examType as ExamTypeKey)) continue;
-      const key = `${row.classId}:${row.subjectId}:${row.examType}`;
-      if (!enteredStudents.has(key)) enteredStudents.set(key, new Set());
-      enteredStudents.get(key)!.add(row.studentId);
+      addEnteredStudent(row.classId, row.subjectId, row.studentId, row.examType);
+    }
+    for (const row of componentRows) {
+      const mappedExamType = componentExamTypeByKey.get(`${row.classId}:${row.subjectId}:${row.assessmentDefId}`)
+        || normalizeExam(row.assessmentDef?.examType);
+      addEnteredStudent(row.classId, row.subjectId, row.studentId, mappedExamType);
     }
     for (const row of legacyRows) {
       const classId = classByStudent.get(row.studentId);
       if (!classId) continue;
-      const key = `${classId}:${row.subjectId}:END_TERM`;
-      if (!enteredStudents.has(key)) enteredStudents.set(key, new Set());
-      enteredStudents.get(key)!.add(row.studentId);
+      addEnteredStudent(classId, row.subjectId, row.studentId, 'END_TERM');
     }
+
+    const specialSubjectIds = new Set<string>();
+    const classSubjectIdsByClass = new Map<string, Set<string>>();
+    for (const classEntity of classes) {
+      const subjectIds = new Set(classEntity.classSubjects.map((item) => item.subjectId));
+      classSubjectIdsByClass.set(classEntity.id, subjectIds);
+    }
+    for (const row of assignmentRows) {
+      const classSubjectIds = classSubjectIdsByClass.get(row.classId);
+      if (classSubjectIds && !classSubjectIds.has(row.subjectId)) specialSubjectIds.add(row.subjectId);
+    }
+    const specialSubjects = specialSubjectIds.size > 0
+      ? await this.prisma.subject.findMany({
+          where: { id: { in: Array.from(specialSubjectIds) }, schoolId: user.schoolId },
+          select: { id: true, name: true, code: true },
+        })
+      : [];
+    const specialSubjectById = new Map(specialSubjects.map((subject) => [subject.id, subject]));
 
     const teachersByClassSubject = new Map<string, Array<{ id: string; name: string }>>();
     for (const assignment of teachingAssignments) {
@@ -898,26 +1038,47 @@ export class ClassAccessService {
       const classTeacher = classEntity.classTeacher;
       const classTeacherName = classTeacher ? `${classTeacher.firstName || ''} ${classTeacher.lastName || ''}`.trim() : null;
       const subjects = [...new Map(classEntity.classSubjects.map((item) => [item.subjectId, item])).values()];
+      for (const subjectId of specialSubjectIds) {
+        if (subjects.some((item) => item.subjectId === subjectId)) continue;
+        if (!assignedStudentsByClassSubject.has(`${classEntity.id}:${subjectId}`)) continue;
+        subjects.push({
+          subjectId,
+          isCore: false,
+          subject: specialSubjectById.get(subjectId) || null,
+        } as (typeof subjects)[number]);
+      }
+      const hasClassExplicitAssignments = classesWithExplicitAssignments.has(classEntity.id);
 
       const examDetails = {} as Record<ExamTypeKey, ReturnType<typeof emptyExam>>;
       for (const examType of examTypes) {
-        const subjectProgress = subjects.map(({ subjectId, subject }) => {
+        const subjectProgress = subjects.map(({ subjectId, subject, isCore }) => {
+          const isOptional = isCore === false;
+          const assignedStudents = assignedStudentsByClassSubject.get(`${classEntity.id}:${subjectId}`);
+          const expectedStudents = isOptional && hasClassExplicitAssignments
+            ? new Set([...classStudents].filter((studentId) => assignedStudents?.has(studentId)))
+            : classStudents;
+          const expectedCount = expectedStudents.size;
           const entered = enteredStudents.get(`${classEntity.id}:${subjectId}:${examType}`) || new Set<string>();
           let enteredCount = 0;
           for (const studentId of entered) {
-            if (classStudents.has(studentId)) enteredCount += 1;
+            if (expectedStudents.has(studentId)) enteredCount += 1;
           }
-          if (totalStudents > 0 && enteredCount > totalStudents) enteredCount = totalStudents;
-          const completionRate = totalStudents > 0 ? Math.round((enteredCount / totalStudents) * 100) : 0;
+          if (expectedCount > 0 && enteredCount > expectedCount) enteredCount = expectedCount;
+          const completionRate = expectedCount > 0
+            ? Math.round((enteredCount / expectedCount) * 100)
+            : (isOptional && hasClassExplicitAssignments ? 100 : 0);
+          const complete = expectedCount > 0
+            ? enteredCount >= expectedCount
+            : (isOptional && hasClassExplicitAssignments);
           return {
             subjectId,
             subjectName: subject?.name || 'Subject',
             subjectCode: subject?.code || null,
             enteredCount,
-            totalStudents,
-            unenteredCount: Math.max(totalStudents - enteredCount, 0),
+            totalStudents: expectedCount,
+            unenteredCount: Math.max(expectedCount - enteredCount, 0),
             completionRate,
-            complete: totalStudents > 0 && enteredCount >= totalStudents,
+            complete,
             teachers: teachersByClassSubject.get(`${classEntity.id}:${subjectId}`) || [],
           };
         });

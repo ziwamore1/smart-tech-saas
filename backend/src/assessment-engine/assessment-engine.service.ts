@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Logger, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { GradingEngineService } from '../grading-engine/grading-engine.service';
 import { SocketGateway } from '../messaging/socket.gateway';
@@ -87,6 +87,23 @@ export class AssessmentEngineService {
     @Optional() private schoolEvents?: SchoolEventsGateway,
     @Optional() private readonly activityService?: SchoolActivityService,
   ) {}
+
+  private async assertSheetEditable(schoolId: string, classId: string, termId: string, examType?: string | null) {
+    const normalized = examType ? normalizeExamType(examType) : '';
+    const lockedSheet = await this.prisma.resultSheet.findFirst({
+      where: {
+        schoolId,
+        classId,
+        termId,
+        ...(normalized ? { examType: normalized } : {}),
+        status: { in: ['PUBLISHED', 'LOCKED'] },
+      },
+      select: { status: true },
+    });
+    if (lockedSheet) {
+      throw new ForbiddenException(`This result sheet is ${String(lockedSheet.status).toLowerCase()} and cannot be edited. Contact the Director to unlock it.`);
+    }
+  }
 
   private async emitLiveResult(schoolId: string, data: { classId: string; subjectId: string; termId: string; studentId?: string; score?: number | null; enteredBy?: string }) {
     try {
@@ -862,6 +879,11 @@ export class AssessmentEngineService {
     const decimalPlaces = config?.decimalPlaces ?? 0;
     const allowNegative = config?.allowNegative ?? false;
     const allowHalfMarks = config?.allowHalfMarks ?? true;
+    const def = await this.prisma.assessmentDefinition.findUnique({
+      where: { id: assessmentDefId },
+      select: { examType: true },
+    });
+    await this.assertSheetEditable(schoolId, classId, termId, data.examType || config?.aggregateExamType || def?.examType || entryExamType);
 
     const batch = await this.prisma.assessmentBatch.create({
       data: {
@@ -1016,10 +1038,6 @@ export class AssessmentEngineService {
 
     this.logger.log(`Bulk entered ${results.length} scores for batch ${batch.id}`);
 
-    const def = await this.prisma.assessmentDefinition.findUnique({
-      where: { id: assessmentDefId },
-      select: { examType: true },
-    });
     let sheet: any = null;
 
     await (async () => {
@@ -1107,6 +1125,11 @@ export class AssessmentEngineService {
 
     const effectiveMaxScore = config?.maxScore || data.maxScore || 100;
     const decimalPlaces = config?.decimalPlaces ?? 0;
+    const singleDef = await this.prisma.assessmentDefinition.findUnique({
+      where: { id: data.assessmentDefId },
+      select: { examType: true },
+    });
+    await this.assertSheetEditable(schoolId, data.classId, data.termId, data.examType || config?.aggregateExamType || singleDef?.examType || entryExamType);
 
     const isAbsent = data.isAbsent || data.absentCode === 'X' || data.absentCode === 'A';
 

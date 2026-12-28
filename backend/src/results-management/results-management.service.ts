@@ -2117,8 +2117,18 @@ export class ResultsManagementService {
       throw new BadRequestException('Invalid term');
     }
 
-    if (term.resultsLocked) {
-      throw new BadRequestException('Results are locked for this term');
+    const lockedSheet = await this.prisma.resultSheet.findFirst({
+      where: {
+        schoolId,
+        classId,
+        termId,
+        examType: normalisedExamType,
+        status: { in: ['PUBLISHED', 'LOCKED'] },
+      },
+      select: { status: true },
+    });
+    if (lockedSheet) {
+      throw new BadRequestException(`This result sheet is ${String(lockedSheet.status).toLowerCase()} and cannot be edited`);
     }
 
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });

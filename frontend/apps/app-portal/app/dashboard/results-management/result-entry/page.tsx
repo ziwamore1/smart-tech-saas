@@ -238,12 +238,19 @@ function ResultEntryContent() {
     },
   });
   const terms = useMemo(() => Array.isArray(termsData) ? termsData : [], [termsData]);
+  const selectedTermObj = useMemo(
+    () => terms.find((term: any) => term.id === selectedTerm) || null,
+    [terms, selectedTerm],
+  );
+  const selectedAcademicYearId = selectedTermObj?.academicYearId
+    || selectedTermObj?.academicYear?.id
+    || undefined;
 
   const { data: classSubjectsData } = useQuery({
-    queryKey: ['class-subjects', selectedClass],
+    queryKey: ['class-subjects', selectedClass, selectedAcademicYearId || ''],
     queryFn: async () => {
       if (!selectedClass) return [];
-       const r = await accessApi.getTeachingSubjects(selectedClass);
+       const r = await accessApi.getTeachingSubjects(selectedClass, selectedAcademicYearId);
        const d = r.data?.data || r.data;
        // The access endpoint returns subjects directly, while older endpoints
        // return class-subject rows with a nested `subject` property. Keep one
@@ -380,12 +387,19 @@ function ResultEntryContent() {
   // Find-or-create the result sheet for the selected class + term + exam.
   // The backend auto-provisions a DRAFT sheet when none matches yet, so this
   // page never needs a manual "create sheet" step (its standalone superpower).
-  const { data: sheetData } = useQuery({
-    queryKey: ['result-sheet-entry', requestedSheetId, selectedClass, selectedTerm, selectedExamType],
+  const hasExplicitSheetSelection = !!(selectedClass && selectedTerm && selectedExamType);
+  const sheetQuery = useQuery({
+    queryKey: [
+      'result-sheet-entry',
+      hasExplicitSheetSelection ? selectedClass : null,
+      hasExplicitSheetSelection ? selectedTerm : null,
+      hasExplicitSheetSelection ? selectedExamType : null,
+      hasExplicitSheetSelection ? null : requestedSheetId,
+    ],
     queryFn: async () => {
       // Explicit class/term/exam selections always win — so changing the exam
       // after arriving via ?sheetId= re-targets entry to the right sheet.
-      if (selectedClass && selectedTerm && selectedExamType) {
+      if (hasExplicitSheetSelection) {
         const r = await api.get('/results-management/sheets', { params: { classId: selectedClass, termId: selectedTerm, examType: selectedExamType } });
         const sheets = r.data?.data || r.data;
         return Array.isArray(sheets) && sheets.length > 0 ? sheets[0] : null;
@@ -396,9 +410,11 @@ function ResultEntryContent() {
       }
       return null;
     },
-    enabled: !!requestedSheetId || (!!selectedClass && !!selectedTerm && !!selectedExamType),
-    staleTime: 30000,
+    enabled: !!requestedSheetId || hasExplicitSheetSelection,
+    staleTime: 0,
+    retry: 2,
   });
+  const { data: sheetData } = sheetQuery;
 
   useEffect(() => {
     if (!sheetData) return;
@@ -409,39 +425,16 @@ function ResultEntryContent() {
     if (sheetData.examType && !selectedExamType) setSelectedExamType(sheetData.examType);
   }, [sheetData, requestedSheetId, selectedClass, selectedTerm, selectedExamType]);
 
-  const { data: studentsData, isLoading: studentsLoading } = useQuery({
-    queryKey: ['sheet-students', selectedClass, selectedTerm, selectedExamType, sheetData?.id || requestedSheetId],
+  const studentsQuery = useQuery({
+    queryKey: ['sheet-students', selectedClass, selectedTerm, selectedExamType, sheetData?.id || ''],
     queryFn: async () => {
-      if (!selectedClass || !selectedTerm) return [];
-      const activeSheetId = sheetData?.id || requestedSheetId;
-      if (activeSheetId) {
-        try {
-          const sr = await api.get(`/results-management/sheets/${activeSheetId}/students`);
-          const sd = sr.data?.data || sr.data;
-          const sheetStudents = sd && !Array.isArray(sd) && sd.students
-            ? sd.students
-            : Array.isArray(sd) ? sd : [];
-          if (sheetStudents.length > 0) return sheetStudents;
-        } catch {
-          // Fall through to enrollment data so entry remains usable if the
-          // sheet is still being created or temporarily unavailable.
-        }
-      }
-
-      const er = await api.get(`/enrollments/class/${selectedClass}`);
-      const ed = er.data?.data || er.data || [];
-      const enrollments = Array.isArray(ed) ? ed : ed.enrollments || ed.data || [];
-      return (Array.isArray(enrollments) ? enrollments : []).map((enr: any) => {
-        const student = enr.student || enr;
-        return {
-          id: student.id,
-          firstName: student.firstName,
-          lastName: student.lastName,
-          admissionNumber: student.admissionNumber,
-          gender: student.gender,
-          results: [],
-        };
-      }).sort((a: any, b: any) => {
+      if (!sheetData?.id) return [];
+      const sr = await api.get(`/results-management/sheets/${sheetData.id}/students`, { timeout: 30000 });
+      const sd = sr.data?.data || sr.data;
+      const sheetStudents = sd && !Array.isArray(sd) && sd.students
+        ? sd.students
+        : Array.isArray(sd) ? sd : [];
+      return [...sheetStudents].sort((a: any, b: any) => {
         const lastName = (a.lastName || '').localeCompare(b.lastName || '', undefined, { sensitivity: 'base' });
         if (lastName !== 0) return lastName;
         const firstName = (a.firstName || '').localeCompare(b.firstName || '', undefined, { sensitivity: 'base' });
@@ -449,9 +442,23 @@ function ResultEntryContent() {
         return String(a.id || '').localeCompare(String(b.id || ''));
       });
     },
-    enabled: !!selectedClass && !!selectedTerm && !!selectedExamType,
+    enabled: !!sheetData?.id,
+    staleTime: 0,
+    gcTime: 10 * 60 * 1000,
+    retry: 2,
+    refetchOnWindowFocus: true,
   });
+  const { data: studentsData, isError: studentsError, refetch: refetchStudents } = studentsQuery;
+  const studentsLoading = sheetQuery.isLoading
+    || (hasExplicitSheetSelection && !sheetData && !sheetQuery.isError)
+    || (!!sheetData?.id && (studentsQuery.isLoading || (studentsQuery.isFetching && !studentsData)));
+  const sheetLoadError = sheetQuery.isError || studentsError;
+  const retrySheetLoad = () => {
+    if (sheetQuery.isError) void sheetQuery.refetch();
+    if (studentsError) void refetchStudents();
+  };
   const students = useMemo(() => Array.isArray(studentsData) ? studentsData : [], [studentsData]);
+  const isSheetReadOnly = ['PUBLISHED', 'LOCKED'].includes(String(sheetData?.status || '').toUpperCase());
 
   // Filter subjects based on entry mode
   const displaySubjects = useMemo(() => {
@@ -504,6 +511,7 @@ function ResultEntryContent() {
       queryClient.invalidateQueries({ queryKey: ['view-results-sheet'] });
       queryClient.invalidateQueries({ queryKey: ['view-results-students'] });
       queryClient.invalidateQueries({ queryKey: ['result-sheet-entry'] });
+      queryClient.invalidateQueries({ queryKey: ['results-entry-progress-dashboard'] });
 
       setBulkSaving(false);
       const requested = variables?.length || 0;
@@ -515,7 +523,7 @@ function ResultEntryContent() {
         setShowSavedBanner(false);
         toast.error(`No scores were saved`, {
           description: errorCount > 0
-            ? `${errorCount} score${errorCount !== 1 ? 's' : ''} failed. ${data?.details?.[0]?.error || 'Check that the term is not locked and that you have permission to enter results for this class and subject.'}`
+            ? `${errorCount} score${errorCount !== 1 ? 's' : ''} failed. ${data?.details?.[0]?.error || 'Check that the result sheet is not published or locked and that you have permission to enter results for this class and subject.'}`
             : 'The server did not confirm any saved results. Please try again.',
           duration: 10000,
         });
@@ -709,6 +717,7 @@ function ResultEntryContent() {
       queryClient.invalidateQueries({ queryKey: ['view-results-sheet'] });
       queryClient.invalidateQueries({ queryKey: ['view-results-students'] });
       queryClient.invalidateQueries({ queryKey: ['results'] });
+      queryClient.invalidateQueries({ queryKey: ['results-entry-progress-dashboard'] });
 
        const failures = saveResponses.flatMap(response => response?.validationErrors || []);
        const savedCount = saveResponses.reduce((count, response) => count + (response?.results?.length || 0), 0);
@@ -932,7 +941,23 @@ function ResultEntryContent() {
   }, [students, subjectConfigs, componentScores, selectedSubject, isSelectedSubjectAvailable]);
 
   const userRoles = user?.allRoles || user?.roles || [];
-  const isDirector = userRoles.some((r: string) => ['Director', 'Deputy Director', 'Head Teacher', 'Deputy Head'].includes(r));
+  const isDirector = userRoles.some((r: string) => ['Director', 'SuperAdmin'].includes(String(r)));
+  const sheetActionMutation = useMutation({
+    mutationFn: (action: 'lock' | 'unlock') => {
+      if (!sheetData?.id) throw new Error('Result sheet is still loading');
+      return api.post(`/results-management/sheets/${sheetData.id}/${action}`, undefined, { timeout: 120000 });
+    },
+    onSuccess: (_response, action) => {
+      queryClient.invalidateQueries({ queryKey: ['result-sheet-entry'] });
+      queryClient.invalidateQueries({ queryKey: ['sheet-students'] });
+      queryClient.invalidateQueries({ queryKey: ['result-sheets'] });
+      queryClient.invalidateQueries({ queryKey: ['results-entry-progress-dashboard'] });
+      toast.success(action === 'lock' ? 'Result sheet locked' : 'Result sheet unlocked');
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.message || error?.message || 'Could not update result sheet lock');
+    },
+  });
 
   const selectedSubjectName = useMemo(() => {
     if (selectedSubject === 'all') return 'All Subjects';
@@ -981,6 +1006,18 @@ function ResultEntryContent() {
 
   return (
     <div>
+      {isSheetReadOnly && (
+        <div style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px', padding: '12px 20px', fontSize: '14px', color: '#991b1b' }}>
+          <i className={`fa ${String(sheetData?.status).toUpperCase() === 'LOCKED' ? 'fa-lock' : 'fa-globe'}`}></i>
+          <span>
+            This result sheet is <strong>{sheetData?.status}</strong> and locked from editing.
+            {isDirector && String(sheetData?.status).toUpperCase() === 'LOCKED'
+              ? ' Use Unlock Results to reopen it.'
+              : ' Unpublishing or adjusting the sheet status is required before scores can be changed.'}
+          </span>
+        </div>
+      )}
+
       {/* Saved banner */}
       {showSavedBanner && (
         <div style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '12px', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '10px', padding: '12px 20px', fontSize: '14px', color: '#166534' }}>
@@ -1024,12 +1061,29 @@ function ResultEntryContent() {
             <i className={`fa ${entryMode === 'bulk' ? 'fa-table' : 'fa-edit'}`} style={{ marginRight: '6px' }}></i>
             {entryMode === 'bulk' ? 'Bulk Mode (All Subjects)' : 'Single Subject'}
           </button>
+          {isDirector && sheetData && ['PUBLISHED', 'LOCKED'].includes(String(sheetData.status || '').toUpperCase()) && (
+            <button
+              onClick={() => sheetActionMutation.mutate(String(sheetData.status).toUpperCase() === 'LOCKED' ? 'unlock' : 'lock')}
+              disabled={sheetActionMutation.isPending}
+              style={{
+                padding: '8px 16px', fontSize: '13px', fontWeight: 600,
+                background: String(sheetData.status).toUpperCase() === 'LOCKED' ? '#fef3c7' : '#fee2e2',
+                color: String(sheetData.status).toUpperCase() === 'LOCKED' ? '#92400e' : '#991b1b',
+                border: '1px solid #fca5a5',
+                borderRadius: '8px', cursor: sheetActionMutation.isPending ? 'not-allowed' : 'pointer'
+              }}
+            >
+              <i className={`fa ${sheetActionMutation.isPending ? 'fa-spinner fa-spin' : String(sheetData.status).toUpperCase() === 'LOCKED' ? 'fa-unlock' : 'fa-lock'}`} style={{ marginRight: '6px' }}></i>
+              {sheetActionMutation.isPending ? 'Updating...' : String(sheetData.status).toUpperCase() === 'LOCKED' ? 'Unlock Results' : 'Lock Results'}
+            </button>
+          )}
           <button
             onClick={() => setPasteMode(true)}
+            disabled={isSheetReadOnly}
             style={{
               padding: '8px 16px', fontSize: '13px', fontWeight: 600,
               background: '#eff6ff', color: '#3b82f6', border: '1px solid #93c5fd',
-              borderRadius: '8px', cursor: 'pointer'
+              borderRadius: '8px', cursor: isSheetReadOnly ? 'not-allowed' : 'pointer', opacity: isSheetReadOnly ? 0.5 : 1
             }}
           >
             <i className="fa fa-paste" style={{ marginRight: '6px' }}></i>
@@ -1196,7 +1250,7 @@ function ResultEntryContent() {
         </div>
         <div style={{ flex: '1', minWidth: '220px' }}>
           <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, color: '#374151', marginBottom: '6px' }}>Term</label>
-          <select value={selectedTerm} onChange={e => setSelectedTerm(e.target.value)}
+          <select value={selectedTerm} onChange={e => { setSelectedTerm(e.target.value); setSelectedSubject('all'); }}
             style={{ width: '100%', padding: '10px 14px', fontSize: '14px', border: '1px solid #d1d5db', borderRadius: '8px', background: '#ffffff' }}>
             <option value="">Select Term</option>
             <TermOptions terms={terms} />
@@ -1364,11 +1418,11 @@ function ResultEntryContent() {
           <div style={{ display: 'flex', gap: '8px' }}>
             <button
               onClick={componentMode ? handleSaveComponents : handleBulkSaveAll}
-              disabled={saveCount === 0 || saving || hasSavedResults}
+              disabled={saveCount === 0 || saving || hasSavedResults || isSheetReadOnly}
               style={{
                 padding: '10px 20px', fontSize: '13px', fontWeight: 600, color: 'white',
-                background: saveCount === 0 || hasSavedResults ? '#d1d5db' : '#059669',
-                border: 'none', borderRadius: '8px', cursor: saveCount === 0 || hasSavedResults ? 'not-allowed' : 'pointer',
+                background: saveCount === 0 || hasSavedResults || isSheetReadOnly ? '#d1d5db' : '#059669',
+                border: 'none', borderRadius: '8px', cursor: saveCount === 0 || hasSavedResults || isSheetReadOnly ? 'not-allowed' : 'pointer',
                 display: 'flex', alignItems: 'center', gap: '6px'
               }}
             >
@@ -1377,11 +1431,11 @@ function ResultEntryContent() {
             </button>
             <button
               onClick={componentMode ? handleSaveComponents : handleBulkSaveAll}
-              disabled={saveCount === 0 || saving || !hasSavedResults}
+              disabled={saveCount === 0 || saving || !hasSavedResults || isSheetReadOnly}
               style={{
                 padding: '10px 20px', fontSize: '13px', fontWeight: 600, color: 'white',
-                background: saveCount === 0 || !hasSavedResults ? '#d1d5db' : '#2563eb',
-                border: 'none', borderRadius: '8px', cursor: saveCount === 0 || !hasSavedResults ? 'not-allowed' : 'pointer',
+                background: saveCount === 0 || !hasSavedResults || isSheetReadOnly ? '#d1d5db' : '#2563eb',
+                border: 'none', borderRadius: '8px', cursor: saveCount === 0 || !hasSavedResults || isSheetReadOnly ? 'not-allowed' : 'pointer',
                 display: 'flex', alignItems: 'center', gap: '6px'
               }}
             >
@@ -1410,6 +1464,12 @@ function ResultEntryContent() {
           <div style={{ background: '#ffffff', border: '1px solid #d1d5db', borderRadius: '12px', padding: '60px', textAlign: 'center' }}>
             <i className="fa fa-spinner fa-spin" style={{ fontSize: '32px', color: '#4f46e5' }}></i>
             <p style={{ color: '#6b7280', marginTop: '12px' }}>Loading students...</p>
+          </div>
+        ) : sheetLoadError ? (
+          <div style={{ background: '#fff7f7', border: '1px solid #fecaca', borderRadius: '12px', padding: '60px', textAlign: 'center' }}>
+            <i className="fa fa-exclamation-triangle" style={{ fontSize: '32px', color: '#dc2626' }}></i>
+            <p style={{ color: '#991b1b', marginTop: '12px' }}>Could not load the result sheet for this class, term and exam.</p>
+            <button onClick={retrySheetLoad} style={{ marginTop: '12px', padding: '8px 16px', border: 0, borderRadius: '8px', background: '#4f46e5', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>Retry</button>
           </div>
         ) : studentsForDisplay.length === 0 ? (
           <div style={{ background: '#ffffff', border: '1px solid #d1d5db', borderRadius: '12px', padding: '60px', textAlign: 'center' }}>
@@ -1511,7 +1571,7 @@ function ResultEntryContent() {
                               <input
                                 type="text" inputMode="text"
                                 value={value}
-                                disabled={!isEditable}
+                                  disabled={!isEditable || isSheetReadOnly}
                                 placeholder={entry?.isAbsent ? absentCode : `0-${c.maxScore || 100}`}
                                 onChange={e => isEditable && handleComponentCell(student.id, selectedSubject, c.assessmentDefId, c.maxScore || 100, e.target.value)}
                                 style={{
@@ -1579,6 +1639,12 @@ function ResultEntryContent() {
         <div style={{ background: '#ffffff', border: '1px solid #d1d5db', borderRadius: '12px', padding: '60px', textAlign: 'center' }}>
           <i className="fa fa-spinner fa-spin" style={{ fontSize: '32px', color: '#4f46e5' }}></i>
           <p style={{ color: '#6b7280', marginTop: '12px' }}>Loading students...</p>
+        </div>
+      ) : sheetLoadError ? (
+        <div style={{ background: '#fff7f7', border: '1px solid #fecaca', borderRadius: '12px', padding: '60px', textAlign: 'center' }}>
+          <i className="fa fa-exclamation-triangle" style={{ fontSize: '32px', color: '#dc2626' }}></i>
+          <p style={{ color: '#991b1b', marginTop: '12px' }}>Could not load the result sheet for this class, term and exam.</p>
+          <button onClick={retrySheetLoad} style={{ marginTop: '12px', padding: '8px 16px', border: 0, borderRadius: '8px', background: '#4f46e5', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>Retry</button>
         </div>
       ) : studentsForDisplay.length === 0 ? (
         <div style={{ background: '#ffffff', border: '1px solid #d1d5db', borderRadius: '12px', padding: '60px', textAlign: 'center' }}>
@@ -1710,6 +1776,10 @@ function ResultEntryContent() {
                             background: cellBg, cursor: 'pointer', minWidth: '80px'
                           }}
                             onClick={() => {
+                              if (isSheetReadOnly) {
+                                toast.info(`Results are ${String(sheetData?.status || '').toLowerCase()} and cannot be edited.`);
+                                return;
+                              }
                               setActiveCell({ row: rowIdx, col: colIdx + 2 });
                               setEditingCell({ studentId: student.id, subjectId: subjId, value: effectiveScore != null ? String(effectiveScore) : '' });
                               setTimeout(() => inputRef.current?.focus(), 50);

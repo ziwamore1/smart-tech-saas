@@ -351,10 +351,6 @@ export class ResultService {
       throw new ForbiddenException('Invalid term');
     }
 
-    if (term.resultsLocked) {
-      throw new ForbiddenException('Results are locked. Contact administrator.');
-    }
-
     // Find the student's enrollment to get their class
     const enrollment = await this.prisma.enrollment.findFirst({
       where: {
@@ -369,6 +365,8 @@ export class ResultService {
     if (!enrollment) {
       throw new ForbiddenException('Student not enrolled in this academic year');
     }
+
+    await this.assertResultSheetEditable(schoolId, enrollment.classId, termId, normalizedExamType);
 
     const [studentSubject, classSubjectAssignment] = await Promise.all([
       this.prisma.studentSubject.findFirst({
@@ -906,6 +904,36 @@ export class ResultService {
     }
   }
 
+  private async assertResultSheetEditable(
+    schoolId: string,
+    classId: string,
+    termId: string,
+    examType?: string,
+  ) {
+    const normalized = examType ? normalizeExamType(examType) : '';
+    const sheets = await this.prisma.resultSheet.findMany({
+      where: {
+        schoolId,
+        classId,
+        termId,
+        ...(normalized ? { examType: normalized } : {}),
+      },
+      select: { status: true },
+    });
+    if (sheets.some((sheet) => sheet.status === 'PUBLISHED' || sheet.status === 'LOCKED')) {
+      throw new ForbiddenException('These results are published or locked and cannot be edited. Contact the Director to unlock them.');
+    }
+    if (sheets.length === 0) {
+      const publication = await this.prisma.resultPublication.findFirst({
+        where: { schoolId, classId, termId, published: true },
+        select: { id: true },
+      });
+      if (publication) {
+        throw new ForbiddenException('These results have been published and cannot be edited. Contact the Director to unlock them.');
+      }
+    }
+  }
+
   async createBulk(
     teacherId: string,
     schoolId: string,
@@ -932,8 +960,8 @@ export class ResultService {
       include: { academicYear: true },
     });
 
-    if (!term || term.academicYear.schoolId !== schoolId || term.resultsLocked) {
-      throw new ForbiddenException('Results are locked or term not found');
+    if (!term || term.academicYear.schoolId !== schoolId) {
+      throw new ForbiddenException('Term not found');
     }
 
     const academicYearId = term.academicYearId;
@@ -994,6 +1022,35 @@ export class ResultService {
       pickFallback((e) => e.schoolId === schoolId);
       pickFallback((e) => e.academicYearId === academicYearId);
       pickFallback(() => true);
+    }
+
+    // Only published or explicitly locked sheets are immutable. Older terms
+    // remain editable unless the specific class/exam sheet is published/locked,
+    // even when another class in the same term was published.
+    const candidateClassIds = [...new Set([...enrollmentMap.values()].filter(Boolean))] as string[];
+    const blockedClassIds = new Set<string>();
+    if (candidateClassIds.length > 0) {
+      const [sheetRows, publicationRows] = await Promise.all([
+        this.prisma.resultSheet.findMany({
+          where: { schoolId, termId: firstTermId, classId: { in: candidateClassIds }, examType: normalizedExamType },
+          select: { id: true, classId: true, status: true },
+        }),
+        this.prisma.resultPublication.findMany({
+          where: { schoolId, termId: firstTermId, classId: { in: candidateClassIds }, published: true },
+          select: { classId: true },
+        }),
+      ]);
+      const sheetsByClass = new Map(sheetRows.map((sheet) => [sheet.classId, sheet.status]));
+      const publishedClasses = new Set(publicationRows.map((row) => row.classId));
+      for (const classId of candidateClassIds) {
+        const sheetStatus = sheetsByClass.get(classId);
+        if (sheetStatus === 'PUBLISHED' || sheetStatus === 'LOCKED' || (!sheetStatus && publishedClasses.has(classId))) {
+          blockedClassIds.add(classId);
+        }
+      }
+      if (blockedClassIds.size === candidateClassIds.length) {
+        throw new ForbiddenException('These results are published or locked and cannot be edited. Contact the Director to unlock them.');
+      }
     }
 
     // ── Batch 2: Pre-check permissions once for the whole score-entry batch ──
@@ -1126,6 +1183,12 @@ export class ResultService {
           try {
             const classId = enrollmentMap.get(item.studentId);
             if (!classId) return { result: null, error: null };
+            if (blockedClassIds.has(classId)) {
+              return {
+                result: null,
+                error: { studentId: item.studentId, subjectId: item.subjectId, error: 'Results are published or locked and cannot be edited' },
+              };
+            }
 
             const pairKey = `${classId}::${item.subjectId}`;
             if (permBlockedPairs.has(pairKey) || assignmentBlockedKeys.has(`${item.studentId}::${item.subjectId}`)) {
@@ -1391,10 +1454,6 @@ export class ResultService {
       throw new NotFoundException('Result not found');
     }
 
-    if (result.term.resultsLocked) {
-      throw new ForbiddenException('Results are locked. Contact administrator.');
-    }
-
     const enrollment = await this.prisma.enrollment.findFirst({
       where: {
         studentId: result.studentId,
@@ -1407,6 +1466,8 @@ export class ResultService {
     });
 
     if (!enrollment) throw new ForbiddenException('Student is not enrolled in this academic year');
+
+    await this.assertResultSheetEditable(schoolId, enrollment.classId, result.termId, normalizedExamType);
 
     await this.classAccess.assertCanEnterResults(
       { id: userId, schoolId, roles, isSuperAdmin },
@@ -1509,8 +1570,12 @@ export class ResultService {
       throw new NotFoundException('Result not found');
     }
 
-    if (result.term.resultsLocked) {
-      throw new ForbiddenException('Cannot delete locked results');
+    const enrollment = await this.prisma.enrollment.findFirst({
+      where: { studentId: result.studentId, academicYearId: result.term.academicYearId, schoolId, status: 'ACTIVE' },
+      select: { classId: true },
+    });
+    if (enrollment) {
+      await this.assertResultSheetEditable(schoolId, enrollment.classId, result.termId);
     }
 
     await this.prisma.result.delete({ where: { id } });
@@ -1629,10 +1694,6 @@ export class ResultService {
 
     if (!term) {
       throw new NotFoundException('Term not found');
-    }
-
-    if (term.resultsLocked) {
-      throw new ForbiddenException('Results for this term have been finalized');
     }
 
     const normalizedRoles = (roles || []).map((r) => r.toUpperCase());
@@ -2015,12 +2076,6 @@ export class ResultService {
       throw new ForbiddenException('Invalid term');
     }
 
-    if (term.resultsLocked) {
-      throw new ForbiddenException(
-        'Results are locked. Contact administrator to unlock.',
-      );
-    }
-
     const normalizedRoles = (roles || []).map((r) => r.toUpperCase());
     const isFullAccess =
       normalizedRoles.includes('DIRECTOR') ||
@@ -2084,6 +2139,9 @@ export class ResultService {
         },
         include: { class: true },
       });
+      if (enrollment) {
+        await this.assertResultSheetEditable(schoolId, enrollment.classId, termId, 'END_TERM');
+      }
 
       for (const column in row) {
         // Read-only columns carry a "(READ-ONLY)" suffix on the template
@@ -2273,9 +2331,7 @@ export class ResultService {
       throw new ForbiddenException('Invalid term');
     }
 
-    if (term.resultsLocked) {
-      throw new ForbiddenException('Results are locked. Contact administrator.');
-    }
+    await this.assertResultSheetEditable(schoolId, classId, termId);
 
     const enrollments = await this.prisma.enrollment.findMany({
       where: {
@@ -2389,9 +2445,7 @@ export class ResultService {
       throw new ForbiddenException('Invalid term');
     }
 
-    if (term.resultsLocked) {
-      throw new ForbiddenException('Results are locked. Contact administrator.');
-    }
+    await this.assertResultSheetEditable(schoolId, classId, termId);
 
     const enrollments = await this.prisma.enrollment.findMany({
       where: {

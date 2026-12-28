@@ -19,6 +19,8 @@ const STATUS_STYLES: Record<string, { bg: string; color: string }> = {
 
 export default function ResultsManagementPage() {
   const { user, allRoles } = useAuth();
+  const directorRoles = allRoles || user?.allRoles || user?.roles || [];
+  const isDirector = directorRoles.some((role: string) => ['Director', 'SuperAdmin'].includes(String(role)));
   const queryClient = useQueryClient();
   const [filterClass, setFilterClass] = useState('');
   const [filterAcademicYear, setFilterAcademicYear] = useState('');
@@ -112,6 +114,7 @@ export default function ResultsManagementPage() {
       queryClient.invalidateQueries({ queryKey: ['view-results-sheet'] });
       queryClient.invalidateQueries({ queryKey: ['view-results-students'] });
       queryClient.invalidateQueries({ queryKey: ['result-sheet-entry'] });
+      queryClient.invalidateQueries({ queryKey: ['results-entry-progress-dashboard'] });
       queryClient.refetchQueries({ queryKey: ['result-sheets'] });
       setActionMenu(null);
       setPendingAction(null);
@@ -457,6 +460,34 @@ export default function ResultsManagementPage() {
                           >
                             <i className="fa fa-edit" style={{ marginRight: '4px' }}></i>Enter
                           </a>
+                          {isDirector && sheet.status === 'PUBLISHED' && (
+                            <button
+                              onClick={() => runStatusAction(sheet.id, 'lock')}
+                              disabled={updateStatusMutation.isPending}
+                              style={{
+                                padding: '6px 12px', fontSize: '12px', color: '#991b1b',
+                                background: '#fee2e2', border: 'none', borderRadius: '6px',
+                                fontWeight: 600, cursor: updateStatusMutation.isPending ? 'not-allowed' : 'pointer'
+                              }}
+                            >
+                              <i className={`fa ${pendingAction?.id === sheet.id && pendingAction?.action === 'lock' ? 'fa-spinner fa-spin' : 'fa-lock'}`} style={{ marginRight: '4px' }}></i>
+                              {pendingAction?.id === sheet.id && pendingAction?.action === 'lock' ? 'Locking...' : 'Lock'}
+                            </button>
+                          )}
+                          {isDirector && sheet.status === 'LOCKED' && (
+                            <button
+                              onClick={() => runStatusAction(sheet.id, 'unlock')}
+                              disabled={updateStatusMutation.isPending}
+                              style={{
+                                padding: '6px 12px', fontSize: '12px', color: '#92400e',
+                                background: '#fef3c7', border: 'none', borderRadius: '6px',
+                                fontWeight: 600, cursor: updateStatusMutation.isPending ? 'not-allowed' : 'pointer'
+                              }}
+                            >
+                              <i className={`fa ${pendingAction?.id === sheet.id && pendingAction?.action === 'unlock' ? 'fa-spinner fa-spin' : 'fa-unlock'}`} style={{ marginRight: '4px' }}></i>
+                              {pendingAction?.id === sheet.id && pendingAction?.action === 'unlock' ? 'Unlocking...' : 'Unlock'}
+                            </button>
+                          )}
                           <button
                             data-action-menu
                             onClick={(e) => { e.stopPropagation(); setActionMenu(actionMenu === sheet.id ? null : sheet.id); }}
