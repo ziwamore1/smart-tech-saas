@@ -91,9 +91,13 @@ export default function AiTutorChat({ studentId, role, childName, customContext,
 
   useEffect(() => {
     const list = Array.isArray(sessionData) ? sessionData : [];
-    setSessions(list.filter((s: any) => s.status === 'active'));
+    setSessions(list
+      .map((s: any) => ({ ...s, id: s.id || s.sessionId }))
+      .filter((s: any) => s.id && s.status === 'active'));
     if (activeSession && historyLoaded) {
-      const found = list.find((s: any) => s.id === activeSession.id);
+      const found = list
+        .map((s: any) => ({ ...s, id: s.id || s.sessionId }))
+        .find((s: any) => s.id === activeSession.id);
       if (found) setActiveSession(found);
     }
   }, [sessionData]);
@@ -149,14 +153,21 @@ export default function AiTutorChat({ studentId, role, childName, customContext,
     setLoading(true);
     setTopic('');
     try {
-      const res = await intelligenceApi.startTutorSession(studentId, subjId ?? subjectId, chosenTopic || undefined, context);
+      const chosenSubjectId = subjId ?? subjectId;
+      const chosenSubject = selectedSubject;
+      const res = await intelligenceApi.startTutorSession(
+        studentId,
+        chosenSubjectId,
+        chosenTopic || undefined,
+        { ...context, subjectId: chosenSubjectId, subject: chosenSubject },
+      );
       const data = res.data?.data || res.data;
       const sessionId = data?.sessionId;
       if (!sessionId) throw new Error('No session created');
       const session: TutorSession = {
         id: sessionId,
         studentId,
-        subjectId: subjId ?? subjectId,
+        subjectId: chosenSubjectId,
         topic: chosenTopic || undefined,
         status: 'active',
         createdAt: new Date().toISOString(),
@@ -234,7 +245,12 @@ export default function AiTutorChat({ studentId, role, childName, customContext,
         studentId,
         text,
         undefined,
-        { ...context, subjectId: activeSession.subjectId, topic: activeSession.topic },
+        {
+          ...context,
+          subjectId: activeSession.subjectId,
+          subject: subjects.find(s => s.id === activeSession.subjectId)?.name,
+          topic: activeSession.topic,
+        },
       );
       const data = res.data || {};
       const reply = data?.response || data?.message || "I'll help you with that!";

@@ -116,8 +116,10 @@ export class AiTutorService {
       message: fileUrls?.length
         ? `${message}\n\nThe student has attached the following files for review: ${fileUrls.join(', ')}. Please analyze the attached files and incorporate them into your response.`
         : message,
-      subject: await this.resolveSubjectName(restContext?.subject || session.subjectId || memory.subject || undefined),
-      subjectId: restContext?.subjectId || session.subjectId || undefined,
+      // The persisted session subject is authoritative. Do not let stale client
+      // context or memory from another subject change the subject mid-session.
+      subject: await this.resolveSubjectName(session.subjectId || restContext?.subject || memory.subject || undefined),
+      subjectId: session.subjectId || restContext?.subjectId || undefined,
       topic: restContext?.topic || session.topic || memory.topic || undefined,
       previousMessages,
     });
