@@ -1,6 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import OpenAI from 'openai';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiContextService } from './ai-context.service';
 import { AiMemoryService } from './ai-memory.service';
@@ -8,29 +6,21 @@ import { SubjectEngineService } from './subject-engine.service';
 import { buildSystemPrompt, buildUserPrompt, AiContext, Role } from './prompt-templates';
 import { CompositeSubjectService } from '../../composite-subject/composite-subject.service';
 import { CloudinaryService, FOLDERS } from '../../cloudinary/cloudinary.service';
+import { AiClient } from '../../lib/ai/client';
 
 @Injectable()
 export class AiTutorService {
   private readonly logger = new Logger(AiTutorService.name);
-  private openai: OpenAI;
 
   constructor(
     private prisma: PrismaService,
-    private config: ConfigService,
+    private ai: AiClient,
     private aiContext: AiContextService,
     private aiMemory: AiMemoryService,
     private subjectEngine: SubjectEngineService,
     private compositeSubjectService: CompositeSubjectService,
     private cloudinary: CloudinaryService,
-  ) {
-    const apiKey = this.config.get<string>('OPENAI_API_KEY');
-    if (apiKey) {
-      this.openai = new OpenAI({ apiKey });
-      this.logger.log('OpenAI initialized (gpt-4o-mini). AI Tutor is active.');
-    } else {
-      this.logger.warn('OPENAI_API_KEY not configured. AI Tutor will use fallback responses (keyword-matched, not AI-generated).');
-    }
-  }
+  ) {}
 
   async startSession(
     studentId: string,
@@ -341,27 +331,22 @@ export class AiTutorService {
   }
 
   async checkHealth(): Promise<{ status: string; openai: boolean; model: string; testResponse?: string; error?: string }> {
-    if (!this.openai) {
-      return { status: 'fallback', openai: false, model: 'none', error: 'OPENAI_API_KEY not configured' };
-    }
-
     try {
-      const response = await this.openai.chat.completions.create({
-        model: 'gpt-4o-mini',
+      const response = await this.ai.generateText({
+        feature: 'ai-tutor.health',
+        maxOutputTokens: 50,
+        temperature: 0,
+        allowFallback: false,
         messages: [
           { role: 'system', content: 'You are a health check endpoint. Reply with exactly: "OK" followed by today\'s date.' },
           { role: 'user', content: 'Confirm you are working.' },
         ],
-        max_tokens: 50,
-        temperature: 0,
       });
-
-      const content = response.choices[0]?.message?.content || '(empty)';
       return {
         status: 'active',
-        openai: true,
-        model: 'gpt-4o-mini',
-        testResponse: content,
+        openai: response.provider === 'openai',
+        model: response.model,
+        testResponse: response.content || '(empty)',
       };
     } catch (error) {
       return {
@@ -549,10 +534,6 @@ export class AiTutorService {
   }
 
   private async generateLLMResponse(context: AiContext): Promise<string> {
-    if (!this.openai) {
-      return this.fallbackResponse(context);
-    }
-
     try {
       const subject = context.subject || this.subjectEngine.detectSubjectFromQuery(context.message || '');
       const subjectPrompt = this.subjectEngine.getSystemPromptForSubject(subject);
@@ -574,16 +555,16 @@ export class AiTutorService {
       const preprocessedQuery = await this.subjectEngine.preprocessQuery(subject, context.message || '', context);
       const userPrompt = buildUserPrompt({ ...context, message: preprocessedQuery });
 
-      const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+      const messages: any[] = [
         { role: 'system', content: systemPrompt },
         ...(context.previousMessages?.map(m => ({
           role: m.role === 'user' ? 'user' : 'assistant',
           content: m.content,
-        })) as OpenAI.Chat.Completions.ChatCompletionMessageParam[]) || [],
+        })) || []),
         { role: 'user', content: userPrompt },
       ];
 
-      const completionOptions: OpenAI.Chat.Completions.ChatCompletionCreateParams = {
+      const completionOptions: any = {
         model: 'gpt-4o-mini',
         messages,
         max_tokens: 4096,
@@ -595,12 +576,9 @@ export class AiTutorService {
         completionOptions.response_format = { type: 'json_object' };
       }
 
-      const response = await this.openai.chat.completions.create(completionOptions);
-
-      const content = response.choices[0]?.message?.content;
-      const finishReason = response.choices[0]?.finish_reason;
+      const response = await this.ai.generateText({ feature: 'ai-tutor.response', schoolId: context.schoolId, userId: context.userId, messages: messages as any, maxOutputTokens: 4096, temperature: 0.7, json: Boolean(isMathOrScience), allowFallback: false, sensitive: true });
+      const content = response.content;
       if (content) {
-        this.logger.log(`OpenAI response OK (${content.length} chars, finish_reason: ${finishReason})`);
         // For math/science, try to parse as JSON and store both raw and structured
         if (isMathOrScience) {
           try {
@@ -615,38 +593,29 @@ export class AiTutorService {
         }
         return content;
       }
-      this.logger.warn(`OpenAI returned empty content (finish_reason: ${finishReason})`);
       return this.fallbackResponse(context);
     } catch (error) {
-      this.logger.error(`OpenAI API error [${(error as any)?.status || 'unknown'}]: ${(error as any)?.message || error}`);
-      if ((error as any)?.response?.data) {
-        this.logger.error(`OpenAI error details: ${JSON.stringify((error as any).response.data)}`);
-      }
       return this.fallbackResponse(context);
     }
   }
 
   private async generateGreeting(context: AiContext, options?: { subjectId?: string; topic?: string }): Promise<string> {
-    if (this.openai) {
-      try {
+    try {
         const systemPrompt = buildSystemPrompt(context);
         const introPrompt = `Generate a warm, personalized greeting for a ${context.role}${options?.topic ? ` who wants to learn about ${options.topic}` : ''}${options?.subjectId ? ` in ${context.subject || 'this subject'}` : ''}. Be specific and reference their performance context. Keep it under 3 sentences.`;
 
-        const response = await this.openai.chat.completions.create({
-          model: 'gpt-4o-mini',
+        const response = await this.ai.generateText({
+          feature: 'ai-tutor.greeting', schoolId: context.schoolId, userId: context.userId, maxOutputTokens: 300, temperature: 0.8, allowFallback: false, sensitive: true,
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: introPrompt },
           ],
-          max_tokens: 300,
-          temperature: 0.8,
         });
 
-        return response.choices[0]?.message?.content || this.staticGreeting(options?.topic, options?.subjectId);
+        return response.content || this.staticGreeting(options?.topic, options?.subjectId);
       } catch {
         return this.staticGreeting(options?.topic, options?.subjectId);
       }
-    }
     return this.staticGreeting(options?.topic, options?.subjectId);
   }
 

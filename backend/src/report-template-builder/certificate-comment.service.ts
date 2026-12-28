@@ -1,16 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import OpenAI from 'openai';
+import { AiClient } from '../lib/ai/client';
 
 @Injectable()
 export class CertificateCommentService {
   private readonly logger = new Logger(CertificateCommentService.name);
-  private readonly openai?: OpenAI;
 
-  constructor(private readonly config: ConfigService) {
-    const apiKey = this.config.get<string>('OPENAI_API_KEY');
-    if (apiKey) this.openai = new OpenAI({ apiKey });
-  }
+  constructor(private readonly ai: AiClient) {}
 
   async generate(input: {
     certificateType: string;
@@ -24,13 +19,9 @@ export class CertificateCommentService {
     subjects?: Array<{ name: string; score: number; grade?: string }>;
   }): Promise<string> {
     const fallback = this.fallback(input);
-    if (!this.openai) return fallback;
-
     try {
-      const completion = await this.openai.chat.completions.create({
-        model: this.config.get<string>('OPENAI_CERTIFICATE_MODEL') || 'gpt-4o-mini',
-        temperature: 0.55,
-        max_tokens: 90,
+      const completion = await this.ai.generateText({
+        feature: 'certificate-comment.generate', maxOutputTokens: 90, temperature: 0.55, allowFallback: false, sensitive: true,
         messages: [
           {
             role: 'system',
@@ -42,7 +33,7 @@ export class CertificateCommentService {
           },
         ],
       });
-      const text = completion.choices[0]?.message?.content?.trim();
+      const text = completion.content?.trim();
       return text || fallback;
     } catch (error: any) {
       this.logger.warn(`Certificate comment AI unavailable: ${error?.message || error}`);

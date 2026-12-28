@@ -224,6 +224,7 @@ model School {
   examinationArtifacts           ExaminationArtifact[]
   examinationAuditLogs           ExaminationAuditLog[]
   aiGenerationJobs               AiGenerationJob[]
+  aiCallLogs                     AiCallLog[]
   FeeCategory                    FeeCategory[]
   FeePayment                     FeePayment[]
   galleries                      Gallery[]
@@ -532,6 +533,7 @@ model User {
   reviewedExaminations           ExaminationModerationRecord[]
   examinationAuditLogs           ExaminationAuditLog[]
   aiGenerationJobs               AiGenerationJob[]
+  aiCallLogs                     AiCallLog[]
   createdTemplates               ExamTemplate[]
   createdBankQuestions           QuestionBank[]
   uploadedExams                  UploadedExam[]
@@ -4026,6 +4028,25 @@ model AiGenerationJob {
   @@index([schoolId, status])
   @@index([subjectId])
   @@index([blueprintId])
+}
+
+model AiCallLog {
+  id        String   @id @default(uuid())
+  schoolId  String?
+  userId    String?
+  feature   String
+  provider  String
+  model     String
+  success   Boolean  @default(false)
+  sensitive Boolean  @default(false)
+  error     String?
+  createdAt DateTime @default(now())
+  school    School?  @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, createdAt])
+  @@index([provider, createdAt])
+  @@index([feature, createdAt])
 }
 
 model ExamAttempt {

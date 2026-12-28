@@ -46,6 +46,10 @@ export const idCardApi = {
   generate: (data: { templateId: string; studentIds: string[]; layout?: string }) => api.post('/id-cards/generate-pdf', data),
 };
 
+export const aiApi = {
+  status: () => api.get('/admin/ai/status'),
+};
+
 export const studentPhotoApi = {
   upload: (studentId: string, file: File) => {
     const form = new FormData();

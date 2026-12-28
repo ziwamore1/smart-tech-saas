@@ -1,28 +1,18 @@
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import OpenAI from 'openai';
 import { PrismaService } from '../prisma/prisma.service';
 import { StudentSubjectService } from '../student-subject/student-subject.service';
 import { normalizeExamType } from '../common/utils/exam-type.util';
+import { AiClient } from '../lib/ai/client';
 
 @Injectable()
 export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
-  private openai: OpenAI;
 
   constructor(
     private prisma: PrismaService,
     private studentSubjectService: StudentSubjectService,
-    private config: ConfigService,
-  ) {
-    const apiKey = this.config.get<string>('OPENAI_API_KEY');
-    if (apiKey) {
-      this.openai = new OpenAI({ apiKey });
-      this.logger.log('OpenAI initialized for analytics AI insights.');
-    } else {
-      this.logger.warn('OPENAI_API_KEY not configured. AI insights will use rule-based generation.');
-    }
-  }
+    private ai: AiClient,
+  ) {}
 
   private async filterComputedResultsBySubjects(results: any[], classId: string) {
     if (!classId || results.length === 0) return results;
@@ -761,10 +751,6 @@ export class AnalyticsService {
     scope: 'school' | 'class' | 'teacher',
     fallback: any,
   ): Promise<{ aiUsed: boolean; model: string | null; content: any }> {
-    if (!this.openai) {
-      return { aiUsed: false, model: null, content: fallback };
-    }
-
     const prompt = `You are an expert education data analyst for a Zambian school management system.
 Based on the following computed student results data, produce a JSON object with these fields:
 - "summary": 2-3 sentence plain-English overview
@@ -778,16 +764,15 @@ Data (JSON): ${JSON.stringify(context).slice(0, 12000)}
 Respond with ONLY valid JSON, no markdown.`;
 
     try {
-      const response = await this.openai.chat.completions.create({
-        model: 'gpt-4o-mini',
+      const response = await this.ai.generateText({
+        feature: 'analytics.ai-insights', schoolId: context.schoolId, maxOutputTokens: 800, json: true,
         messages: [
           { role: 'system', content: 'You output strictly valid JSON with no commentary.' },
           { role: 'user', content: prompt },
         ],
         temperature: 0.4,
-        max_tokens: 800,
       });
-      const content = response.choices[0]?.message?.content || '';
+      const content = response.content || '';
       let parsed = fallback;
       try {
         const cleaned = content.replace(/```json|```/g, '').trim();
@@ -795,7 +780,7 @@ Respond with ONLY valid JSON, no markdown.`;
       } catch {
         parsed = fallback;
       }
-      return { aiUsed: true, model: response.model || 'gpt-4o-mini', content: parsed };
+      return { aiUsed: true, model: response.model, content: parsed };
     } catch (error) {
       this.logger.warn(`AI insight generation failed, using rule-based: ${error.message}`);
       return { aiUsed: false, model: null, content: fallback };

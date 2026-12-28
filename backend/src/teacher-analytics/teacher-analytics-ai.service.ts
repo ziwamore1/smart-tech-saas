@@ -1,12 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import OpenAI from 'openai';
 import {
   InsightFact,
   StudentIntervention,
   TeacherInsight,
   StudentRiskSummary,
 } from './teacher-analytics.types';
+import { AiClient } from '../lib/ai/client';
 
 /**
  * Teaching Intelligence insight generator.
@@ -21,21 +20,11 @@ import {
 @Injectable()
 export class TeacherAnalyticsAiService {
   private readonly logger = new Logger(TeacherAnalyticsAiService.name);
-  private openai: OpenAI | null = null;
 
-  constructor(private config: ConfigService) {
-    const apiKey = this.config.get<string>('OPENAI_API_KEY');
-    if (apiKey) {
-      this.openai = new OpenAI({ apiKey, timeout: 8000, maxRetries: 0 });
-      this.logger.log('OpenAI initialized for teacher-analytics insights.');
-    } else {
-      this.logger.warn('OPENAI_API_KEY not configured. Teacher analytics AI will use rule-based insights.');
-    }
-  }
+  constructor(private ai: AiClient) {}
 
   async generateInsights(overview: any): Promise<TeacherInsight> {
     const ruleBased = this.buildRuleBased(overview);
-    if (!this.openai) return ruleBased;
     const ai = await this.generateWithAi(overview);
     return ai.aiUsed ? this.normalize(ai.content, ruleBased) : ruleBased;
   }
@@ -460,19 +449,17 @@ Data (JSON): ${JSON.stringify(data).slice(0, 16000)}
 Respond with ONLY valid JSON, no markdown.`;
 
     try {
-      const response = await this.openai!.chat.completions.create({
-        model: 'gpt-4o-mini',
+      const response = await this.ai.generateText({
+        feature: 'teacher-analytics.insights', schoolId: o?.schoolId, maxOutputTokens: 1400, temperature: 0.3, json: true,
         messages: [
           { role: 'system', content: 'You output strictly valid JSON with no commentary.' },
           { role: 'user', content: prompt },
         ],
-        temperature: 0.3,
-        max_tokens: 1400,
       });
-      const content = response.choices[0]?.message?.content || '';
+      const content = response.content || '';
       const cleaned = content.replace(/```json|```/g, '').trim();
       const parsed = JSON.parse(cleaned);
-      return { aiUsed: true, model: response.model || 'gpt-4o-mini', content: parsed };
+      return { aiUsed: true, model: response.model, content: parsed };
     } catch (error) {
       this.logger.warn(`Teacher analytics AI generation failed, using rule-based: ${(error as Error).message}`);
       return { aiUsed: false, model: null, content: null };

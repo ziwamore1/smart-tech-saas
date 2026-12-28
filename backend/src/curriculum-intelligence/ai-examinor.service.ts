@@ -1,6 +1,4 @@
 import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import OpenAI from 'openai';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExaminationComposer } from '../exam-authoring/examination-composer';
 import { renderDiagramSvg } from '../exam-authoring/exam-diagram-renderer';
@@ -13,6 +11,7 @@ import {
   isPublishedCbcSyllabusMetadata,
   resolveCbcSyllabusUploadPath,
 } from './cbc-syllabus-storage';
+import { AiClient } from '../lib/ai/client';
 
 export interface AiExaminorSectionRequest {
   id?: string;
@@ -64,17 +63,13 @@ Return JSON only with sections matching the supplied blueprint exactly and a met
 export class AiExaminorService {
   private readonly composer = new ExaminationComposer();
   private readonly logger = new Logger(AiExaminorService.name);
-  private readonly openai?: OpenAI;
 
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {
-    const apiKey = this.config.get<string>('OPENAI_API_KEY');
-    if (apiKey) this.openai = new OpenAI({ apiKey, timeout: 30000, maxRetries: 0 });
-  }
+  constructor(private readonly prisma: PrismaService, private readonly ai: AiClient) {}
 
   getProviderStatus() {
     return {
-      providers: [{ id: 'openai', name: 'OpenAI', configured: Boolean(this.openai), model: this.config.get<string>('OPENAI_EXAMINOR_MODEL') || 'gpt-4o' }],
-      generationAvailable: Boolean(this.openai),
+      providers: [{ id: 'central-ai-client', name: 'OpenAI with Gemini fallback', configured: true }],
+      generationAvailable: true,
     };
   }
 
@@ -153,7 +148,6 @@ export class AiExaminorService {
   }
 
   async generate(request: AiExaminorRequest, options: { requireProvider?: boolean } = {}) {
-    if (options.requireProvider && !this.openai) throw new ServiceUnavailableException('AI-EXAMINOR generation requires a configured AI provider');
     const blueprint = this.normaliseBlueprint(request);
     const curriculum = await this.loadCurriculum(request);
     if (!curriculum.subject) throw new BadRequestException('Subject not found');
@@ -171,27 +165,21 @@ export class AiExaminorService {
     blueprint.topicPlan = this.assignTopicQuestionCounts(blueprint.topicPlan, blueprint.sections);
     let artifact: any;
 
-    if (this.openai) {
-      try {
-        const response = await this.openai.chat.completions.create({
-          model: this.config.get<string>('OPENAI_EXAMINOR_MODEL') || 'gpt-4o',
-          temperature: 0.2,
-          response_format: { type: 'json_object' },
-          messages: [
+    try {
+        const response = await this.ai.generateText({
+          feature: 'ai-examinor.generate', schoolId: request.schoolId, messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             { role: 'user', content: JSON.stringify({ blueprint, curriculum, instruction: request.instruction || null }) },
-          ],
+          ], maxOutputTokens: 6000, temperature: 0.2, json: true,
+          allowFallback: true,
         });
-        const raw = response.choices[0]?.message?.content;
+        const raw = response.content;
         if (raw) {
           const candidate = this.parseJson(raw);
           if (this.matchesBlueprintShape(candidate, blueprint) && this.isCandidateReady(candidate, curriculum, blueprint) && this.hasTopicCoverage(candidate, curriculum, blueprint)) artifact = candidate;
           else this.logger.warn('AI-EXAMINOR returned an incomplete, generic or blueprint-mismatched paper; using verified item-bank composer.');
         }
-      } catch (error) {
-        this.logger.warn(`AI-EXAMINOR enrichment failed; using verified item-bank composer: ${(error as Error).message}`);
-      }
-    }
+    } catch (error) { this.logger.warn(`AI-EXAMINOR enrichment failed; using verified item-bank composer: ${(error as Error).message}`); }
     if (!artifact) artifact = this.buildFallback(blueprint, curriculum);
     return this.validateArtifact(artifact, blueprint, curriculum);
   }
@@ -867,7 +855,7 @@ export class AiExaminorService {
         };
       }),
       markingKey: questions.flatMap((question: any) => question.markingKey.map((key: any) => ({ questionNumber: question.number, ...key }))),
-      metadata: { ...artifact.metadata, generatedBy: 'AI-EXAMINOR', aiEnriched: Boolean(this.openai), blueprint },
+      metadata: { ...artifact.metadata, generatedBy: 'AI-EXAMINOR', aiEnriched: true, blueprint },
     };
   }
 

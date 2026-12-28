@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import OpenAI from 'openai';
 import { PrismaService } from '../prisma/prisma.service';
+import { AiClient } from '../lib/ai/client';
 
 const CBC_LESSON_PLAN_SYSTEM_PROMPT = `You are the SmartTech CBC Lesson Planning Specialist for Zambia's secondary curriculum.
 Produce a professionally teachable lesson plan, never a generic outline. Use only the supplied syllabus evidence. Do not invent topic codes, competencies, expected standards, references, or curriculum activities. If an expected standard is absent from the source, state that it is not captured and phrase the planned evidence as a teacher-verifiable target.
@@ -28,12 +27,7 @@ Every activity must contain a concrete expectedSolution. For explanation, discus
 export class LessonPlanningService {
   private readonly logger = new Logger(LessonPlanningService.name);
 
-  private readonly openai?: OpenAI;
-
-  constructor(private prisma: PrismaService, private config: ConfigService) {
-    const apiKey = this.config.get<string>('OPENAI_API_KEY');
-    if (apiKey) this.openai = new OpenAI({ apiKey });
-  }
+  constructor(private prisma: PrismaService, private ai: AiClient) {}
 
   private async resolveAcademicPeriod(data: { termId?: string | null; academicYearId?: string | null; schoolId?: string | null }): Promise<string | undefined> {
     if (!data.termId) return data.academicYearId || undefined;
@@ -68,9 +62,6 @@ export class LessonPlanningService {
     duration?: number; weekNumber?: number; termId?: string; academicYearId?: string; schoolId?: string;
     lessonDate?: string; instruction?: string; sourceLessonPlanId?: string;
   }) {
-    if (!this.openai) {
-      throw new ServiceUnavailableException('CBC lesson planning AI requires OPENAI_API_KEY');
-    }
     const academicYearId = await this.resolveAcademicPeriod(data);
 
     const sourcePlan = data.sourceLessonPlanId
@@ -135,10 +126,8 @@ export class LessonPlanningService {
         expectedStandard: item.expectedStandard, sourcePage: item.sourcePage,
       })),
     };
-    const response = await this.openai.chat.completions.create({
-      model: this.config.get<string>('OPENAI_LESSON_PLAN_MODEL') || 'gpt-4o',
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
+    const response = await this.ai.generateText({
+      feature: 'lesson-planning.generate', schoolId: data.schoolId, userId: data.teacherId, temperature: 0.2, maxOutputTokens: 5000, json: true,
       messages: [
         { role: 'system', content: CBC_LESSON_PLAN_SYSTEM_PROMPT },
         { role: 'user', content: JSON.stringify({
@@ -153,7 +142,7 @@ export class LessonPlanningService {
         }) },
       ],
     });
-    const raw = response.choices[0]?.message?.content;
+    const raw = response.content;
     if (!raw) throw new ServiceUnavailableException('Lesson planning AI returned no content');
     const plan = this.parseAndValidatePlan(raw, promptContext, data.duration || 40);
     const lessonPlan = await this.prisma.curriculumLessonPlan.create({

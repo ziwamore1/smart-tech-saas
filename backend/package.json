@@ -23,6 +23,7 @@
         "prisma:migrate": "prisma migrate dev",
         "prisma:push": "prisma db push",
         "seed": "npx tsx prisma/seed.ts",
+        "seed:id-cards": "npx tsx prisma/seed-id-card-templates.ts",
         "seed:supabase": "dotenv -e .env.production -- npx tsx prisma/seed.ts",
         "seed:learning-areas": "npx ts-node prisma/seed-learning-areas.ts",
         "seed:grading": "npx tsx prisma/seed-grading.ts",
@@ -50,6 +51,7 @@
     },
     "dependencies": {
         "@aws-sdk/client-ses": "^3.1079.0",
+        "@google/genai": "^3.12.0",
         "@nestjs/bull": "^11.0.4",
         "@nestjs/bullmq": "^11.0.4",
         "@nestjs/common": "^11.0.1",
@@ -144,6 +146,7 @@
         "zod": "^3.25.76"
     },
     "devDependencies": {
+        "@biomejs/biome": "^2.6.11",
         "@eslint/eslintrc": "^3.2.0",
         "@eslint/js": "^9.18.0",
         "@nestjs/cli": "^11.0.0",
@@ -161,6 +164,7 @@
         "@types/nodemailer": "^8.0.0",
         "@types/supertest": "^6.0.2",
         "@types/xlsx": "^0.0.35",
+        "@typescript/native-preview": "^7.0.0-dev.20260707.2",
         "dotenv": "^17.3.1",
         "dotenv-cli": "^11.0.0",
         "eslint": "^9.18.0",
