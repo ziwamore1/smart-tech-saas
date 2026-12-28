@@ -52,6 +52,17 @@ export const studentPhotoApi = {
     form.append('photo', file);
     return api.post(`/student-photo/upload/${studentId}`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
+  roster: (classId: string) => api.get(`/student-photo/bulk-roster/${classId}`, { responseType: 'blob', timeout: 120000 }),
+  previewBulk: (classId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post(`/student-photo/bulk-photos/preview/${classId}`, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
+  },
+  commitBulk: (classId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post(`/student-photo/bulk-photos/commit/${classId}`, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 180000 });
+  },
 };
 
 const authedUrl = (path: string) => {

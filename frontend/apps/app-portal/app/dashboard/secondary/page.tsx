@@ -104,6 +104,7 @@ export default function SecondaryDashboardPage() {
       { name: 'Results', href: '/dashboard/results', icon3d: 'results', desc: 'View published results', featureKey: 'results.view' },
       { name: 'Report Cards', href: '/dashboard/report-cards', icon3d: 'reports', desc: 'Generate academic reports', featureKey: 'reports.generate' },
       { name: 'Student ID Cards', href: '/admin/id-cards', icon3d: 'reports', desc: 'Design, preview and generate student ID cards', featureKey: 'students.idCards' },
+      { name: 'Bulk Student Photos', href: '/admin/id-cards/bulk-photos', icon3d: 'reports', desc: 'Upload passport photos for a class in one batch', featureKey: 'students.idCards' },
     ],
     STANDARD: [
       { name: 'Results Management', href: '/dashboard/results-management', icon3d: 'results', desc: 'Moderate, publish and lock result sheets', featureKey: 'results.reports' },

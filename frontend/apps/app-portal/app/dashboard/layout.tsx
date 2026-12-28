@@ -290,6 +290,14 @@ const regularNav: NavItem[] = [
     typeRoles: ROLE_MAP.admin,
     institutionTypes: ['PRIMARY_SCHOOL', 'SECONDARY_SCHOOL', 'ADVANCED_SECONDARY', 'COLLEGE', 'UNIVERSITY']
   },
+  {
+    name: 'Bulk Student Photos',
+    href: '/admin/id-cards/bulk-photos',
+    icon: 'fa-images',
+    color: '#0891b2',
+    typeRoles: ROLE_MAP.teaching,
+    institutionTypes: ['PRIMARY_SCHOOL', 'SECONDARY_SCHOOL', 'ADVANCED_SECONDARY', 'COLLEGE', 'UNIVERSITY']
+  },
   { 
     name: 'Classes', 
     href: '/dashboard/classes', 

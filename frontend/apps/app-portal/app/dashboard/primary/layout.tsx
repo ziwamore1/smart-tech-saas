@@ -7,6 +7,7 @@ const primaryNavItems = [
   { name: 'Overview', href: '/dashboard/primary', icon: 'fa-th-large', color: '#059669' },
   { name: 'Students', href: '/dashboard/primary/students', icon: 'fa-user-graduate', color: '#3b82f6' },
   { name: 'Student ID Cards', href: '/admin/id-cards', icon: 'fa-id-card', color: '#0f766e' },
+  { name: 'Bulk Student Photos', href: '/admin/id-cards/bulk-photos', icon: 'fa-images', color: '#0891b2' },
   { name: 'Teachers', href: '/dashboard/primary/teachers', icon: 'fa-chalkboard-teacher', color: '#10b981' },
   { name: 'Classes', href: '/dashboard/primary/classes', icon: 'fa-school', color: '#8b5cf6' },
   { name: 'Subjects', href: '/dashboard/primary/subjects', icon: 'fa-book', color: '#f59e0b' },

@@ -1,8 +1,26 @@
-import { Controller, Post, Get, Delete, Param, Req, UseGuards, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Delete,
+  Param,
+  Req,
+  UseGuards,
+  UseInterceptors,
+  UploadedFile,
+  UploadedFiles,
+  BadRequestException,
+  Logger,
+  Res,
+} from '@nestjs/common';
+import { Response } from 'express';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { StudentPhotoService } from './student-photo.service';
 import { CloudinaryService, FOLDERS } from '../cloudinary/cloudinary.service';
-import { cloudinaryMemoryStorage, CLOUDINARY_FILE_FILTER } from '../cloudinary/multer-cloudinary';
+import {
+  cloudinaryMemoryStorage,
+  CLOUDINARY_FILE_FILTER,
+} from '../cloudinary/multer-cloudinary';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 @Controller('student-photo')
@@ -29,7 +47,14 @@ export class StudentPhotoController {
     @UploadedFile() file: Express.Multer.File,
   ) {
     const result = await this.cloudinary.upload(file, FOLDERS.users.students);
-    const { oldPublicId, ...data } = await this.studentPhotoService.uploadStudentPhoto(studentId, req.user.id, result.secureUrl, result.publicId, req.user.schoolId);
+    const { oldPublicId, ...data } =
+      await this.studentPhotoService.uploadStudentPhoto(
+        studentId,
+        req.user.id,
+        result.secureUrl,
+        result.publicId,
+        req.user.schoolId,
+      );
     if (oldPublicId) {
       await this.cloudinary.delete(oldPublicId).catch(() => {});
     }
@@ -48,24 +73,82 @@ export class StudentPhotoController {
     @Req() req: any,
     @UploadedFiles() files: Express.Multer.File[],
   ) {
-    if (!files || files.length === 0) throw new BadRequestException('No files provided');
+    if (!files || files.length === 0)
+      throw new BadRequestException('No files provided');
 
     const results = [];
     for (const file of files) {
       try {
         const studentId = (file as any).fieldname;
-        const cloudResult = await this.cloudinary.upload(file, FOLDERS.users.students);
-        const { oldPublicId, ...result } = await this.studentPhotoService.uploadStudentPhoto(studentId, req.user.id, cloudResult.secureUrl, cloudResult.publicId, req.user.schoolId);
+        const cloudResult = await this.cloudinary.upload(
+          file,
+          FOLDERS.users.students,
+        );
+        const { oldPublicId, ...result } =
+          await this.studentPhotoService.uploadStudentPhoto(
+            studentId,
+            req.user.id,
+            cloudResult.secureUrl,
+            cloudResult.publicId,
+            req.user.schoolId,
+          );
         if (oldPublicId) {
           await this.cloudinary.delete(oldPublicId).catch(() => {});
         }
         results.push({ success: true, studentId, ...result });
       } catch (err: any) {
-        results.push({ success: false, studentId: (file as any).fieldname, error: err.message });
+        results.push({
+          success: false,
+          studentId: (file as any).fieldname,
+          error: err.message,
+        });
       }
     }
 
     return { uploaded: results.length, results };
+  }
+
+  @Get('bulk-roster/:classId')
+  async bulkRoster(
+    @Param('classId') classId: string,
+    @Req() req: any,
+    @Res() response: Response,
+  ) {
+    const workbook = await this.studentPhotoService.createPhotoRoster(
+      classId,
+      req.user,
+    );
+    response
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .setHeader(
+        'Content-Disposition',
+        `attachment; filename="student-photo-roster-${classId}.xlsx"`,
+      )
+      .send(workbook);
+  }
+
+  @Post('bulk-photos/preview/:classId')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 50 * 1024 * 1024 } }),
+  )
+  async previewBulkPhotos(
+    @Param('classId') classId: string,
+    @Req() req: any,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.studentPhotoService.previewBulkPhotos(classId, file, req.user);
+  }
+
+  @Post('bulk-photos/commit/:classId')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 50 * 1024 * 1024 } }),
+  )
+  async commitBulkPhotos(
+    @Param('classId') classId: string,
+    @Req() req: any,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.studentPhotoService.commitBulkPhotos(classId, file, req.user);
   }
 
   @Get(':studentId')
@@ -80,7 +163,13 @@ export class StudentPhotoController {
   }
 
   @Delete(':studentId')
-  async deleteStudentPhoto(@Param('studentId') studentId: string, @Req() req: any) {
-    return this.studentPhotoService.deleteStudentPhoto(studentId, req.user.schoolId);
+  async deleteStudentPhoto(
+    @Param('studentId') studentId: string,
+    @Req() req: any,
+  ) {
+    return this.studentPhotoService.deleteStudentPhoto(
+      studentId,
+      req.user.schoolId,
+    );
   }
 }

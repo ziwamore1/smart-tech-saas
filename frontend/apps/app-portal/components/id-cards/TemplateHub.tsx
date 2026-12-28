@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CircleAlert, Copy, LayoutTemplate, LoaderCircle, Palette, Plus, Printer, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, CircleAlert, Copy, LayoutTemplate, LoaderCircle, Palette, Plus, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { getApiErrorMessage, idCardApi, schoolApi } from '@/lib/api';
 import type { IdCardTemplate } from '@/lib/id-cards/types';
 import { buildBrandedCardData, type StudentCardData } from '@/lib/id-cards/bindings';
@@ -124,6 +124,9 @@ export function TemplateHub() {
         <div className="hub-actions">
           <button className="hub-secondary" type="button" onClick={() => router.push('/admin/id-cards/generate')}>
             <Printer size={16} /> Generate cards
+          </button>
+          <button className="hub-secondary" type="button" onClick={() => router.push('/admin/id-cards/bulk-photos')}>
+            <Upload size={16} /> Bulk photos
           </button>
           <button className="hub-primary" type="button" onClick={() => router.push('/admin/id-cards/templates/new')}>
             <Plus size={16} /> New template
