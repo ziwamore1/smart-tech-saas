@@ -578,7 +578,7 @@ export class AiTutorService {
         completionOptions.response_format = { type: 'json_object' };
       }
 
-      const response = await this.ai.generateText({ feature: 'ai-tutor.response', schoolId: context.schoolId, userId: context.userId, messages: messages as any, maxOutputTokens: 4096, temperature: 0.7, json: Boolean(isMathOrScience), allowFallback: false, sensitive: true });
+      const response = await this.ai.generateText({ feature: 'ai-tutor.response', schoolId: context.schoolId, userId: context.userId, messages: messages as any, maxOutputTokens: 4096, temperature: 0.7, json: Boolean(isMathOrScience), allowFallback: true, sensitive: true });
       const content = response.content;
       if (content) {
         // For math/science, try to parse as JSON and store both raw and structured
@@ -597,6 +597,7 @@ export class AiTutorService {
       }
       return this.fallbackResponse(context);
     } catch (error) {
+      this.logger.warn(`AI Tutor provider unavailable; using local response: ${(error as any)?.message || 'unknown provider error'}`);
       return this.fallbackResponse(context);
     }
   }
@@ -607,7 +608,7 @@ export class AiTutorService {
         const introPrompt = `Generate a warm, personalized greeting for a ${context.role}${options?.topic ? ` who wants to learn about ${options.topic}` : ''}${options?.subjectId ? ` in ${context.subject || 'this subject'}` : ''}. Be specific and reference their performance context. Keep it under 3 sentences.`;
 
         const response = await this.ai.generateText({
-          feature: 'ai-tutor.greeting', schoolId: context.schoolId, userId: context.userId, maxOutputTokens: 300, temperature: 0.8, allowFallback: false, sensitive: true,
+          feature: 'ai-tutor.greeting', schoolId: context.schoolId, userId: context.userId, maxOutputTokens: 300, temperature: 0.8, allowFallback: true, sensitive: true,
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: introPrompt },

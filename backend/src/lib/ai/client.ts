@@ -56,7 +56,9 @@ export class AiClient {
   }
 
   async generateText(options: GenerateTextOptions): Promise<GenerateTextResult> {
-    const allowFallback = options.allowFallback !== false && options.sensitive !== true;
+    // Sensitive calls still redact audit errors, but an explicit fallback opt-in
+    // must be honored so features can use the configured provider chain.
+    const allowFallback = options.allowFallback === true || (options.allowFallback !== false && options.sensitive !== true);
     const openAiModel = options.model || this.config.get<string>('OPENAI_MODEL') || DEFAULT_OPENAI_MODEL;
     const geminiModel = this.config.get<string>('GEMINI_MODEL') || DEFAULT_GEMINI_MODEL;
     const groqModel = this.config.get<string>('GROQ_MODEL') || 'openai/gpt-oss-120b';
