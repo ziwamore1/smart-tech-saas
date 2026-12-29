@@ -318,37 +318,8 @@ private reportTemplateBuilder: ReportTemplateBuilderService,
   }
 
   async generateReport(request: ReportGenerationRequest): Promise<ReportGenerationResult> {
-    if (request.type === ReportType.REPORT_CARD && request.studentId && request.termId) {
-      const existing = await this.prisma.generatedReport.findFirst({
-        where: {
-          schoolId: request.schoolId,
-          reportType: ReportType.REPORT_CARD,
-          studentId: request.studentId,
-          termId: request.termId,
-          status: 'COMPLETED',
-          fileUrl: { not: null },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-      if (existing) {
-        return {
-          id: existing.id,
-          type: ReportType.REPORT_CARD,
-          schoolId: existing.schoolId,
-          studentId: existing.studentId || undefined,
-          classId: existing.classId || undefined,
-          termId: existing.termId || undefined,
-          templateId: existing.templateId || undefined,
-          pdfUrl: existing.fileUrl,
-          publicId: null,
-          fileName: existing.fileName,
-          title: existing.title,
-          metadata: { ...(existing.metadata as any || {}), reused: true },
-          generatedAt: existing.createdAt,
-        };
-      }
-    }
-
+    // Explicit report-card generation must render current data and templates;
+    // previous files remain available through report history.
     if (request.type === ReportType.CERTIFICATE && request.options?.recipientType === 'TEACHER' && !request.teacherUserId) {
       errors.push('Missing required field: teacherUserId');
     }
