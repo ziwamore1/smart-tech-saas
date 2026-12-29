@@ -84,6 +84,28 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 .trend-down { color: #b91c1c; font-weight: 700; }
 .trend-same { color: #374151; font-weight: 700; }
 
+/* ===== MID-TERM VS END-OF-TERM ===== */
+.period-summary { display: flex; gap: 6px; margin-bottom: 7px; }
+.period-summary-item { flex: 1; background: #f8f9fc; border: 1px solid #e2e8f0; border-radius: 5px; padding: 5px 4px; text-align: center; }
+.period-summary-value { font-size: 15px; font-weight: 800; color: #111827; }
+.period-summary-label { font-size: 9px; font-weight: 700; color: #4b5563; margin-top: 1px; }
+.period-grade { display: inline-block; margin-left: 3px; font-size: 9px; font-weight: 700; color: #4b5563; }
+.period-chart { background: #f8f9fc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 7px 8px; margin-top: 7px; }
+.period-chart-row { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
+.period-chart-row:last-child { margin-bottom: 0; }
+.period-chart-label { width: 82px; font-size: 9px; font-weight: 700; text-align: right; color: #374151; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.period-chart-bars { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.period-bar-row { display: flex; align-items: center; gap: 4px; }
+.period-bar-tag { width: 20px; font-size: 8px; font-weight: 700; color: #4b5563; flex-shrink: 0; }
+.period-bar-track { flex: 1; height: 9px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
+.period-bar-fill { height: 100%; border-radius: 3px; }
+.period-bar-fill.mid { background: linear-gradient(90deg, #f59e0b, #d97706); }
+.period-bar-fill.end { background: linear-gradient(90deg, #3b82f6, #2563eb); }
+.period-bar-value { width: 38px; font-size: 9px; font-weight: 700; color: #111827; text-align: right; flex-shrink: 0; }
+.period-note { margin-top: 6px; padding: 6px 7px; background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 4px; font-size: 10px; color: #1e3a8a; line-height: 1.45; }
+.period-legend { display: flex; justify-content: center; gap: 12px; margin-top: 4px; font-size: 9px; color: #374151; }
+.period-legend-dot { display: inline-block; width: 9px; height: 6px; border-radius: 2px; vertical-align: middle; margin-right: 3px; }
+
 /* ===== CLASS STATS ===== */
 .stats-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-bottom: 6px; }
 .stat-item { background: #f8f9fc; border: 1px solid #9ca3af; border-radius: 4px; padding: 5px; text-align: center; }
@@ -318,14 +340,45 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 {{#if assessmentSummary.hasPeriodComparison}}
 {{#unless assessmentSummary.hasWeightedExamComponents}}
 <div class="section avoid-break">
-<div class="section-title">Mid-Term and End-of-Term Comparison</div>
+<div class="section-title">Mid-Term vs End-of-Term Performance</div>
+<div class="period-summary">
+<div class="period-summary-item">
+<div class="period-summary-value">{{#if (present assessmentSummary.periodAverages.midTermPercentage)}}{{assessmentSummary.periodAverages.midTermPercentage}}%{{else}}—{{/if}}</div>
+<div class="period-summary-label">Mid-Term Average</div>
+</div>
+<div class="period-summary-item">
+<div class="period-summary-value">{{#if (present assessmentSummary.periodAverages.endTermPercentage)}}{{assessmentSummary.periodAverages.endTermPercentage}}%{{else}}—{{/if}}</div>
+<div class="period-summary-label">End-of-Term Average</div>
+</div>
+<div class="period-summary-item">
+<div class="period-summary-value"><span class="{{assessmentSummary.periodAverages.trendClass}}">{{#if (present assessmentSummary.periodAverages.change)}}{{assessmentSummary.periodAverages.trendSymbol}} {{assessmentSummary.periodAverages.changeDisplay}}{{else}}—{{/if}}</span></div>
+<div class="period-summary-label">Overall Change</div>
+</div>
+</div>
 <table>
 <tr><th style="text-align:left">Subject</th><th>Mid-Term</th><th>End-of-Term</th><th>Change</th></tr>
 {{#each assessmentSummary.comparisons}}
-<tr><td class="subject-name">{{subjectName}}</td><td>{{#if (present midTermPercentage)}}{{midTermPercentage}}%{{else}}—{{/if}}</td><td>{{#if (present endTermPercentage)}}{{endTermPercentage}}%{{else}}—{{/if}}</td><td>{{#if (present midTermPercentage)}}{{#if (present endTermPercentage)}}{{#if (gt endTermPercentage midTermPercentage)}}<span class="trend-up">▲ +{{minus endTermPercentage midTermPercentage}}%</span>{{else if (lt endTermPercentage midTermPercentage)}}<span class="trend-down">▼ {{minus endTermPercentage midTermPercentage}}%</span>{{else}}<span class="trend-same">— Same</span>{{/if}}{{else}}—{{/if}}{{else}}—{{/if}}</td></tr>
+<tr>
+<td class="subject-name">{{subjectName}}</td>
+<td>{{#if midTermIsAbsent}}<span class="trend-down">ABSENT</span>{{else if (present midTermPercentage)}}<strong>{{midTermPercentage}}%</strong>{{#if midTermGrade}}<span class="period-grade">{{midTermGrade}}</span>{{/if}}{{else}}—{{/if}}</td>
+<td>{{#if endTermIsAbsent}}<span class="trend-down">ABSENT</span>{{else if (present endTermPercentage)}}<strong>{{endTermPercentage}}%</strong>{{#if endTermGrade}}<span class="period-grade">{{endTermGrade}}</span>{{/if}}{{else}}—{{/if}}</td>
+<td><span class="{{trendClass}}">{{#if (present change)}}{{trendSymbol}} {{changeDisplay}}{{else}}—{{/if}}</span></td>
+</tr>
 {{/each}}
 </table>
-<div style="margin-top:5px;font-size:10px;color:#4b5563;">These assessment periods are shown for comparison. They are not combined into the final subject score unless an approved weighting configuration is active.</div>
+<div class="period-chart">
+<div class="period-legend"><span><span class="period-legend-dot" style="background:#f59e0b"></span>Mid-Term</span><span><span class="period-legend-dot" style="background:#3b82f6"></span>End-of-Term</span></div>
+{{#each assessmentSummary.comparisons}}
+<div class="period-chart-row">
+<div class="period-chart-label" title="{{subjectName}}">{{subjectName}}</div>
+<div class="period-chart-bars">
+<div class="period-bar-row"><span class="period-bar-tag">Mid</span><div class="period-bar-track"><div class="period-bar-fill mid" style="width:{{midTermBarWidth}}%"></div></div><span class="period-bar-value">{{#if midTermIsAbsent}}ABS{{else if (present midTermPercentage)}}{{midTermPercentage}}%{{else}}—{{/if}}</span></div>
+<div class="period-bar-row"><span class="period-bar-tag">End</span><div class="period-bar-track"><div class="period-bar-fill end" style="width:{{endTermBarWidth}}%"></div></div><span class="period-bar-value">{{#if endTermIsAbsent}}ABS{{else if (present endTermPercentage)}}{{endTermPercentage}}%{{else}}—{{/if}}</span></div>
+</div>
+</div>
+{{/each}}
+</div>
+<div class="period-note"><strong>Mid-Term Examinations Matter:</strong> Mid-Term examinations are an important checkpoint in your child's learning. Comparing Mid-Term and End-of-Term results helps you celebrate progress, spot subjects that need extra support, and encourage consistent preparation for future examinations.</div>
 </div>
 {{/unless}}
 {{/if}}
@@ -379,7 +432,7 @@ Class Average: <strong>{{classAverage}}%</strong>
 <!-- Histogram: Score Distribution -->
 {{#if histogramData}}
 <div class="section avoid-break">
-<div class="chart-title">Score Distribution by Grade</div>
+<div class="section-title" style="color:#111827; border-bottom-color:{{primaryColor}};">Score Distribution by Grade</div>
 <div style="background:#f8f9fc; border:1px solid #e2e8f0; border-radius:6px; padding:8px;">
 <div class="histogram">
 {{#each histogramData}}

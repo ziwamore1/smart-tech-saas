@@ -136,6 +136,25 @@ let resultSheet = examType
     const validSubjectIds = await this.studentSubjectService.getClassSubjectsForStudent(studentId, enrollment.classId);
     const filteredComputedResults = computedResults.filter(r => validSubjectIds.includes(r.subjectId));
     const filteredAssessmentResults = assessmentResults.filter(r => validSubjectIds.includes(r.subjectId));
+
+    // End-of-Term report cards should also reflect the learner's Mid-Term
+    // performance, even when Mid-Term marks live in separate ComputedResult
+    // rows rather than assessment components.
+    const midTermComputedResults = selectedExamType === 'END_TERM'
+      ? await this.prisma.computedResult.findMany({
+          where: {
+            studentId,
+            termId,
+            classId: enrollment.classId,
+            examType: 'MID_TERM',
+            status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
+            student: { status: 'ACTIVE' },
+          },
+          include: { subject: true },
+        })
+      : [];
+    const filteredMidTermResults = midTermComputedResults.filter(r => validSubjectIds.includes(r.subjectId));
+    const midTermResultMap = new Map(filteredMidTermResults.map(r => [r.subjectId, r]));
     const assessmentConfigurations = await this.prisma.termAssessmentConfiguration.findMany({
       where: { classId: enrollment.classId, termId, subjectId: { in: validSubjectIds } },
       include: { assessmentDef: { select: { id: true, name: true, code: true, examType: true } } },
@@ -283,6 +302,16 @@ let resultSheet = examType
         }
       }
 
+      const midTermResult = midTermResultMap.get(result.subjectId);
+      const computedMidTermPercentage = midTermResult && !midTermResult.isAbsent
+        ? (midTermResult.finalPercentage ?? midTermResult.totalRawScore ?? null)
+        : null;
+      const midTermPercentage = periodScore('MID_TERM')
+        ?? computedMidTermPercentage
+        ?? (selectedExamType === 'MID_TERM' && !isAbsent ? finalPercentage : null);
+      const endTermPercentage = periodScore('END_TERM')
+        ?? (selectedExamType === 'END_TERM' && !isAbsent ? finalPercentage : null);
+
       subjectBreakdown.push({
         subjectId: result.subjectId,
         subjectName: result.subject.name,
@@ -304,8 +333,10 @@ let resultSheet = examType
         subjectRank: result.subjectRank,
         assessments,
         assessmentComponents,
-        midTermPercentage: periodScore('MID_TERM'),
-        endTermPercentage: periodScore('END_TERM'),
+        midTermPercentage,
+        endTermPercentage,
+        midTermGrade: midTermResult?.finalGrade ?? null,
+        midTermIsAbsent: midTermResult?.isAbsent === true,
         hasCrossExamWeighting,
         weightingLabel,
       });
@@ -337,6 +368,11 @@ let resultSheet = examType
         else { legacyPoints = 5; legacyGrade = legacyGrade ?? 'E'; }
       }
 
+      const legacyMidTermResult = midTermResultMap.get(legacy.subjectId);
+      const legacyMidTermPercentage = legacyMidTermResult && !legacyMidTermResult.isAbsent
+        ? (legacyMidTermResult.finalPercentage ?? legacyMidTermResult.totalRawScore ?? null)
+        : null;
+
       subjectBreakdown.push({
         subjectId: legacy.subjectId,
         subjectName: legacy.subject.name,
@@ -353,8 +389,10 @@ let resultSheet = examType
         subjectRank: null,
         assessments: [],
         assessmentComponents: [],
-        midTermPercentage: null,
-        endTermPercentage: null,
+        midTermPercentage: legacyMidTermPercentage,
+        endTermPercentage: legacy.score,
+        midTermGrade: legacyMidTermResult?.finalGrade ?? null,
+        midTermIsAbsent: legacyMidTermResult?.isAbsent === true,
         hasCrossExamWeighting: false,
         weightingLabel: null,
       });
@@ -816,17 +854,59 @@ let resultSheet = examType
         version: schoolCurriculum?.curriculumVersion?.name ?? null,
         bestSubjectRule: bestSubjectRule ? { name: bestSubjectRule.name, count: bestSubjectRule.count } : null,
       },
-      assessmentSummary: {
-        hasWeightedExamComponents: breakdownWithRanks.some(subject => subject.hasCrossExamWeighting),
-        hasPeriodComparison: breakdownWithRanks.some(subject => subject.midTermPercentage != null || subject.endTermPercentage != null),
-        comparisons: breakdownWithRanks
-          .filter(subject => subject.midTermPercentage != null || subject.endTermPercentage != null)
-          .map(subject => ({
+      assessmentSummary: (() => {
+        const hasWeightedExamComponents = breakdownWithRanks.some(subject => subject.hasCrossExamWeighting);
+        const midTermRows = selectedExamType === 'END_TERM'
+          ? breakdownWithRanks.filter(subject => subject.midTermPercentage != null || subject.midTermIsAbsent === true)
+          : [];
+        const comparisons = midTermRows.map(subject => {
+          const midTermPercentage = subject.midTermPercentage ?? null;
+          const endTermPercentage = subject.endTermPercentage ?? null;
+          const change = midTermPercentage != null && endTermPercentage != null
+            ? parseFloat((endTermPercentage - midTermPercentage).toFixed(2))
+            : null;
+          return {
+            subjectId: subject.subjectId,
             subjectName: subject.subjectName,
-            midTermPercentage: subject.midTermPercentage,
-            endTermPercentage: subject.endTermPercentage,
-          })),
-      },
+            midTermPercentage,
+            endTermPercentage,
+            midTermGrade: subject.midTermGrade ?? null,
+            endTermGrade: subject.finalGrade ?? null,
+            midTermIsAbsent: subject.midTermIsAbsent === true,
+            endTermIsAbsent: subject.isAbsent === true,
+            midTermBarWidth: midTermPercentage != null ? Math.max(0, Math.min(100, midTermPercentage)) : 0,
+            endTermBarWidth: endTermPercentage != null ? Math.max(0, Math.min(100, endTermPercentage)) : 0,
+            change,
+            changeDisplay: change == null ? '—' : `${change > 0 ? '+' : ''}${change}%`,
+            trendClass: change == null || change === 0 ? 'trend-same' : change > 0 ? 'trend-up' : 'trend-down',
+            trendSymbol: change == null || change === 0 ? '—' : change > 0 ? '▲' : '▼',
+          };
+        });
+        const averageOf = (values: Array<number | null>) => {
+          const valid = values.filter((value): value is number => value != null);
+          return valid.length
+            ? parseFloat((valid.reduce((sum, value) => sum + value, 0) / valid.length).toFixed(2))
+            : null;
+        };
+        const midTermAverage = averageOf(comparisons.map(comparison => comparison.midTermPercentage));
+        const endTermAverage = averageOf(comparisons.map(comparison => comparison.endTermPercentage));
+        const overallChange = midTermAverage != null && endTermAverage != null
+          ? parseFloat((endTermAverage - midTermAverage).toFixed(2))
+          : null;
+        return {
+          hasWeightedExamComponents,
+          hasPeriodComparison: comparisons.length > 0,
+          comparisons,
+          periodAverages: {
+            midTermPercentage: midTermAverage,
+            endTermPercentage: endTermAverage,
+            change: overallChange,
+            changeDisplay: overallChange == null ? '—' : `${overallChange > 0 ? '+' : ''}${overallChange}%`,
+            trendClass: overallChange == null || overallChange === 0 ? 'trend-same' : overallChange > 0 ? 'trend-up' : 'trend-down',
+            trendSymbol: overallChange == null || overallChange === 0 ? '—' : overallChange > 0 ? '▲' : '▼',
+          },
+        };
+      })(),
       generatedAt: new Date(),
     };
   }
