@@ -19,9 +19,10 @@ export class RankingController {
   computeClassRankings(
     @Query('classId') classId: string,
     @Query('termId') termId: string,
+    @Query('examType') examType: string | undefined,
     @Request() req,
   ) {
-    return this.ranking.computeClassRankings(classId, termId, req.user.schoolId);
+    return this.ranking.computeClassRankings(classId, termId, req.user.schoolId, examType);
   }
 
   @Post('subject')
@@ -29,6 +30,7 @@ export class RankingController {
     @Query('subjectId') subjectId: string,
     @Query('termId') termId: string,
     @Query('classId') classId: string,
+    @Query('examType') examType: string | undefined,
     @Request() req,
   ) {
     return this.ranking.computeSubjectRankings(
@@ -36,6 +38,7 @@ export class RankingController {
       termId,
       classId,
       req.user.schoolId,
+      examType,
     );
   }
 
@@ -43,8 +46,9 @@ export class RankingController {
   getStudentRankings(
     @Param('studentId') studentId: string,
     @Query('termId') termId: string,
+    @Query('examType') examType?: string,
   ) {
-    return this.ranking.getStudentRankings(studentId, termId);
+    return this.ranking.getStudentRankings(studentId, termId, examType);
   }
 
   @Get('top-performers')
@@ -52,11 +56,13 @@ export class RankingController {
     @Query('classId') classId: string,
     @Query('termId') termId: string,
     @Query('limit') limit?: string,
+    @Query('examType') examType?: string,
   ) {
     return this.ranking.getTopPerformers(
       classId,
       termId,
       parseInt(limit) || 10,
+      examType,
     );
   }
 
@@ -64,12 +70,14 @@ export class RankingController {
   computePercentiles(
     @Query('classId') classId: string,
     @Query('termId') termId: string,
+    @Query('examType') examType: string | undefined,
     @Request() req,
   ) {
     return this.ranking.computePercentileRanks(
       classId,
       termId,
       req.user.schoolId,
+      examType,
     );
   }
 }

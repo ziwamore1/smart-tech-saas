@@ -1232,6 +1232,7 @@ export class ResultsManagementService {
             sheet.termId,
             sheet.classId,
             sheet.schoolId,
+            sheet.examType,
           );
           subjectRankings.push({ subjectId: cs.subjectId, rankings });
         } catch (error) {
@@ -1306,7 +1307,7 @@ export class ResultsManagementService {
       };
     }
 
-    const rawRankings = await this.rankingService.computeClassRankings(sheet.classId, sheet.termId, sheet.schoolId);
+    const rawRankings = await this.rankingService.computeClassRankings(sheet.classId, sheet.termId, sheet.schoolId, sheet.examType);
     const rankingsList = Array.isArray(rawRankings) ? rawRankings : [];
     return {
       students: rankingsList.map((r: any) => ({
@@ -1339,7 +1340,7 @@ export class ResultsManagementService {
 
     if (category === 'SUBJECT_PERCENTAGE') {
       if (!options.subjectId) throw new BadRequestException('subjectId is required for subject performers');
-      const rows = await this.rankingService.computeSubjectRankings(options.subjectId, sheet.termId, sheet.classId, sheet.schoolId);
+      const rows = await this.rankingService.computeSubjectRankings(options.subjectId, sheet.termId, sheet.classId, sheet.schoolId, sheet.examType);
       const [subject, term] = await Promise.all([
         this.prisma.subject.findUnique({ where: { id: options.subjectId }, select: { id: true, name: true, code: true, category: true } }),
         this.prisma.term.findUnique({ where: { id: sheet.termId }, select: { academicYearId: true } }),
@@ -1355,7 +1356,7 @@ export class ResultsManagementService {
        return { category, subject, department: department ? { name: department } : null, assignedTeacher, limit, performers };
     }
 
-    const rankings = await this.rankingService.computeClassRankings(sheet.classId, sheet.termId, sheet.schoolId);
+    const rankings = await this.rankingService.computeClassRankings(sheet.classId, sheet.termId, sheet.schoolId, sheet.examType);
     const sorted = [...(Array.isArray(rankings) ? rankings : [])].sort((a: any, b: any) =>
       category === 'BEST_SIX_POINTS'
         ? (a.totalPoints ?? Number.MAX_SAFE_INTEGER) - (b.totalPoints ?? Number.MAX_SAFE_INTEGER)

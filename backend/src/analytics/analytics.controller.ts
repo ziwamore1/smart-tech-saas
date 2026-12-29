@@ -43,6 +43,7 @@ export class AnalyticsController {
     @Req() req: Request,
     @Query('studentId') studentId: string,
     @Query('term') term: string,
+    @Query('examType') examType?: string,
   ) {
     const user = (req as any).user;
 
@@ -50,6 +51,8 @@ export class AnalyticsController {
       user.schoolId,
       studentId,
       term,
+      'ECZ',
+      examType,
     );
   }
   @Get('subject-performance')

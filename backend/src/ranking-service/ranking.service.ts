@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ECZ_MIN_BEST_SIX_POINTS } from '../ecz-eligibility/ecz-eligibility.util';
 import { StudentSubjectService } from '../student-subject/student-subject.service';
+import { normalizeExamType } from '../common/utils/exam-type.util';
 
 @Injectable()
 export class RankingService {
@@ -12,12 +13,14 @@ export class RankingService {
     private studentSubjectService: StudentSubjectService,
   ) {}
 
-  async computeClassRankings(classId: string, termId: string, schoolId: string) {
+  async computeClassRankings(classId: string, termId: string, schoolId: string, examType?: string) {
+    const selectedExamType = normalizeExamType(examType);
     let computedResults = await this.prisma.computedResult.findMany({
       where: {
         classId,
         termId,
         schoolId,
+        examType: selectedExamType,
         status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
         student: { status: 'ACTIVE' },
       },
@@ -54,20 +57,22 @@ export class RankingService {
     if (computedResults.length === 0) return [];
     const subjectIds = [...new Set(computedResults.map(r => r.subjectId).filter(Boolean))];
 
-    const rawResults = await this.prisma.result.findMany({
-      where: {
-        studentId: { in: studentIds },
-        subjectId: { in: subjectIds },
-        termId,
-        schoolId,
-        student: { status: 'ACTIVE' },
-      },
-      select: {
-        studentId: true,
-        subjectId: true,
-        score: true,
-      },
-    });
+    const rawResults = selectedExamType === 'END_TERM'
+      ? await this.prisma.result.findMany({
+          where: {
+            studentId: { in: studentIds },
+            subjectId: { in: subjectIds },
+            termId,
+            schoolId,
+            student: { status: 'ACTIVE' },
+          },
+          select: {
+            studentId: true,
+            subjectId: true,
+            score: true,
+          },
+        })
+      : [];
 
     const rawScoreMap = new Map<string, number>();
     for (const r of rawResults) {
@@ -176,6 +181,7 @@ export class RankingService {
             classId,
             termId,
             schoolId,
+            examType: selectedExamType,
           },
           data: { classRank: ranking.rank },
         }),
@@ -187,13 +193,15 @@ export class RankingService {
     return rankedList;
   }
 
-  async computeSubjectRankings(subjectId: string, termId: string, classId: string, schoolId: string) {
+  async computeSubjectRankings(subjectId: string, termId: string, classId: string, schoolId: string, examType?: string) {
+    const selectedExamType = normalizeExamType(examType);
     let computedResults = await this.prisma.computedResult.findMany({
       where: {
         subjectId,
         termId,
         classId,
         schoolId,
+        examType: selectedExamType,
         status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
         student: { status: 'ACTIVE' },
       },
@@ -227,19 +235,21 @@ export class RankingService {
     );
     if (computedResults.length === 0) return [];
 
-    const rawResults = await this.prisma.result.findMany({
-      where: {
-        studentId: { in: studentIds },
-        subjectId,
-        termId,
-        schoolId,
-        student: { status: 'ACTIVE' },
-      },
-      select: {
-        studentId: true,
-        score: true,
-      },
-    });
+    const rawResults = selectedExamType === 'END_TERM'
+      ? await this.prisma.result.findMany({
+          where: {
+            studentId: { in: studentIds },
+            subjectId,
+            termId,
+            schoolId,
+            student: { status: 'ACTIVE' },
+          },
+          select: {
+            studentId: true,
+            score: true,
+          },
+        })
+      : [];
 
     const rawScoreMap = new Map<string, number>();
     for (const r of rawResults) {
@@ -297,6 +307,7 @@ export class RankingService {
             termId,
             classId,
             schoolId,
+            examType: selectedExamType,
           },
           data: { subjectRank: ranking.subjectRank },
         }),
@@ -306,11 +317,12 @@ export class RankingService {
     return rankings.map(({ isRankable, ...ranking }) => ranking);
   }
 
-  async getStudentRankings(studentId: string, termId: string) {
+  async getStudentRankings(studentId: string, termId: string, examType?: string) {
     const computedResults = await this.prisma.computedResult.findMany({
       where: {
         studentId,
         termId,
+        ...(examType ? { examType: normalizeExamType(examType) } : {}),
         student: { status: 'ACTIVE' },
         status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
       },
@@ -373,10 +385,10 @@ export class RankingService {
     });
   }
 
-  async getTopPerformers(classId: string, termId: string, limit = 10) {
+  async getTopPerformers(classId: string, termId: string, limit = 10, examType?: string) {
     const classEntity = await this.prisma.class.findUnique({ where: { id: classId }, select: { schoolId: true } });
     if (!classEntity) return [];
-    const ranked = await this.computeClassRankings(classId, termId, classEntity.schoolId);
+    const ranked = await this.computeClassRankings(classId, termId, classEntity.schoolId, examType);
     return ranked.slice(0, limit).map((result) => {
       return {
         rank: result.rank,
@@ -389,12 +401,13 @@ export class RankingService {
     });
   }
 
-  async computePercentileRanks(classId: string, termId: string, schoolId: string) {
+  async computePercentileRanks(classId: string, termId: string, schoolId: string, examType?: string) {
     const computedResults = await this.prisma.computedResult.findMany({
       where: {
         classId,
         termId,
         schoolId,
+        ...(examType ? { examType: normalizeExamType(examType) } : {}),
         status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
         finalPercentage: { not: null },
         student: { status: 'ACTIVE' },

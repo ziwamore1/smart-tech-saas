@@ -1,5 +1,8 @@
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 @page { size: A4; margin: 15mm 18mm 15mm 18mm; }
 @page:first { margin-top: 12mm; }
@@ -123,6 +126,14 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 
 /* ===== PAGE BREAK CONTROL ===== */
 .avoid-break { page-break-inside: avoid; break-inside: avoid; }
+
+@media screen and (max-width: 768px) {
+  body { font-size: 11px; }
+  .student-section, .charts-row { flex-direction: column; }
+  .school-name { font-size: 18px; }
+  .report-title { font-size: 13px; }
+  th, td { padding: 3px 3px; font-size: 9px; }
+}
 </style>
 </head>
 
@@ -134,7 +145,7 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 {{#if schoolLogo}}<div style="margin-bottom:6px"><img src="{{schoolLogo}}" height="45" style="max-width:110px"/></div>{{/if}}
 <div class="school-name">{{schoolName}}</div>
 <div class="report-title">{{#if reportTitle}}{{reportTitle}}{{else}}STUDENT REPORT CARD{{/if}}</div>
-<div class="term-info">{{class.name}} | {{academicYear}} — {{termName}}{{#if examType}} | Exam: {{examType}}{{/if}}</div>
+<div class="term-info">{{class.name}} | {{academicYear}} — {{termName}}{{#if examTypeLabel}} | {{examTypeLabel}}{{/if}}</div>
 {{#if headerText}}<div class="header-text">{{headerText}}</div>{{/if}}
 </div>
 
@@ -145,7 +156,7 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
   <div class="info-row"><span class="info-label">Full Name:</span><span class="info-value">{{student.firstName}} {{student.lastName}}</span></div>
   <div class="info-row"><span class="info-label">Admission No:</span><span class="info-value">{{student.admissionNumber}}</span></div>
   <div class="info-row"><span class="info-label">Class:</span><span class="info-value">{{class.name}}</span></div>
-  {{#if examType}}<div class="info-row"><span class="info-label">Exam Type:</span><span class="info-value">{{examType}}</span></div>{{/if}}
+  {{#if examTypeLabel}}<div class="info-row"><span class="info-label">Exam Type:</span><span class="info-value">{{examTypeLabel}}</span></div>{{/if}}
   {{#if student.gender}}<div class="info-row"><span class="info-label">Gender:</span><span class="info-value">{{student.gender}}</span></div>{{/if}}
   <div class="info-row"><span class="info-label">Subjects Taken:</span><span class="info-value">{{subjectBreakdown.length}}</span></div>
   {{#if attendance.attendanceRate}}<div class="info-row"><span class="info-label">Attendance:</span><span class="info-value">{{attendance.attendanceRate}}% ({{attendance.presentDays}}/{{attendance.totalDays}} days)</span></div>{{/if}}
@@ -449,7 +460,7 @@ Class Average: <strong>{{classAverage}}%</strong>
 <!-- Class Average Comparison Chart -->
 {{#if classComparison}}
 <div class="section avoid-break">
-<div class="section-title">Your Performance vs Class Average</div>
+<div class="section-title">Your Performance vs Class Average{{#if examTypeLabel}} — {{examTypeLabel}}{{/if}}</div>
 <div style="background:#f8f9fc; border:1px solid #e2e8f0; border-radius:6px; padding:8px;">
 <div class="bar-chart">
 {{#each classComparison}}

@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Req, UseGuards, Res } from '@nestjs/common';
+import { Controller, Get, Param, Query, Req, UseGuards, Res } from '@nestjs/common';
 import type { Response as ExpressResponse } from 'express';
 import { ReportCardService } from './report-card.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -59,11 +59,13 @@ export class ReportCardController {
     @Param('studentId') studentId: string,
     @Param('termId') termId: string,
     @Req() req: any,
+    @Query('examType') examType?: string,
   ) {
     return this.reportCardService.getReportCard(
       req.user.schoolId,
       studentId,
       termId,
+      examType,
     );
   }
 

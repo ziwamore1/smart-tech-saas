@@ -1204,7 +1204,7 @@ case ReportType.RESULTS_ANALYSIS:
     <div style="text-align:right;font-size:12px;line-height:1.7;">
       <div><strong>Term:</strong> ${term?.name || ''}</div>
       <div><strong>Year:</strong> ${engineData?.academicYear?.name || ''}</div>
-      <div><strong>Exam:</strong> ${engineData?.examType || 'END_TERM'}</div>
+      <div><strong>Exam:</strong> ${engineData?.examType === 'MID_TERM' ? 'Mid-Term' : engineData?.examType === 'END_TERM' ? 'End-of-Term' : (engineData?.examType || 'End-of-Term')}</div>
       <div><strong>Generated:</strong> ${new Date().toLocaleDateString()}</div>
     </div>
   </div>
@@ -1315,7 +1315,7 @@ case ReportType.RESULTS_ANALYSIS:
     if (!term) throw new BadRequestException('Term not found');
 
     const [comparison] = await Promise.all([
-      this.reportCardEngine.getClassComparison(request.studentId!, request.termId!, performance.class.id).catch(() => []),
+      this.reportCardEngine.getClassComparison(request.studentId!, request.termId!, performance.class.id, performance.examType || request.examType).catch(() => []),
     ]);
     const summary = performance.termSummary || {};
     const subjects = performance.subjectBreakdown || [];
@@ -2913,7 +2913,7 @@ private async prepareTeacherAnalysisData(request: ReportGenerationRequest) {
     if (!term) throw new BadRequestException('Term not found');
 
     const rankings = await this.rankingService.computeClassRankings(
-      request.classId!, request.termId!, request.schoolId,
+      request.classId!, request.termId!, request.schoolId, request.examType,
     );
     const validRankings = rankings || [];
     const average = validRankings.length > 0

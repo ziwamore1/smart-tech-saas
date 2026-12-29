@@ -22,6 +22,7 @@ import * as path from 'path';
 import * as handlebars from 'handlebars';
 import * as os from 'os';
 import * as crypto from 'crypto';
+import { normalizeExamType } from '../common/utils/exam-type.util';
 
 handlebars.registerHelper('math', (lhs: any, operator: string, rhs: any) => {
   const a = parseFloat(lhs) || 0;
@@ -416,7 +417,20 @@ export class ReportCardService {
     return gradeScale;
   }
 
-  async getReportCard(schoolId: string, studentId: string, termId: string) {
+  private formatExamTypeLabel(examType?: string) {
+    const normalized = normalizeExamType(examType);
+    if (normalized === 'MID_TERM') return 'Mid-Term';
+    if (normalized === 'END_TERM') return 'End-of-Term';
+    return normalized
+      .toLowerCase()
+      .split('_')
+      .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(' ');
+  }
+
+  async getReportCard(schoolId: string, studentId: string, termId: string, examType?: string) {
+    const selectedExamType = normalizeExamType(examType);
+    const selectedExamTypeLabel = this.formatExamTypeLabel(selectedExamType);
     const student = await this.prisma.student.findUnique({
       where: { id: studentId },
     });
@@ -498,6 +512,7 @@ export class ReportCardService {
         studentId: { in: studentIds },
         termId,
         schoolId,
+        examType: selectedExamType,
         status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
         student: { status: 'ACTIVE' },
       },
@@ -506,7 +521,7 @@ export class ReportCardService {
       allComputed = allComputed.filter((result) => isAssignedSubject(result.studentId, result.subjectId));
     }
 
-    if (allComputed.length === 0) {
+    if (allComputed.length === 0 && selectedExamType === 'END_TERM') {
       const legacyResults = await this.prisma.result.findMany({
         where: {
           studentId: { in: studentIds },
@@ -556,6 +571,7 @@ export class ReportCardService {
         studentId,
         termId,
         schoolId,
+        examType: selectedExamType,
         status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
         student: { status: 'ACTIVE' },
       },
@@ -567,7 +583,7 @@ export class ReportCardService {
       results = results.filter((result) => isAssignedSubject(studentId, result.subjectId));
     }
 
-    if (results.length === 0) {
+    if (results.length === 0 && selectedExamType === 'END_TERM') {
       const legacyResults = await this.prisma.result.findMany({
         where: {
           studentId,
@@ -776,6 +792,8 @@ const report = await this.getReportCard(schoolId, studentId, termId);
       schoolId,
       studentId,
       termId,
+      'ECZ',
+      selectedExamType,
     );
 
     const teacherComment = commentData.teacherComment;
@@ -793,7 +811,8 @@ const report = await this.getReportCard(schoolId, studentId, termId);
 
       academicYear: report.term.academicYear,
       termName: report.term.name,
-      examType: resultSheet?.examType || 'END_TERM',
+      examType: selectedExamType,
+      examTypeLabel: selectedExamTypeLabel,
 
       student: report.student,
 
@@ -928,6 +947,7 @@ const report = await this.getReportCard(schoolId, studentId, termId);
       orderBy: { updatedAt: 'desc' },
       select: { examType: true },
     });
+    const selectedClassExamType = resultSheet?.examType || 'END_TERM';
 
     const signatoryUrls = await this.resolveSignatoryImageUrls(
       schoolId,
@@ -938,12 +958,14 @@ const report = await this.getReportCard(schoolId, studentId, termId);
     let allHtml = '';
 
     for (const e of enrollments) {
-      const report = await this.getReportCard(schoolId, e.studentId, termId);
+      const report = await this.getReportCard(schoolId, e.studentId, termId, selectedClassExamType);
 
       const commentData = await this.analyticsService.generateStudentComment(
         schoolId,
         e.studentId,
         termId,
+        'ECZ',
+        selectedClassExamType,
       );
 
       const teacherComment = commentData.teacherComment;
@@ -955,7 +977,8 @@ const report = await this.getReportCard(schoolId, studentId, termId);
 
         academicYear: report.term.academicYear,
         termName: report.term.name,
-        examType: resultSheet?.examType || 'END_TERM',
+        examType: selectedClassExamType,
+        examTypeLabel: this.formatExamTypeLabel(selectedClassExamType),
 
         student: report.student,
 
@@ -1390,13 +1413,19 @@ const report = await this.getReportCard(schoolId, studentId, termId);
     const templatePath = path.join(process.cwd(), 'src', 'templates', 'report-card-enhanced.hbs');
     let templateHtml = fs.readFileSync(templatePath, 'utf8');
 
-    const commentData = await this.analyticsService.generateStudentComment(schoolId, studentId, termId);
+    const commentData = await this.analyticsService.generateStudentComment(
+      schoolId,
+      studentId,
+      termId,
+      'ECZ',
+      engineData.examType,
+    );
 
     // Get enhanced data: mid-term comparison, class comparison, charts, grading legend
     const [midTermData, classComparison, classStats, gradingLegend] = await Promise.all([
-      this.reportCardEngineService.getMidTermComparison(studentId, termId, schoolId).catch(() => null),
-      this.reportCardEngineService.getClassComparison(studentId, termId, engineData.class?.id).catch(() => null),
-      this.reportCardEngineService.getClassStatistics(termId, engineData.class?.id, schoolId).catch(() => null),
+      this.reportCardEngineService.getMidTermComparison(studentId, termId, schoolId, engineData.examType).catch(() => null),
+      this.reportCardEngineService.getClassComparison(studentId, termId, engineData.class?.id, engineData.examType).catch(() => null),
+      this.reportCardEngineService.getClassStatistics(termId, engineData.class?.id, schoolId, engineData.examType).catch(() => null),
       this.reportCardEngineService.getGradingLegend(schoolId, engineData.class?.id).catch(() => null),
     ]);
     const effectiveGradingLegend = primaryContext.isGrade7Ecz
@@ -1420,6 +1449,7 @@ const report = await this.getReportCard(schoolId, studentId, termId);
       academicYear: engineData.academicYear?.name || '',
       termName: engineData.term?.name || '',
       examType: engineData.examType || examType || 'END_TERM',
+      examTypeLabel: this.formatExamTypeLabel(engineData.examType || examType),
       student: engineData.student,
       class: {
         ...engineData.class,
@@ -1516,12 +1546,18 @@ const compiledTemplate = handlebars.compile(templateHtml);
     const primaryContext = await this.getPrimaryReportContext(studentId, termId, reportTemplate);
     const templatePath = path.join(process.cwd(), 'src', 'templates', 'report-card-enhanced.hbs');
     const templateHtml = fs.readFileSync(templatePath, 'utf8');
-    const commentData = await this.analyticsService.generateStudentComment(schoolId, studentId, termId);
+    const commentData = await this.analyticsService.generateStudentComment(
+      schoolId,
+      studentId,
+      termId,
+      'ECZ',
+      engineData.examType,
+    );
 
     const [midTermData, classComparison, classStats, gradingLegend] = await Promise.all([
-      this.reportCardEngineService.getMidTermComparison(studentId, termId, schoolId).catch(() => null),
-      this.reportCardEngineService.getClassComparison(studentId, termId, engineData.class?.id).catch(() => null),
-      this.reportCardEngineService.getClassStatistics(termId, engineData.class?.id, schoolId).catch(() => null),
+      this.reportCardEngineService.getMidTermComparison(studentId, termId, schoolId, engineData.examType).catch(() => null),
+      this.reportCardEngineService.getClassComparison(studentId, termId, engineData.class?.id, engineData.examType).catch(() => null),
+      this.reportCardEngineService.getClassStatistics(termId, engineData.class?.id, schoolId, engineData.examType).catch(() => null),
       this.reportCardEngineService.getGradingLegend(schoolId, engineData.class?.id).catch(() => null),
     ]);
     const effectiveGradingLegend = primaryContext.isGrade7Ecz
@@ -1543,6 +1579,7 @@ const compiledTemplate = handlebars.compile(templateHtml);
       academicYear: engineData.academicYear?.name || '',
       termName: engineData.term?.name || '',
       examType: engineData.examType || examType || 'END_TERM',
+      examTypeLabel: this.formatExamTypeLabel(engineData.examType || examType),
       student: engineData.student,
       class: {
         ...engineData.class,
@@ -1704,7 +1741,7 @@ subjectBreakdown: engineData.subjectBreakdown || [],
 
     // Pre-fetch class-level data shared across all students
     const [classStats, gradingLegend] = await Promise.all([
-      this.reportCardEngineService.getClassStatistics(termId, classId, schoolId).catch(() => null),
+      this.reportCardEngineService.getClassStatistics(termId, classId, schoolId, examType).catch(() => null),
       this.reportCardEngineService.getGradingLegend(schoolId, classId).catch(() => null),
     ]);
     const classPrimaryContext = await this.getPrimaryReportContext(
@@ -1731,13 +1768,19 @@ subjectBreakdown: engineData.subjectBreakdown || [],
       const engineData = await this.reportCardEngineService.generateReportCardData(
         e.studentId, termId, schoolId, examType,
       );
-      const commentData = await this.analyticsService.generateStudentComment(schoolId, e.studentId, termId);
+      const commentData = await this.analyticsService.generateStudentComment(
+        schoolId,
+        e.studentId,
+        termId,
+        'ECZ',
+        engineData.examType,
+      );
       const primaryContext = await this.getPrimaryReportContext(e.studentId, termId, reportTemplate);
 
       // Per-student enhanced data
       const [midTermData, classComparison] = await Promise.all([
-        this.reportCardEngineService.getMidTermComparison(e.studentId, termId, schoolId).catch(() => null),
-        this.reportCardEngineService.getClassComparison(e.studentId, termId, classId).catch(() => null),
+        this.reportCardEngineService.getMidTermComparison(e.studentId, termId, schoolId, engineData.examType).catch(() => null),
+        this.reportCardEngineService.getClassComparison(e.studentId, termId, classId, engineData.examType).catch(() => null),
       ]);
 
       const templateData = {
@@ -1748,6 +1791,7 @@ subjectBreakdown: engineData.subjectBreakdown || [],
         academicYear: engineData.academicYear?.name || '',
         termName: engineData.term?.name || '',
         examType: engineData.examType || examType || 'END_TERM',
+        examTypeLabel: this.formatExamTypeLabel(engineData.examType || examType),
         student: engineData.student,
         class: {
           ...engineData.class,

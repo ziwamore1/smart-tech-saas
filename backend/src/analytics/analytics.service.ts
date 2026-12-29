@@ -202,19 +202,33 @@ export class AnalyticsService {
     studentId: string,
     termId: string,
     gradingSystem: 'ECZ' | 'GPA' = 'ECZ',
+    examType?: string,
   ) {
-    const results = await this.prisma.computedResult.findMany({
-      where: { studentId, termId, schoolId, student: { status: 'ACTIVE' }, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] } },
+    const selectedExamType = normalizeExamType(examType);
+    const rawResults = await this.prisma.computedResult.findMany({
+      where: {
+        studentId,
+        termId,
+        schoolId,
+        examType: selectedExamType,
+        student: { status: 'ACTIVE' },
+        status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
+      },
       include: { subject: { select: { name: true } } },
     });
+    const results = Array.from(
+      new Map(rawResults.map(r => [r.subjectId, r] as [string, (typeof rawResults)[number]])).values(),
+    );
 
     if (!results.length) return { comment: 'No results available.' };
 
-    // Also try Result table for NULL finalPercentage
-    const legacyResults = await this.prisma.result.findMany({
-      where: { studentId, termId, schoolId, student: { status: 'ACTIVE' } },
-      select: { subjectId: true, score: true },
-    });
+    // Legacy Result rows have no exam type and represent End-Term only.
+    const legacyResults = selectedExamType === 'END_TERM'
+      ? await this.prisma.result.findMany({
+          where: { studentId, termId, schoolId, student: { status: 'ACTIVE' } },
+          select: { subjectId: true, score: true },
+        })
+      : [];
     const legacyMap = new Map<string, number>();
     for (const lr of legacyResults) {
       if (lr.score != null) legacyMap.set(lr.subjectId, lr.score);
@@ -274,38 +288,55 @@ export class AnalyticsService {
     totalSubjects: number,
   ) {
     const parts: string[] = [];
+    const mentionedSubjects = new Set<string>();
+    const mention = (subject: any) => {
+      if (subject?.subjectName) mentionedSubjects.add(subject.subjectName);
+    };
+    const unseen = (subjects: any[]) => subjects.filter(s => !mentionedSubjects.has(s.subjectName));
+    const takeUnseen = (subjects: any[]) => {
+      const list = unseen(subjects);
+      list.forEach(mention);
+      return list;
+    };
 
     if (average >= 75) {
       parts.push(`${bestSubject?.subjectName} (${bestSubject?.resolvedScore}%) was the standout subject.`);
+      mention(bestSubject);
     } else if (average >= 60) {
       parts.push(`${bestSubject?.subjectName} (${bestSubject?.resolvedScore}%) was the strongest subject.`);
+      mention(bestSubject);
     } else if (average >= 50) {
       parts.push(`${bestSubject?.subjectName} (${bestSubject?.resolvedScore}%) was the best-performed subject.`);
+      mention(bestSubject);
     }
 
-    if (excellentSubjects.length > 0) {
-      const names = excellentSubjects.map(s => s.subjectName).join(', ');
-      if (excellentSubjects.length === 1) {
+    const excellentToMention = takeUnseen(excellentSubjects);
+    if (excellentToMention.length > 0) {
+      const names = excellentToMention.map(s => s.subjectName).join(', ');
+      if (excellentToMention.length === 1) {
         parts.push(`${names} achieved an excellent result.`);
       } else {
         parts.push(`${names} achieved excellent results.`);
       }
     }
 
-    if (goodSubjects.length > 0) {
-      const names = goodSubjects.map(s => s.subjectName).join(', ');
+    const goodToMention = takeUnseen(goodSubjects);
+    if (goodToMention.length > 0) {
+      const names = goodToMention.map(s => s.subjectName).join(', ');
       parts.push(`${names} performed well and should be encouraged to improve further.`);
     }
 
-    if (fairSubjects.length > 0) {
-      const names = fairSubjects.map(s => s.subjectName).join(', ');
+    const fairToMention = takeUnseen(fairSubjects);
+    if (fairToMention.length > 0) {
+      const names = fairToMention.map(s => s.subjectName).join(', ');
       parts.push(`${names} need more attention to reach higher performance levels.`);
     }
 
-    if (poorSubjects.length > 0) {
-      const names = poorSubjects.map(s => s.subjectName).join(', ');
-      if (poorSubjects.length <= 2) {
-        parts.push(`${names} require(s) focused improvement through additional study and practice.`);
+    const poorToMention = takeUnseen(poorSubjects);
+    if (poorToMention.length > 0) {
+      const names = poorToMention.map(s => s.subjectName).join(', ');
+      if (poorToMention.length <= 2) {
+        parts.push(`${names} require focused improvement through additional study and practice.`);
       } else {
         parts.push(`${names} require significant improvement. Additional support and supervision are strongly recommended.`);
       }
@@ -340,7 +371,9 @@ export class AnalyticsService {
     } else if (average >= 70) {
       parts.push(`Very good performance with an average of ${average.toFixed(0)}%.`);
       if (bestSubject) parts.push(`${bestSubject.subjectName} (${bestSubject.resolvedScore}%) is a clear strength.`);
-      if (weakestSubject) parts.push(`Focus on improving ${weakestSubject.subjectName} (${weakestSubject.resolvedScore}%).`);
+      if (weakestSubject && weakestSubject.subjectName !== bestSubject?.subjectName) {
+        parts.push(`Focus on improving ${weakestSubject.subjectName} (${weakestSubject.resolvedScore}%).`);
+      }
     } else if (average >= 60) {
       parts.push(`Good work with an average of ${average.toFixed(0)}%.`);
       if (weakestSubject) parts.push(`More effort is needed in ${weakestSubject.subjectName} (${weakestSubject.resolvedScore}%).`);

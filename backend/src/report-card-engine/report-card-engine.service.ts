@@ -142,16 +142,19 @@ let resultSheet = examType
     });
     const configurationByDefinition = new Map(assessmentConfigurations.map(configuration => [configuration.assessmentDefId, configuration]));
 
-    // Fallback: read from Result table for subjects where ComputedResult has NULL scores
-    const legacyResults = await this.prisma.result.findMany({
-      where: {
-        studentId,
-        termId,
-        schoolId,
-        student: { status: 'ACTIVE' },
-      },
-      include: { subject: true },
-    });
+    // Fallback: read from Result table for subjects where ComputedResult has NULL scores.
+    // Legacy Result rows have no exam type and represent End-Term only.
+    const legacyResults = selectedExamType === 'END_TERM'
+      ? await this.prisma.result.findMany({
+          where: {
+            studentId,
+            termId,
+            schoolId,
+            student: { status: 'ACTIVE' },
+          },
+          include: { subject: true },
+        })
+      : [];
     const legacyResultMap = new Map<string, typeof legacyResults[0]>();
     for (const r of legacyResults) {
       if (!validSubjectIds.includes(r.subjectId)) continue;
@@ -385,20 +388,28 @@ let resultSheet = examType
       assignedSubjectMap.get(studentId)?.includes(subjectId) ?? true;
 
     let allStudentResults = await this.prisma.computedResult.findMany({
-      where: { termId, classId: enrollment.classId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
+      where: {
+        termId,
+        classId: enrollment.classId,
+        examType: selectedExamType,
+        status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] },
+        student: { status: 'ACTIVE' },
+      },
       select: { studentId: true, subjectId: true, finalPercentage: true, totalRawScore: true },
     });
     allStudentResults = allStudentResults.filter((result) => isAssignedSubject(result.studentId, result.subjectId));
-    // Also get Result table fallback for students with NULL finalPercentage
-    const allLegacyResults = await this.prisma.result.findMany({
-      where: {
-        termId,
-        schoolId,
-        student: { status: 'ACTIVE' },
-        studentId: { in: classMemberIds },
-      },
-      select: { studentId: true, subjectId: true, score: true },
-    });
+    // Legacy Result rows do not carry an exam type and represent End-Term only.
+    const allLegacyResults = selectedExamType === 'END_TERM'
+      ? await this.prisma.result.findMany({
+          where: {
+            termId,
+            schoolId,
+            student: { status: 'ACTIVE' },
+            studentId: { in: classMemberIds },
+          },
+          select: { studentId: true, subjectId: true, score: true },
+        })
+      : [];
     const allLegacyMap = new Map<string, number[]>();
     for (const lr of allLegacyResults) {
       if (lr.score != null && classStudentIds.has(lr.studentId) && isAssignedSubject(lr.studentId, lr.subjectId)) {
@@ -493,10 +504,12 @@ let resultSheet = examType
       subjectRankMap.set(compositeId, perStudent);
     }
 
-    // Read TermSummary if available (may have additional data)
+    // Read TermSummary if available (may have additional data). TermSummary is
+    // stored per term without an exam type, so only trust it for End-Term.
     const termSummary = await this.prisma.termSummary.findFirst({
       where: { studentId, termId },
     });
+    const effectiveTermSummary = selectedExamType === 'END_TERM' ? termSummary : null;
 
     const attendance = await this.prisma.attendance.findMany({
       where: {
@@ -566,9 +579,10 @@ let resultSheet = examType
       return { ...s, performanceCategory: cat ? { label: cat.label, color: cat.color } : null };
     });
 
-    // Fill subject ranks computed on the fly where the stored rank is missing.
+    // Recompute subject ranks for the selected exam type so stale persisted ranks
+    // from older mixed-exam calculations can never leak into the report card.
     const breakdownWithRanks = enrichedBreakdown.map(s => {
-      if (s.subjectRank != null || s.finalPercentage == null) return s;
+      if (s.finalPercentage == null) return s;
       const rank = subjectRankMap.get(s.subjectId)?.get(studentId);
       return rank != null ? { ...s, subjectRank: rank } : s;
     });
@@ -586,7 +600,7 @@ let resultSheet = examType
       ? parseFloat((subjectsWithScores.reduce((sum, s) => sum + (s.finalPercentage ?? 0), 0) / subjectsWithScores.length).toFixed(2))
       : null;
 
-    const overallPct = termSummary?.overallPercentage ?? computedOverallPct;
+    const overallPct = effectiveTermSummary?.overallPercentage ?? computedOverallPct;
 
     // --- Compute real parent analytics ---
     const strengths = topSubjects.map(s => `${s.subjectName} (${s.finalPercentage}% - ${s.finalGrade ?? 'N/A'})`);
@@ -619,9 +633,9 @@ let resultSheet = examType
       insightsList.push(`Overall average is ${avgScore}%. Serious academic improvement is needed across multiple subjects.`);
     }
 
-    const computedStrengths = termSummary?.strengths ?? (strengths.length > 0 ? strengths : null);
-    const computedWeaknesses = termSummary?.weaknesses ?? (weaknesses.length > 0 ? weaknesses : null);
-    const computedInsights = termSummary?.aiInsights ?? (insightsList.length > 0 ? insightsList : null);
+    const computedStrengths = effectiveTermSummary?.strengths ?? (strengths.length > 0 ? strengths : null);
+    const computedWeaknesses = effectiveTermSummary?.weaknesses ?? (weaknesses.length > 0 ? weaknesses : null);
+    const computedInsights = effectiveTermSummary?.aiInsights ?? (insightsList.length > 0 ? insightsList : null);
 
     const getPerformanceCategory = (percentage: number | null) => {
       if (percentage == null) return null;
@@ -722,7 +736,7 @@ let resultSheet = examType
         startDate: term.startDate,
         endDate: term.endDate,
       },
-      examType: resultSheet?.examType || examType || 'END_TERM',
+      examType: selectedExamType,
       subjectBreakdown: breakdownWithRanks,
       bestSubjects,
       totalPoints,
@@ -778,17 +792,17 @@ let resultSheet = examType
       } : null,
       performanceCategory: getPerformanceCategory(overallPct),
       termSummary: {
-        overallPercentage: termSummary?.overallPercentage ?? computedOverallPct,
-        overallGrade: termSummary?.overallGrade ?? null,
-        overallRemark: termSummary?.overallRemark ?? null,
-        gpa: termSummary?.gpa ?? null,
-        totalPoints: termSummary?.totalPoints ?? totalPoints,
-        classRank: termSummary?.classRank ?? computedClassRank,
-        classSize: termSummary?.classSize ?? computedClassSize,
-        percentile: termSummary?.percentile ?? computedPercentile,
+        overallPercentage: effectiveTermSummary?.overallPercentage ?? computedOverallPct,
+        overallGrade: effectiveTermSummary?.overallGrade ?? null,
+        overallRemark: effectiveTermSummary?.overallRemark ?? null,
+        gpa: effectiveTermSummary?.gpa ?? null,
+        totalPoints: effectiveTermSummary?.totalPoints ?? totalPoints,
+        classRank: computedClassRank ?? effectiveTermSummary?.classRank ?? null,
+        classSize: computedClassSize ?? effectiveTermSummary?.classSize ?? null,
+        percentile: computedPercentile ?? effectiveTermSummary?.percentile ?? null,
         strengths: computedStrengths,
         weaknesses: computedWeaknesses,
-        teacherRemarks: termSummary?.teacherRemarks ?? null,
+        teacherRemarks: effectiveTermSummary?.teacherRemarks ?? null,
         aiInsights: computedInsights,
       },
       attendance: {
@@ -1080,7 +1094,8 @@ let resultSheet = examType
 
     return rankMap;
   }
-  async getMidTermComparison(studentId: string, currentTermId: string, schoolId: string) {
+  async getMidTermComparison(studentId: string, currentTermId: string, schoolId: string, examType?: string) {
+    const selectedExamType = normalizeExamType(examType);
     const currentTerm = await this.prisma.term.findUnique({
       where: { id: currentTermId },
       include: { academicYear: true },
@@ -1123,12 +1138,12 @@ let resultSheet = examType
 
     // Get subject-level comparison
     const prevResults = await this.prisma.computedResult.findMany({
-      where: { studentId, termId: previousTerm.id, classId: enrollment.classId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
+      where: { studentId, termId: previousTerm.id, classId: enrollment.classId, examType: selectedExamType, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
       include: { subject: true },
     });
 
     const currResults = await this.prisma.computedResult.findMany({
-      where: { studentId, termId: currentTermId, classId: enrollment.classId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
+      where: { studentId, termId: currentTermId, classId: enrollment.classId, examType: selectedExamType, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
       include: { subject: true },
     });
 
@@ -1166,23 +1181,26 @@ let resultSheet = examType
   /**
    * Get class average comparison data for a student (student score vs class average per subject)
    */
-  async getClassComparison(studentId: string, termId: string, classId: string) {
+  async getClassComparison(studentId: string, termId: string, classId: string, examType?: string) {
+    const selectedExamType = normalizeExamType(examType);
     const studentResults = await this.prisma.computedResult.findMany({
-      where: { studentId, termId, classId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
+      where: { studentId, termId, classId, examType: selectedExamType, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
       include: { subject: true },
     });
 
     const classResults = await this.prisma.computedResult.findMany({
-      where: { termId, classId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
+      where: { termId, classId, examType: selectedExamType, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
       include: { subject: true },
     });
 
-    // Fallback: load Result table for students with NULL finalPercentage
+    // Legacy Result rows represent End-Term only.
     const allStudentIds = [...new Set(classResults.map(r => r.studentId))];
-    const legacyResults = await this.prisma.result.findMany({
-      where: { termId, studentId: { in: allStudentIds }, student: { status: 'ACTIVE' } },
-      select: { studentId: true, subjectId: true, score: true },
-    });
+    const legacyResults = selectedExamType === 'END_TERM' && allStudentIds.length > 0
+      ? await this.prisma.result.findMany({
+          where: { termId, studentId: { in: allStudentIds }, student: { status: 'ACTIVE' } },
+          select: { studentId: true, subjectId: true, score: true },
+        })
+      : [];
     const legacyScoreMap = new Map<string, number>();
     for (const lr of legacyResults) {
       if (lr.score != null) {
@@ -1216,9 +1234,10 @@ let resultSheet = examType
   /**
    * Get class-level statistics for charts
    */
-  async getClassStatistics(termId: string, classId: string, schoolId?: string) {
+  async getClassStatistics(termId: string, classId: string, schoolId?: string, examType?: string) {
+    const selectedExamType = normalizeExamType(examType);
     const results = await this.prisma.computedResult.findMany({
-      where: { termId, classId, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
+      where: { termId, classId, examType: selectedExamType, status: { in: ['COMPUTED', 'VERIFIED', 'PUBLISHED', 'LOCKED'] }, student: { status: 'ACTIVE' } },
     });
 
     if (results.length === 0) return null;
