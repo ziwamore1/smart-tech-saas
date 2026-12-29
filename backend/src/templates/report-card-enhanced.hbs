@@ -69,11 +69,11 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 .legend-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 
 /* Histogram */
-.histogram { display: flex; align-items: flex-end; gap: 2px; height: 60px; padding-top: 4px; }
-.hist-bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.hist-fill { width: 100%; border-radius: 2px 2px 0 0; min-height: 2px; }
-.hist-label { font-size: 9px; color: #374151; word-break: break-word; max-width: 45px; }
-.hist-count { font-size: 9px; font-weight: 700; color: #111827; }
+.histogram { display: flex; align-items: flex-end; gap: 2px; height: 92px; padding-top: 4px; overflow: hidden; }
+.hist-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px; min-width: 0; }
+.hist-fill { width: 100%; border-radius: 2px 2px 0 0; min-height: 2px; flex-shrink: 0; }
+.hist-label { font-size: 8px; line-height: 1.1; color: #374151; white-space: nowrap; }
+.hist-count { font-size: 9px; line-height: 1.1; font-weight: 700; color: #111827; flex-shrink: 0; }
 
 /* ===== MID-TERM COMPARISON ===== */
 .comparison-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -90,21 +90,7 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 .period-summary-value { font-size: 15px; font-weight: 800; color: #111827; }
 .period-summary-label { font-size: 9px; font-weight: 700; color: #4b5563; margin-top: 1px; }
 .period-grade { display: inline-block; margin-left: 3px; font-size: 9px; font-weight: 700; color: #4b5563; }
-.period-chart { background: #f8f9fc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 7px 8px; margin-top: 7px; }
-.period-chart-row { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
-.period-chart-row:last-child { margin-bottom: 0; }
-.period-chart-label { width: 82px; font-size: 9px; font-weight: 700; text-align: right; color: #374151; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
-.period-chart-bars { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-.period-bar-row { display: flex; align-items: center; gap: 4px; }
-.period-bar-tag { width: 20px; font-size: 8px; font-weight: 700; color: #4b5563; flex-shrink: 0; }
-.period-bar-track { flex: 1; height: 9px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
-.period-bar-fill { height: 100%; border-radius: 3px; }
-.period-bar-fill.mid { background: linear-gradient(90deg, #f59e0b, #d97706); }
-.period-bar-fill.end { background: linear-gradient(90deg, #3b82f6, #2563eb); }
-.period-bar-value { width: 38px; font-size: 9px; font-weight: 700; color: #111827; text-align: right; flex-shrink: 0; }
 .period-note { margin-top: 6px; padding: 6px 7px; background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 4px; font-size: 10px; color: #1e3a8a; line-height: 1.45; }
-.period-legend { display: flex; justify-content: center; gap: 12px; margin-top: 4px; font-size: 9px; color: #374151; }
-.period-legend-dot { display: inline-block; width: 9px; height: 6px; border-radius: 2px; vertical-align: middle; margin-right: 3px; }
 
 /* ===== CLASS STATS ===== */
 .stats-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-bottom: 6px; }
@@ -339,7 +325,7 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 
 {{#if assessmentSummary.hasPeriodComparison}}
 {{#unless assessmentSummary.hasWeightedExamComponents}}
-<div class="section avoid-break">
+<div class="section">
 <div class="section-title">Mid-Term vs End-of-Term Performance</div>
 <div class="period-summary">
 <div class="period-summary-item">
@@ -366,18 +352,6 @@ tr:nth-child(even) { background: {{secondaryColor}}; }
 </tr>
 {{/each}}
 </table>
-<div class="period-chart">
-<div class="period-legend"><span><span class="period-legend-dot" style="background:#f59e0b"></span>Mid-Term</span><span><span class="period-legend-dot" style="background:#3b82f6"></span>End-of-Term</span></div>
-{{#each assessmentSummary.comparisons}}
-<div class="period-chart-row">
-<div class="period-chart-label" title="{{subjectName}}">{{subjectName}}</div>
-<div class="period-chart-bars">
-<div class="period-bar-row"><span class="period-bar-tag">Mid</span><div class="period-bar-track"><div class="period-bar-fill mid" style="width:{{midTermBarWidth}}%"></div></div><span class="period-bar-value">{{#if midTermIsAbsent}}ABS{{else if (present midTermPercentage)}}{{midTermPercentage}}%{{else}}—{{/if}}</span></div>
-<div class="period-bar-row"><span class="period-bar-tag">End</span><div class="period-bar-track"><div class="period-bar-fill end" style="width:{{endTermBarWidth}}%"></div></div><span class="period-bar-value">{{#if endTermIsAbsent}}ABS{{else if (present endTermPercentage)}}{{endTermPercentage}}%{{else}}—{{/if}}</span></div>
-</div>
-</div>
-{{/each}}
-</div>
 <div class="period-note"><strong>Mid-Term Examinations Matter:</strong> Mid-Term examinations are an important checkpoint in your child's learning. Comparing Mid-Term and End-of-Term results helps you celebrate progress, spot subjects that need extra support, and encourage consistent preparation for future examinations.</div>
 </div>
 {{/unless}}
