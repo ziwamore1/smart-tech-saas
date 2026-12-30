@@ -21,6 +21,7 @@ interface LayerDraft {
   x: number; y: number; rotation: number; opacity: number; zIndex: number;
   fontFamily: string; fontSize: number; fontWeight: string; letterSpacing: number; color: string;
   curveRadius?: number; startAngle?: number; endAngle?: number;
+  curveCenterX?: number; curveCenterY?: number;
   autoFit?: boolean;
   separator?: string;
   direction?: 'horizontal' | 'vertical';
@@ -35,6 +36,8 @@ interface LayerDraft {
   innerRatio?: number;
   tint?: 'none' | 'fill' | 'multiply';
 }
+
+type ResizeHandle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
 
 const SHAPE_OPTIONS: { value: ShapeKind; label: string }[] = [
   { value: 'shield', label: 'Shield (crest)' },
@@ -152,6 +155,7 @@ export default function StampDesignerPage() {
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [addMenu, setAddMenu] = useState<'text' | 'shape' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [svg, setSvg] = useState<string>('');
   const [busy, setBusy] = useState(false);
@@ -173,8 +177,12 @@ export default function StampDesignerPage() {
   const previewRef = useRef<HTMLDivElement>(null);
   const scrollBoxRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
-  const dragStart = useRef({ x: 0, y: 0, layerX: 0, layerY: 0 });
+  const dragStart = useRef({ x: 0, y: 0, layerX: 0, layerY: 0, curved: false });
   const [dragging, setDragging] = useState(false);
+  const interactionRef = useRef<{
+    id: string; handle: ResizeHandle | null; startX: number; startY: number;
+    x: number; y: number; width: number; height: number; fontSize: number;
+  } | null>(null);
 
   // ── Canvas zoom + independent scrolling ──
   const [zoom, setZoom] = useState(1);
@@ -237,11 +245,9 @@ export default function StampDesignerPage() {
     layers: layers
       .filter(l => l.enabled)
       .map(l => {
-        const cx = CANVAS / 2;
-        const cy = CANVAS / 2;
         if (l.type === 'curved-text') {
           return { id: l.id, type: l.type, name: l.name, content: l.content || '', x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, fontFamily: l.fontFamily, fontSize: l.fontSize, fontWeight: l.fontWeight, letterSpacing: l.letterSpacing, color: l.color, separator: l.separator || undefined,
-            curve: { centerX: cx, centerY: cy, radius: l.curveRadius ?? 225, startAngle: l.startAngle ?? -150, endAngle: l.endAngle ?? -30, orientation: (l.startAngle ?? 0) > 90 ? 'inward' : 'outward' } };
+            curve: { centerX: l.curveCenterX ?? CANVAS / 2, centerY: l.curveCenterY ?? CANVAS / 2, radius: l.curveRadius ?? 225, startAngle: l.startAngle ?? -150, endAngle: l.endAngle ?? -30, orientation: (l.startAngle ?? 0) > 90 ? 'inward' : 'outward' } };
         }
         if (l.type === 'image') {
           return { id: l.id, type: l.type, name: l.name, x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, assetId: l.assetId || undefined, width: l.width ?? 130, height: l.height ?? 130 };
@@ -329,8 +335,109 @@ export default function StampDesignerPage() {
   const updateLayer = (id: string, patch: Partial<LayerDraft>) =>
     setLayers(prev => prev.map(l => (l.id === id ? { ...l, ...patch } : l)));
 
+  const getLayerBounds = (layer: LayerDraft) => {
+    const isCurved = layer.type === 'curved-text';
+    const isShape = layer.type === 'shape';
+    const shapeSize = layer.size ?? 120;
+    const isCircle = isShape && (layer.shape || 'shield') === 'circle';
+    const isVertical = layer.type === 'text' && layer.direction === 'vertical';
+    const text = layer.content || layer.label || layer.name;
+    const textWidth = isVertical
+      ? Math.max(28, layer.fontSize * 1.6)
+      : Math.max(48, text.length * layer.fontSize * 0.62 + Math.max(0, text.length - 1) * layer.letterSpacing + layer.fontSize * 0.4);
+    const textHeight = isVertical
+      ? Math.max(28, Math.max(1, text.length) * layer.fontSize * 1.3 + layer.fontSize * 0.2)
+      : Math.max(28, layer.fontSize * 1.6);
+    const width = isShape
+      ? (isCircle ? shapeSize : (layer.width ?? shapeSize))
+      : layer.type === 'image'
+        ? (layer.width ?? 130)
+        : isCurved ? (layer.curveRadius ?? 225) * 2
+          : textWidth;
+    const height = isShape
+      ? (isCircle ? shapeSize : (layer.height ?? shapeSize))
+      : layer.type === 'image'
+        ? (layer.height ?? 130)
+        : isCurved ? (layer.curveRadius ?? 225) * 2
+          : textHeight;
+    return {
+      x: isCurved ? (layer.curveCenterX ?? CANVAS / 2) : layer.x,
+      y: isCurved ? (layer.curveCenterY ?? CANVAS / 2) : layer.y,
+      width, height,
+    };
+  };
+
+  const beginLayerInteraction = (layer: LayerDraft, handle: ResizeHandle | null, e: React.PointerEvent) => {
+    if (busy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedId(layer.id);
+    const bounds = getLayerBounds(layer);
+    interactionRef.current = { id: layer.id, handle, startX: e.clientX, startY: e.clientY, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, fontSize: layer.fontSize };
+    setDragging(!handle);
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const interaction = interactionRef.current;
+      if (!interaction || !previewRef.current) return;
+      const rect = previewRef.current.getBoundingClientRect();
+      const dx = (e.clientX - interaction.startX) * CANVAS / rect.width;
+      const dy = (e.clientY - interaction.startY) * CANVAS / rect.height;
+      const layer = layers.find(item => item.id === interaction.id);
+      if (!layer) return;
+      const clamp = (value: number) => Math.max(0, Math.min(CANVAS, Math.round(value)));
+      if (!interaction.handle) {
+        if (layer.type === 'curved-text') {
+          updateLayer(layer.id, { curveCenterX: clamp(interaction.x + dx), curveCenterY: clamp(interaction.y + dy) });
+        } else {
+          updateLayer(layer.id, { x: clamp(interaction.x + dx), y: clamp(interaction.y + dy) });
+        }
+        return;
+      }
+      const h = interaction.handle;
+      const horizontal = h.includes('e') || h.includes('w');
+      const vertical = h.includes('n') || h.includes('s');
+      const nextWidth = Math.max(24, interaction.width + (h.includes('e') ? dx : h.includes('w') ? -dx : 0));
+      const nextHeight = Math.max(24, interaction.height + (h.includes('s') ? dy : h.includes('n') ? -dy : 0));
+      const centerX = interaction.x + (horizontal ? dx / 2 : 0);
+      const centerY = interaction.y + (vertical ? dy / 2 : 0);
+      const ratioX = nextWidth / Math.max(1, interaction.width);
+      const ratioY = nextHeight / Math.max(1, interaction.height);
+      const scale = horizontal && vertical ? Math.max(ratioX, ratioY) : horizontal ? ratioX : ratioY;
+      if (layer.type === 'shape') {
+        if ((layer.shape || 'shield') === 'circle') {
+          const nextSize = Math.round(horizontal && vertical ? Math.max(nextWidth, nextHeight) : horizontal ? nextWidth : nextHeight);
+          updateLayer(layer.id, { x: clamp(centerX), y: clamp(centerY), size: nextSize, width: nextSize, height: nextSize });
+        } else {
+          updateLayer(layer.id, { x: clamp(centerX), y: clamp(centerY), width: Math.round(nextWidth), height: Math.round(nextHeight) });
+        }
+      } else if (layer.type === 'image') {
+        updateLayer(layer.id, { x: clamp(centerX), y: clamp(centerY), width: Math.round(nextWidth), height: Math.round(nextHeight) });
+      } else if (layer.type === 'curved-text') {
+        updateLayer(layer.id, {
+          curveCenterX: clamp(centerX), curveCenterY: clamp(centerY),
+          curveRadius: Math.round(Math.max(20, (layer.curveRadius ?? 225) * scale)),
+          fontSize: Math.max(8, Math.round(interaction.fontSize * scale)),
+        });
+      } else {
+        updateLayer(layer.id, { x: clamp(centerX), y: clamp(centerY), fontSize: Math.max(8, Math.round(interaction.fontSize * scale)) });
+      }
+    };
+    const end = () => { interactionRef.current = null; setDragging(false); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+  }, [layers]);
+
   // ── Drag-to-position handlers ──
-  const getCanvasCoords = useCallback((e: React.MouseEvent) => {
+  const getCanvasCoords = useCallback((e: { clientX: number; clientY: number }) => {
     const el = previewRef.current;
     if (!el) return { cx: 0, cy: 0 };
     const rect = el.getBoundingClientRect();
@@ -342,25 +449,28 @@ export default function StampDesignerPage() {
     };
   }, []);
 
-  const handlePreviewMouseDown = useCallback((e: React.MouseEvent) => {
+  const handlePreviewMouseDown = useCallback((e: React.PointerEvent) => {
     if (!selectedId || busy) return;
     e.preventDefault();
     const coords = getCanvasCoords(e);
     const layer = layers.find(l => l.id === selectedId);
     if (!layer) return;
+    const bounds = getLayerBounds(layer);
     isDragging.current = true;
     setDragging(true);
-    dragStart.current = { x: coords.cx, y: coords.cy, layerX: layer.x, layerY: layer.y };
+    dragStart.current = { x: coords.cx, y: coords.cy, layerX: bounds.x, layerY: bounds.y, curved: layer.type === 'curved-text' };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   }, [selectedId, layers, busy, getCanvasCoords]);
 
-  const handlePreviewMouseMove = useCallback((e: React.MouseEvent) => {
+  const handlePreviewMouseMove = useCallback((e: React.PointerEvent) => {
     if (!isDragging.current || !selectedId) return;
     const coords = getCanvasCoords(e);
     const dx = coords.cx - dragStart.current.x;
     const dy = coords.cy - dragStart.current.y;
-    const newX = Math.round(dragStart.current.layerX + dx);
-    const newY = Math.round(dragStart.current.layerY + dy);
-    updateLayer(selectedId, { x: Math.max(0, Math.min(CANVAS, newX)), y: Math.max(0, Math.min(CANVAS, newY)) });
+    const newX = Math.max(0, Math.min(CANVAS, Math.round(dragStart.current.layerX + dx)));
+    const newY = Math.max(0, Math.min(CANVAS, Math.round(dragStart.current.layerY + dy)));
+    if (dragStart.current.curved) updateLayer(selectedId, { curveCenterX: newX, curveCenterY: newY });
+    else updateLayer(selectedId, { x: newX, y: newY });
   }, [selectedId, getCanvasCoords]);
 
   const handlePreviewMouseUp = useCallback(() => {
@@ -371,7 +481,7 @@ export default function StampDesignerPage() {
   }, []);
 
   // ── Shape resize handlers ──
-  const handleResizeStart = useCallback((handle: string, e: React.MouseEvent) => {
+  const handleResizeStart = useCallback((handle: string, e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
     isResizing.current = true;
@@ -380,10 +490,11 @@ export default function StampDesignerPage() {
       ? (shapeType === 'circle' ? innerRingRadius : innerInset)
       : 0;
     resizeStart.current = { mouseX: e.clientX, mouseY: e.clientY, w: shapeWidth, h: shapeHeight, innerVal, iw: innerWidth, ih: innerHeight };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   }, [shapeType, shapeWidth, shapeHeight, innerRingRadius, innerInset, innerWidth, innerHeight]);
 
   useEffect(() => {
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: PointerEvent) => {
       if (!isResizing.current || !previewRef.current) return;
       const rect = previewRef.current.getBoundingClientRect();
       const scaleX = CANVAS / rect.width;
@@ -393,64 +504,45 @@ export default function StampDesignerPage() {
       const h = resizeHandleRef.current;
       const isInner = h.startsWith('i-');
       const handle = h.replace(/^i-/, '');
+      const hasLeft = handle.includes('l');
+      const hasRight = handle.includes('r');
+      const hasTop = handle.includes('t');
+      const hasBottom = handle.includes('b');
+      const horizontal = hasLeft || hasRight;
+      const vertical = hasTop || hasBottom;
+      const horizontalDelta = hasRight ? dx : hasLeft ? -dx : 0;
+      const verticalDelta = hasBottom ? dy : hasTop ? -dy : 0;
+      const radialDelta = horizontal && vertical ? (horizontalDelta + verticalDelta) / 2 : horizontalDelta || verticalDelta;
+      const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
       if (shapeType === 'circle') {
         if (isInner) {
-          let newR = resizeStart.current.innerVal;
-          if (handle.includes('r') || handle === 'right') newR = resizeStart.current.innerVal + dx;
-          if (handle.includes('l') || handle === 'left') newR = resizeStart.current.innerVal - dx;
-          if (handle.includes('b') || handle === 'bottom') newR = resizeStart.current.innerVal + dy;
-          if (handle.includes('t') || handle === 'top') newR = resizeStart.current.innerVal - dy;
-          if (handle.length === 2) newR = resizeStart.current.innerVal + (dx + dy) / 2;
-          setInnerRingRadius(Math.round(Math.max(40, Math.min(outerRadius - 10, newR))));
+          setInnerRingRadius(Math.round(clamp(resizeStart.current.innerVal + radialDelta, 40, outerRadius - 10)));
         } else {
-          let newR = outerRadius;
-          if (handle.includes('r') || handle === 'right') newR = resizeStart.current.w / 2 + dx;
-          if (handle.includes('l') || handle === 'left') newR = resizeStart.current.w / 2 - dx;
-          if (handle.includes('b') || handle === 'bottom') newR = resizeStart.current.h / 2 + dy;
-          if (handle.includes('t') || handle === 'top') newR = resizeStart.current.h / 2 - dy;
-          if (handle.length === 2) newR = resizeStart.current.w / 2 + (dx + dy) / 2;
-          const clamped = Math.round(Math.max(80, Math.min(290, newR)));
+          const clamped = Math.round(clamp(resizeStart.current.w / 2 + radialDelta, 80, 290));
           setOuterRadius(clamped);
           setShapeWidth(clamped * 2);
           setShapeHeight(clamped * 2);
         }
+      } else if (isInner) {
+        const clampW = (value: number) => Math.round(clamp(value, 60, shapeWidth - 20));
+        const clampH = (value: number) => Math.round(clamp(value, 60, shapeHeight - 20));
+        if (horizontal) setInnerWidth(clampW(resizeStart.current.iw + horizontalDelta * 2));
+        if (vertical) setInnerHeight(clampH(resizeStart.current.ih + verticalDelta * 2));
       } else {
-        if (isInner) {
-          const clampW = (v: number) => Math.round(Math.max(60, Math.min(shapeWidth - 20, v)));
-          const clampH = (v: number) => Math.round(Math.max(60, Math.min(shapeHeight - 20, v)));
-          if (handle === 'left' || handle === 'right' || handle === 'tl' || handle === 'bl') {
-            let nw = resizeStart.current.iw;
-            if (handle === 'left' || handle === 'tl' || handle === 'bl') nw = resizeStart.current.iw - dx * 2;
-            else nw = resizeStart.current.iw + dx * 2;
-            setInnerWidth(clampW(nw));
-          }
-          if (handle === 'top' || handle === 'bottom' || handle === 'tl' || handle === 'tr') {
-            let nh = resizeStart.current.ih;
-            if (handle === 'top' || handle === 'tl' || handle === 'tr') nh = resizeStart.current.ih - dy * 2;
-            else nh = resizeStart.current.ih + dy * 2;
-            setInnerHeight(clampH(nh));
-          }
-        } else {
-          let newW = shapeWidth;
-          let newH = shapeHeight;
-          if (handle.includes('r') || handle === 'right') newW = resizeStart.current.w + dx * 2;
-          if (handle.includes('l') || handle === 'left') newW = resizeStart.current.w - dx * 2;
-          if (handle.includes('b') || handle === 'bottom') newH = resizeStart.current.h + dy * 2;
-          if (handle.includes('t') || handle === 'top') newH = resizeStart.current.h - dy * 2;
-          if (handle.length === 2) {
-            newW = resizeStart.current.w + dx * 2;
-            newH = resizeStart.current.h + dy * 2;
-          }
-          setShapeWidth(Math.round(Math.max(100, Math.min(580, newW)) / 2) * 2);
-          setShapeHeight(Math.round(Math.max(100, Math.min(580, newH)) / 2) * 2);
-        }
+        if (horizontal) setShapeWidth(Math.round(clamp(resizeStart.current.w + horizontalDelta * 2, 100, 580) / 2) * 2);
+        if (vertical) setShapeHeight(Math.round(clamp(resizeStart.current.h + verticalDelta * 2, 100, 580) / 2) * 2);
       }
     };
     const onUp = () => { isResizing.current = false; resizeHandleRef.current = ''; };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
   }, [shapeWidth, shapeHeight, shapeType, outerRadius, innerRingRadius, innerInset, innerWidth, innerHeight]);
 
   // ── Keyboard nudge ──
@@ -460,11 +552,20 @@ export default function StampDesignerPage() {
       const step = e.shiftKey ? 10 : 1;
       const layer = layers.find(l => l.id === selectedId);
       if (!layer) return;
+      const isCurved = layer.type === 'curved-text';
+      const x = isCurved ? (layer.curveCenterX ?? CANVAS / 2) : layer.x;
+      const y = isCurved ? (layer.curveCenterY ?? CANVAS / 2) : layer.y;
+      const moveTo = (nx: number, ny: number) => {
+        const patch: Partial<LayerDraft> = isCurved
+          ? { curveCenterX: Math.max(0, Math.min(CANVAS, nx)), curveCenterY: Math.max(0, Math.min(CANVAS, ny)) }
+          : { x: Math.max(0, Math.min(CANVAS, nx)), y: Math.max(0, Math.min(CANVAS, ny)) };
+        updateLayer(selectedId, patch);
+      };
       switch (e.key) {
-        case 'ArrowLeft': e.preventDefault(); updateLayer(selectedId, { x: Math.max(0, layer.x - step) }); break;
-        case 'ArrowRight': e.preventDefault(); updateLayer(selectedId, { x: Math.min(CANVAS, layer.x + step) }); break;
-        case 'ArrowUp': e.preventDefault(); updateLayer(selectedId, { y: Math.max(0, layer.y - step) }); break;
-        case 'ArrowDown': e.preventDefault(); updateLayer(selectedId, { y: Math.min(CANVAS, layer.y + step) }); break;
+        case 'ArrowLeft': e.preventDefault(); moveTo(x - step, y); break;
+        case 'ArrowRight': e.preventDefault(); moveTo(x + step, y); break;
+        case 'ArrowUp': e.preventDefault(); moveTo(x, y - step); break;
+        case 'ArrowDown': e.preventDefault(); moveTo(x, y + step); break;
       }
     };
     window.addEventListener('keydown', handler);
@@ -476,14 +577,25 @@ export default function StampDesignerPage() {
     if (!selectedId) return;
     const layer = layers.find(l => l.id === selectedId);
     if (!layer) return;
+    const isCurved = layer.type === 'curved-text';
+    const patch: Partial<LayerDraft> = {};
+    const setPos = (axis: 'x' | 'y', value: number) => {
+      if (isCurved) {
+        if (axis === 'x') patch.curveCenterX = value;
+        else patch.curveCenterY = value;
+      } else {
+        patch[axis] = value;
+      }
+    };
     switch (axis) {
-      case 'cx': updateLayer(selectedId, { x: CANVAS / 2 }); break;
-      case 'cy': updateLayer(selectedId, { y: CANVAS / 2 }); break;
-      case 'left': updateLayer(selectedId, { x: 20 }); break;
-      case 'right': updateLayer(selectedId, { x: CANVAS - 20 }); break;
-      case 'top': updateLayer(selectedId, { y: 20 }); break;
-      case 'bottom': updateLayer(selectedId, { y: CANVAS - 20 }); break;
+      case 'cx': setPos('x', CANVAS / 2); break;
+      case 'cy': setPos('y', CANVAS / 2); break;
+      case 'left': setPos('x', 20); break;
+      case 'right': setPos('x', CANVAS - 20); break;
+      case 'top': setPos('y', 20); break;
+      case 'bottom': setPos('y', CANVAS - 20); break;
     }
+    updateLayer(selectedId, patch);
   };
 
   const handleUploadAsset = async (file: File) => {
@@ -512,11 +624,12 @@ export default function StampDesignerPage() {
         }
       } else {
         const res = await stampEngineApi.createTemplate({ name, configJson });
-        templateId = res.data.id;
+        const createdId = String(res.data.id);
+        templateId = createdId;
         if (publish) {
-          await stampEngineApi.publishTemplate(templateId, 'Published from designer');
+          await stampEngineApi.publishTemplate(createdId, 'Published from designer');
         }
-        setEditingId(templateId);
+        setEditingId(createdId);
       }
       await loadLists();
       // Refresh the preview after save so the displayed SVG keeps the current effects.
@@ -553,6 +666,29 @@ export default function StampDesignerPage() {
 
   const selected = layers.find(l => l.id === selectedId) || null;
 
+  const renderLayerOverlay = (layer: LayerDraft) => {
+    if (!layer.enabled) return null;
+    const bounds = getLayerBounds(layer);
+    const handleStyles: Record<ResizeHandle, React.CSSProperties> = {
+      n: { left: '50%', top: 0, cursor: 'ns-resize' }, ne: { right: 0, top: 0, cursor: 'nesw-resize' },
+      e: { right: 0, top: '50%', cursor: 'ew-resize' }, se: { right: 0, bottom: 0, cursor: 'nwse-resize' },
+      s: { left: '50%', bottom: 0, cursor: 'ns-resize' }, sw: { left: 0, bottom: 0, cursor: 'nesw-resize' },
+      w: { left: 0, top: '50%', cursor: 'ew-resize' }, nw: { left: 0, top: 0, cursor: 'nwse-resize' },
+    };
+    return (
+      <div
+        key={`overlay-${layer.id}`}
+        className={`absolute border ${selectedId === layer.id ? 'border-blue-500' : 'border-transparent hover:border-blue-300'}`}
+        style={{ left: `${((bounds.x - bounds.width / 2) / CANVAS) * 100}%`, top: `${((bounds.y - bounds.height / 2) / CANVAS) * 100}%`, width: `${(bounds.width / CANVAS) * 100}%`, height: `${(bounds.height / CANVAS) * 100}%`, touchAction: 'none', zIndex: selectedId === layer.id ? 500 : Math.max(0, layer.zIndex) }}
+        onPointerDown={e => beginLayerInteraction(layer, null, e)}
+      >
+        {selectedId === layer.id && (Object.keys(handleStyles) as ResizeHandle[]).map(handle => (
+          <span key={handle} onPointerDown={e => beginLayerInteraction(layer, handle, e)} className="absolute block h-4 w-4 -translate-x-1/2 -translate-y-1/2 touch-none rounded-md border-2 border-blue-600 bg-white shadow-sm sm:h-3 sm:w-3 sm:rounded-sm" style={handleStyles[handle]} />
+        ))}
+      </div>
+    );
+  };
+
   const hydrateFromConfig = (tplName: string, cfg: any) => {
     if (!cfg || !Array.isArray(cfg.layers)) { notify('err', 'Template has no layer config'); return; }
     const shape = cfg.shape || {};
@@ -585,6 +721,7 @@ export default function StampDesignerPage() {
       fontWeight: l.fontWeight || 'normal', letterSpacing: l.letterSpacing ?? 0,
       color: l.color || '#123456',
       curveRadius: l.curve?.radius, startAngle: l.curve?.startAngle, endAngle: l.curve?.endAngle,
+      curveCenterX: l.curve?.centerX, curveCenterY: l.curve?.centerY,
       separator: l.separator || undefined,
       direction: l.direction || undefined,
       assetId: l.assetId || '', width: l.width ?? 130, height: l.height ?? 130,
@@ -641,13 +778,13 @@ export default function StampDesignerPage() {
   };
 
   return (
-    <div className="min-h-screen overflow-auto p-6 max-w-[1600px] mx-auto">
-      <div className="flex items-center justify-between mb-4">
+    <div className="min-h-screen overflow-auto p-4 sm:p-6 max-w-[1600px] mx-auto">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Digital Stamp Designer</h1>
           <p className="text-sm text-gray-500">Reproduce your institution&apos;s official stamp. Preview uses the production rendering engine.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {editingId && (
             <span className="px-2 py-1 text-[11px] font-medium bg-blue-50 text-blue-700 rounded-lg border border-blue-100">Editing saved template</span>
           )}
@@ -661,9 +798,9 @@ export default function StampDesignerPage() {
         <div className={`mb-4 px-4 py-2 rounded-lg text-sm ${toast.kind === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{toast.text}</div>
       )}
 
-      <div className="flex min-w-[1180px] gap-6 items-start overflow-visible pb-6">
+       <div className="flex flex-col xl:flex-row gap-6 items-stretch xl:items-start overflow-visible pb-6">
         {/* ── Left: Controls ── */}
-        <div className="w-[340px] max-h-[calc(100vh-8rem)] shrink-0 space-y-4 overflow-x-auto overflow-y-auto overscroll-contain pr-1">
+         <div className="order-2 xl:order-1 w-full xl:w-[340px] xl:max-h-[calc(100vh-8rem)] shrink-0 space-y-4 overflow-x-auto overflow-y-auto overscroll-contain pr-1">
           <section className="bg-white rounded-xl border p-4 space-y-3">
             <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Identity</h2>
             <label className="block text-xs font-medium text-gray-600">Template name
@@ -868,47 +1005,58 @@ export default function StampDesignerPage() {
             ))}
           </section>
 
-          <section className="max-h-[28rem] overflow-x-auto overflow-y-auto overscroll-contain bg-white rounded-xl border p-4">
-            <div className="flex items-center justify-between mb-2">
+          <section className="bg-white rounded-xl border p-4">
+            <div className="flex items-center justify-between gap-2 mb-2">
               <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Layers</h2>
-              <div className="relative group">
-                <button className="px-2 py-1 text-[10px] font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700">+ Add Text</button>
-                <div className="hidden group-hover:block absolute right-0 top-full mt-1 bg-white border rounded-lg shadow-lg z-10 whitespace-nowrap">
-                  <button onClick={() => {
-                    const id = uid();
-                    const newLayer: LayerDraft = { id, type: 'text', name: 'Custom text', enabled: true, content: 'CUSTOM TEXT', x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 20, fontWeight: 'bold', letterSpacing: 2, color: '#123456', direction: 'horizontal' };
-                    setLayers(prev => [...prev, newLayer]);
-                    setSelectedId(id);
-                  }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50 rounded-t-lg">Horizontal</button>
-                  <button onClick={() => {
-                    const id = uid();
-                    const newLayer: LayerDraft = { id, type: 'text', name: 'Vertical text', enabled: true, content: 'VERTICAL', x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 20, fontWeight: 'bold', letterSpacing: 2, color: '#123456', direction: 'vertical' };
-                    setLayers(prev => [...prev, newLayer]);
-                    setSelectedId(id);
-                  }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50">Vertical</button>
-                  <button onClick={() => {
-                    const id = uid();
-                    const newLayer: LayerDraft = { id, type: 'curved-text', name: 'Curved text', enabled: true, content: 'CURVED TEXT', x: 300, y: 120, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 28, fontWeight: 'bold', letterSpacing: 2, color: '#123456', curveRadius: 200, startAngle: -150, endAngle: -30 };
-                    setLayers(prev => [...prev, newLayer]);
-                    setSelectedId(id);
-                  }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50 rounded-b-lg">Curved</button>
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <button type="button" onClick={() => setAddMenu(prev => prev === 'text' ? null : 'text')} aria-expanded={addMenu === 'text'} className="px-2 py-1 text-[10px] font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700">+ Add Text</button>
+                  {addMenu === 'text' && (
+                    <div className="absolute right-0 top-full mt-1 z-30 bg-white border rounded-lg shadow-lg whitespace-nowrap">
+                      <button onClick={() => {
+                        const id = uid();
+                        const newLayer: LayerDraft = { id, type: 'text', name: 'Custom text', enabled: true, content: 'CUSTOM TEXT', x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 20, fontWeight: 'bold', letterSpacing: 2, color: '#123456', direction: 'horizontal' };
+                        setLayers(prev => [...prev, newLayer]);
+                        setSelectedId(id);
+                        setAddMenu(null);
+                      }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50 rounded-t-lg">Horizontal</button>
+                      <button onClick={() => {
+                        const id = uid();
+                        const newLayer: LayerDraft = { id, type: 'text', name: 'Vertical text', enabled: true, content: 'VERTICAL', x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 20, fontWeight: 'bold', letterSpacing: 2, color: '#123456', direction: 'vertical' };
+                        setLayers(prev => [...prev, newLayer]);
+                        setSelectedId(id);
+                        setAddMenu(null);
+                      }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50">Vertical</button>
+                      <button onClick={() => {
+                        const id = uid();
+                        const newLayer: LayerDraft = { id, type: 'curved-text', name: 'Curved text', enabled: true, content: 'CURVED TEXT', x: 300, y: 120, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 28, fontWeight: 'bold', letterSpacing: 2, color: '#123456', curveRadius: 200, startAngle: -150, endAngle: -30 };
+                        setLayers(prev => [...prev, newLayer]);
+                        setSelectedId(id);
+                        setAddMenu(null);
+                      }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50 rounded-b-lg">Curved</button>
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="relative group">
-                <button className="px-2 py-1 text-[10px] font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">+ Add Shape</button>
-                <div className="hidden group-hover:block absolute right-0 top-full mt-1 bg-white border rounded-lg shadow-lg z-10 max-h-72 overflow-y-auto whitespace-nowrap">
-                  {SHAPE_OPTIONS.map(opt => (
-                    <button key={opt.value} onClick={() => {
-                      const id = uid();
-                      const newLayer: LayerDraft = { id, type: 'shape', name: opt.label, enabled: true, x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', shape: opt.value, size: 120, fill: '#1e3a5f', stroke: undefined, strokeWidth: 0, innerRatio: opt.value === 'star' || opt.value.startsWith('star') ? 0.5 : undefined };
-                      setLayers(prev => [...prev, newLayer]);
-                      setSelectedId(id);
-                    }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50">{opt.label}</button>
-                  ))}
+                <div className="relative">
+                  <button type="button" onClick={() => setAddMenu(prev => prev === 'shape' ? null : 'shape')} aria-expanded={addMenu === 'shape'} className="px-2 py-1 text-[10px] font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">+ Add Shape</button>
+                  {addMenu === 'shape' && (
+                    <div className="absolute right-0 top-full mt-1 z-30 bg-white border rounded-lg shadow-lg max-h-72 overflow-y-auto whitespace-nowrap">
+                      {SHAPE_OPTIONS.map(opt => (
+                        <button key={opt.value} onClick={() => {
+                          const id = uid();
+                          const newLayer: LayerDraft = { id, type: 'shape', name: opt.label, enabled: true, x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', shape: opt.value, size: 120, fill: '#1e3a5f', stroke: undefined, strokeWidth: 0, innerRatio: opt.value === 'star' || opt.value.startsWith('star') ? 0.5 : undefined };
+                          setLayers(prev => [...prev, newLayer]);
+                          setSelectedId(id);
+                          setAddMenu(null);
+                        }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50">{opt.label}</button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
-            <div className="space-y-1">
+            {addMenu && <div className="fixed inset-0 z-20" onClick={() => setAddMenu(null)} />}
+            <div className="max-h-[28rem] overflow-x-auto overflow-y-auto overscroll-contain space-y-1">
               {[...layers].sort((a, b) => a.zIndex - b.zIndex).map(l => (
                 <div key={l.id} className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer ${selectedId === l.id ? 'bg-blue-50 ring-1 ring-blue-300' : 'hover:bg-gray-50'}`} onClick={() => setSelectedId(l.id)}>
                   <input type="checkbox" checked={l.enabled} onClick={e => e.stopPropagation()} onChange={e => updateLayer(l.id, { enabled: e.target.checked })} />
@@ -1051,12 +1199,12 @@ export default function StampDesignerPage() {
         </div>
 
         {/* ── Center: Live preview ── */}
-        <div className="flex-1 min-w-0">
-          <div className="bg-white rounded-xl border p-6">
-            <div className="flex items-center justify-between mb-4">
+         <div className="order-1 xl:order-2 w-full xl:flex-1 min-w-0">
+          <div className="bg-white rounded-xl border p-3 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Live Preview</h2>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-gray-400">Use arrow keys to nudge · Shift = 10px</span>
+                <span className="text-[11px] text-gray-400">Tap to select · Drag to move · Handles resize · Arrows nudge (Shift = 10px)</span>
                 <span className="text-[11px] px-2 py-0.5 bg-green-50 text-green-700 rounded-full">engine-rendered</span>
               </div>
             </div>
@@ -1076,20 +1224,22 @@ export default function StampDesignerPage() {
                   style={{
                     width: `${canvasSize}px`,
                     height: `${canvasSize}px`,
+                    touchAction: selectedId ? 'none' : undefined,
                     backgroundImage: 'linear-gradient(45deg,#f0f0f0 25%,transparent 25%),linear-gradient(-45deg,#f0f0f0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#f0f0f0 75%),linear-gradient(-45deg,transparent 75%,#f0f0f0 75%)',
                     backgroundSize: `${Math.round(16 * zoom)}px ${Math.round(16 * zoom)}px`,
                     backgroundPosition: '0 0,0 8px,8px -8px,-8px 0',
                   }}
-                  onMouseDown={handlePreviewMouseDown}
-                  onMouseMove={handlePreviewMouseMove}
-                  onMouseUp={handlePreviewMouseUp}
-                  onMouseLeave={handlePreviewMouseUp}
+                  onPointerDown={handlePreviewMouseDown}
+                  onPointerMove={handlePreviewMouseMove}
+                  onPointerUp={handlePreviewMouseUp}
+                  onPointerCancel={handlePreviewMouseUp}
                 >
-                  <div
-                    className="w-full h-full flex items-center justify-center"
-                    dangerouslySetInnerHTML={{ __html: svg || '<span style="color:#9ca3af;font-size:13px">Rendering…</span>' }}
-                  />
-                  {!selectedId && (() => {
+                   <div
+                     className="w-full h-full flex items-center justify-center [&>svg]:block [&>svg]:h-full [&>svg]:w-full"
+                     dangerouslySetInnerHTML={{ __html: svg || '<span style="color:#9ca3af;font-size:13px">Rendering…</span>' }}
+                   />
+                   <div className="absolute inset-0">{[...layers].sort((a, b) => a.zIndex - b.zIndex).map(renderLayerOverlay)}</div>
+                   {(() => {
                 const isCircle = shapeType === 'circle';
                 const oR = isCircle ? outerRadius : shapeWidth / 2;
                 const oRB = isCircle ? outerRadius : shapeHeight / 2;
@@ -1109,25 +1259,25 @@ export default function StampDesignerPage() {
                 return (
                   <>
                     {/* Outer handles (blue) */}
-                    <div onMouseDown={e => handleResizeStart('left', e)} className="absolute cursor-ew-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-20" style={{ left: `${oL}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 10, height: 40 }} />
-                    <div onMouseDown={e => handleResizeStart('right', e)} className="absolute cursor-ew-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-20" style={{ left: `${oRr}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 10, height: 40 }} />
-                    <div onMouseDown={e => handleResizeStart('top', e)} className="absolute cursor-ns-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-20" style={{ top: `${oT}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 40, height: 10 }} />
-                    <div onMouseDown={e => handleResizeStart('bottom', e)} className="absolute cursor-ns-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-20" style={{ top: `${oB}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 40, height: 10 }} />
-                    <div onMouseDown={e => handleResizeStart('tl', e)} className="absolute cursor-nwse-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-20" style={{ left: `${oL}%`, top: `${oT}%`, transform: 'translate(-50%, -50%)', width: 12, height: 12 }} />
-                    <div onMouseDown={e => handleResizeStart('tr', e)} className="absolute cursor-nesw-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-20" style={{ left: `${oRr}%`, top: `${oT}%`, transform: 'translate(-50%, -50%)', width: 12, height: 12 }} />
-                    <div onMouseDown={e => handleResizeStart('bl', e)} className="absolute cursor-nesw-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-20" style={{ left: `${oL}%`, top: `${oB}%`, transform: 'translate(-50%, -50%)', width: 12, height: 12 }} />
-                    <div onMouseDown={e => handleResizeStart('br', e)} className="absolute cursor-nwse-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-20" style={{ left: `${oRr}%`, top: `${oB}%`, transform: 'translate(-50%, -50%)', width: 12, height: 12 }} />
+                    <div onPointerDown={e => handleResizeStart('left', e)} className="absolute touch-none cursor-ew-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ left: `${oL}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 14, height: 44 }} />
+                    <div onPointerDown={e => handleResizeStart('right', e)} className="absolute touch-none cursor-ew-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ left: `${oRr}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 14, height: 44 }} />
+                    <div onPointerDown={e => handleResizeStart('top', e)} className="absolute touch-none cursor-ns-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ top: `${oT}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 44, height: 14 }} />
+                    <div onPointerDown={e => handleResizeStart('bottom', e)} className="absolute touch-none cursor-ns-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ top: `${oB}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 44, height: 14 }} />
+                    <div onPointerDown={e => handleResizeStart('tl', e)} className="absolute touch-none cursor-nwse-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-[1000]" style={{ left: `${oL}%`, top: `${oT}%`, transform: 'translate(-50%, -50%)', width: 16, height: 16 }} />
+                    <div onPointerDown={e => handleResizeStart('tr', e)} className="absolute touch-none cursor-nesw-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-[1000]" style={{ left: `${oRr}%`, top: `${oT}%`, transform: 'translate(-50%, -50%)', width: 16, height: 16 }} />
+                    <div onPointerDown={e => handleResizeStart('bl', e)} className="absolute touch-none cursor-nesw-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-[1000]" style={{ left: `${oL}%`, top: `${oB}%`, transform: 'translate(-50%, -50%)', width: 16, height: 16 }} />
+                    <div onPointerDown={e => handleResizeStart('br', e)} className="absolute touch-none cursor-nwse-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-[1000]" style={{ left: `${oRr}%`, top: `${oB}%`, transform: 'translate(-50%, -50%)', width: 16, height: 16 }} />
                     {/* Inner handles (orange) */}
                     {showInner && (
                       <>
-                        <div onMouseDown={e => handleResizeStart('i-left', e)} className="absolute cursor-ew-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-20" style={{ left: `${iL}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 10, height: 32 }} />
-                        <div onMouseDown={e => handleResizeStart('i-right', e)} className="absolute cursor-ew-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-20" style={{ left: `${iRr}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 10, height: 32 }} />
-                        <div onMouseDown={e => handleResizeStart('i-top', e)} className="absolute cursor-ns-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-20" style={{ top: `${iT}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 32, height: 10 }} />
-                        <div onMouseDown={e => handleResizeStart('i-bottom', e)} className="absolute cursor-ns-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-20" style={{ top: `${iB}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 32, height: 10 }} />
-                        <div onMouseDown={e => handleResizeStart('i-tl', e)} className="absolute cursor-nwse-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-20" style={{ left: `${iL}%`, top: `${iT}%`, transform: 'translate(-50%, -50%)', width: 10, height: 10 }} />
-                        <div onMouseDown={e => handleResizeStart('i-tr', e)} className="absolute cursor-nesw-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-20" style={{ left: `${iRr}%`, top: `${iT}%`, transform: 'translate(-50%, -50%)', width: 10, height: 10 }} />
-                        <div onMouseDown={e => handleResizeStart('i-bl', e)} className="absolute cursor-nesw-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-20" style={{ left: `${iL}%`, top: `${iB}%`, transform: 'translate(-50%, -50%)', width: 10, height: 10 }} />
-                        <div onMouseDown={e => handleResizeStart('i-br', e)} className="absolute cursor-nwse-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-20" style={{ left: `${iRr}%`, top: `${iB}%`, transform: 'translate(-50%, -50%)', width: 10, height: 10 }} />
+                        <div onPointerDown={e => handleResizeStart('i-left', e)} className="absolute touch-none cursor-ew-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ left: `${iL}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 14, height: 36 }} />
+                        <div onPointerDown={e => handleResizeStart('i-right', e)} className="absolute touch-none cursor-ew-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ left: `${iRr}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 14, height: 36 }} />
+                        <div onPointerDown={e => handleResizeStart('i-top', e)} className="absolute touch-none cursor-ns-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ top: `${iT}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 36, height: 14 }} />
+                        <div onPointerDown={e => handleResizeStart('i-bottom', e)} className="absolute touch-none cursor-ns-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ top: `${iB}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 36, height: 14 }} />
+                        <div onPointerDown={e => handleResizeStart('i-tl', e)} className="absolute touch-none cursor-nwse-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-[1000]" style={{ left: `${iL}%`, top: `${iT}%`, transform: 'translate(-50%, -50%)', width: 14, height: 14 }} />
+                        <div onPointerDown={e => handleResizeStart('i-tr', e)} className="absolute touch-none cursor-nesw-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-[1000]" style={{ left: `${iRr}%`, top: `${iT}%`, transform: 'translate(-50%, -50%)', width: 14, height: 14 }} />
+                        <div onPointerDown={e => handleResizeStart('i-bl', e)} className="absolute touch-none cursor-nesw-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-[1000]" style={{ left: `${iL}%`, top: `${iB}%`, transform: 'translate(-50%, -50%)', width: 14, height: 14 }} />
+                        <div onPointerDown={e => handleResizeStart('i-br', e)} className="absolute touch-none cursor-nwse-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-[1000]" style={{ left: `${iRr}%`, top: `${iB}%`, transform: 'translate(-50%, -50%)', width: 14, height: 14 }} />
                       </>
                     )}
                   </>
@@ -1165,7 +1315,7 @@ export default function StampDesignerPage() {
         </div>
 
         {/* ── Right: Templates + Security note ── */}
-        <div className="w-[280px] max-h-[calc(100vh-8rem)] shrink-0 space-y-3 overflow-x-auto overflow-y-auto overscroll-contain pr-1">
+         <div className="order-3 xl:order-3 w-full xl:w-[280px] xl:max-h-[calc(100vh-8rem)] shrink-0 space-y-3 overflow-x-auto overflow-y-auto overscroll-contain pr-1">
           <section className="bg-white rounded-xl border p-4">
             <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide mb-2">Templates</h2>
             {templates.length === 0 && <p className="text-xs text-gray-400">No templates yet — save your first draft.</p>}

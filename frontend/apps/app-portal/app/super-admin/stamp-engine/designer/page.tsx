@@ -69,6 +69,8 @@ interface CurvedTextLayer {
 }
 
 type SystemLayerId = 'date' | 'serial';
+type ResizeHandle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+type DesignerItem = ShapeLayer | ContentLayer | CurvedTextLayer;
 
 const SHAPE_OPTIONS: { value: ShapeKind; label: string }[] = [
   { value: 'shield', label: 'Shield (crest)' },
@@ -129,7 +131,7 @@ export default function SuperAdminStampDesignerPage() {
   const [assets, setAssets] = useState<any[]>([]);
   const [selectedContentId, setSelectedContentId] = useState<string | null>(null);
   const [selectedSystemId, setSelectedSystemId] = useState<SystemLayerId | null>(null);
-  const [systemPositions, setSystemPositions] = useState<Record<SystemLayerId, { x: number; y: number }>>({ date: { x: 300, y: 392 }, serial: { x: 300, y: 430 } });
+  const [systemPositions, setSystemPositions] = useState<Record<SystemLayerId, { x: number; y: number; fontSize: number }>>({ date: { x: 300, y: 392, fontSize: 12 }, serial: { x: 300, y: 430, fontSize: 11 } });
   const [curvedLayers, setCurvedLayers] = useState<CurvedTextLayer[]>([
     { id: 'arc_top', name: 'Top circular text', content: 'REPUBLIC OF ZAMBIA', x: 300, y: 300, radius: 225, startAngle: -60, endAngle: 60, rotation: 0, fontSize: 30, letterSpacing: 4, fontWeight: 'bold', orientation: 'outward', separator: '★', separatorPlacement: 'ends', separatorAngle: 180, separatorOffset: 30, opacity: 1, zIndex: 10 },
     { id: 'arc_bottom', name: 'Bottom circular text', content: 'EDUCATION BOARD', x: 300, y: 300, radius: 235, startAngle: 240, endAngle: 120, rotation: 0, fontSize: 22, letterSpacing: 3, fontWeight: 'bold', orientation: 'inward', separator: '', separatorPlacement: 'gap', separatorAngle: 180, separatorOffset: 30, opacity: 1, zIndex: 12 },
@@ -148,7 +150,13 @@ export default function SuperAdminStampDesignerPage() {
 
   const [showPublish, setShowPublish] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
+  const previewWrapRef = useRef<HTMLDivElement>(null);
+  const hasUserZoomed = useRef(false);
   const debounceRef = useRef<any>(null);
+  const interactionRef = useRef<{
+    kind: 'shape' | 'content' | 'curved' | 'system'; id: string; handle: ResizeHandle | null;
+    startX: number; startY: number; x: number; y: number; width: number; height: number; fontSize: number;
+  } | null>(null);
 
   const configJson = useMemo(() => {
     const cx = CANVAS / 2;
@@ -165,8 +173,8 @@ export default function SuperAdminStampDesignerPage() {
         layers.push({ id: layer.id, type: 'text', name: layer.name, content: layer.content || '', x: layer.x, y: layer.y, rotation: layer.rotation, opacity: layer.opacity, zIndex: layer.zIndex, fontFamily: 'sans-serif', fontSize: layer.fontSize, fontWeight: layer.fontWeight, letterSpacing: layer.letterSpacing, color: inkColor, align: layer.align, direction: 'horizontal' });
       }
     }
-    layers.push({ id: 'date', type: 'date', name: 'Date', label: 'DIGITALLY STAMPED', showTime: true, x: systemPositions.date.x, y: systemPositions.date.y, rotation: 0, opacity: 1, zIndex: 40, fontFamily: 'sans-serif', fontSize: 12, fontWeight: 'bold', letterSpacing: 1, color: '#111827' });
-    layers.push({ id: 'serial', type: 'serial', name: 'Serial', label: '', x: systemPositions.serial.x, y: systemPositions.serial.y, rotation: 0, opacity: 1, zIndex: 41, fontFamily: 'monospace', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#374151' });
+    layers.push({ id: 'date', type: 'date', name: 'Date', label: 'DIGITALLY STAMPED', showTime: true, x: systemPositions.date.x, y: systemPositions.date.y, rotation: 0, opacity: 1, zIndex: 40, fontFamily: 'sans-serif', fontSize: systemPositions.date.fontSize, fontWeight: 'bold', letterSpacing: 1, color: '#111827' });
+    layers.push({ id: 'serial', type: 'serial', name: 'Serial', label: '', x: systemPositions.serial.x, y: systemPositions.serial.y, rotation: 0, opacity: 1, zIndex: 41, fontFamily: 'monospace', fontSize: systemPositions.serial.fontSize, fontWeight: 'bold', letterSpacing: 1, color: '#374151' });
 
     return {
       canvas: { width: CANVAS, height: CANVAS, background: 'transparent' },
@@ -191,6 +199,22 @@ export default function SuperAdminStampDesignerPage() {
     }, 350);
     return () => clearTimeout(timer);
   }, [configJson]);
+
+  useEffect(() => {
+    const el = previewWrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const fit = () => {
+      if (hasUserZoomed.current) return;
+      const available = el.clientWidth;
+      if (!available) return;
+      const next = Math.max(0.35, Math.min(1, Math.floor((available / CANVAS) * 100) / 100));
+      setZoom(prev => (prev === next ? prev : next));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -226,7 +250,10 @@ export default function SuperAdminStampDesignerPage() {
        })));
        const loadedDate = (cfg.layers || []).find((l: any) => l.id === 'date');
        const loadedSerial = (cfg.layers || []).find((l: any) => l.id === 'serial');
-       setSystemPositions({ date: { x: loadedDate?.x ?? 300, y: loadedDate?.y ?? 392 }, serial: { x: loadedSerial?.x ?? 300, y: loadedSerial?.y ?? 430 } });
+       setSystemPositions({
+         date: { x: loadedDate?.x ?? 300, y: loadedDate?.y ?? 392, fontSize: loadedDate?.fontSize ?? 12 },
+         serial: { x: loadedSerial?.x ?? 300, y: loadedSerial?.y ?? 430, fontSize: loadedSerial?.fontSize ?? 11 },
+       });
        const loadedContentLayers = (cfg.layers || []).filter((l: any) => l.type === 'text' || l.type === 'image').map((l: any) => ({
          id: l.id || uid(), type: l.type, name: l.name || l.type, content: l.content, assetId: l.assetId || '', url: l.url || '', x: l.x ?? 300, y: l.y ?? 300,
          width: l.width ?? 300, height: l.height ?? 40, fontSize: l.fontSize ?? 18, fontWeight: l.fontWeight || 'normal',
@@ -244,6 +271,10 @@ export default function SuperAdminStampDesignerPage() {
         radius: l.curve?.radius ?? 220, startAngle: l.curve?.startAngle ?? -60, endAngle: l.curve?.endAngle ?? 60, rotation: l.rotation ?? 0, fontSize: l.fontSize ?? 24,
         letterSpacing: l.letterSpacing ?? 2, fontWeight: l.fontWeight || 'bold', orientation: l.curve?.orientation || 'outward', separator: l.separator || '', separatorPlacement: l.separatorPlacement || 'gap', separatorAngle: l.separatorAngle ?? 180, separatorOffset: l.separatorOffset ?? 30, opacity: l.opacity ?? 1, zIndex: l.zIndex ?? 10,
       })));
+      setSelectedShapeId(null);
+      setSelectedContentId(null);
+      setSelectedCurvedId(null);
+      setSelectedSystemId(null);
   };
 
   const updateShape = (id: string, patch: Partial<ShapeLayer>) =>
@@ -266,7 +297,7 @@ export default function SuperAdminStampDesignerPage() {
     const [startAngle, endAngle, orientation] = paths[preset];
     setCurvedLayers(prev => [...prev, { id, name: `Custom ${preset} arc`, content: 'CIRCULAR TEXT', x: 300, y: 300, radius: 190, startAngle, endAngle, rotation: 0, fontSize: 20, letterSpacing: 2, fontWeight: 'bold', orientation, separator: '', separatorPlacement: 'gap', separatorAngle: 180, separatorOffset: 30, opacity: 1, zIndex: 50 + prev.length }]);
     setSelectedCurvedId(id);
-    setSelectedShapeId(null); setSelectedContentId(null);
+    setSelectedShapeId(null); setSelectedContentId(null); setSelectedSystemId(null);
   };
 
   const changeStampType = (next: string) => {
@@ -280,7 +311,7 @@ export default function SuperAdminStampDesignerPage() {
     const layer: ContentLayer = { id, type, name: type === 'text' ? 'Custom text' : 'Emblem / logo', content: type === 'text' ? 'CUSTOM TEXT' : undefined, assetId: '', x: 300, y: 300, width: type === 'text' ? 360 : 90, height: type === 'text' ? 40 : 90, fontSize: 18, fontWeight: 'bold', letterSpacing: 1, align: 'middle', rotation: 0, opacity: 1, zIndex: 50 + contentLayers.length };
     setContentLayers(prev => [...prev, layer]);
      setSelectedContentId(id);
-     setSelectedSystemId(null);
+     setSelectedShapeId(null); setSelectedCurvedId(null); setSelectedSystemId(null);
   };
 
   const addSeparator = () => {
@@ -298,7 +329,7 @@ export default function SuperAdminStampDesignerPage() {
       const id = uid();
       setContentLayers(prev => [...prev, { id, type: 'image', name: file.name, assetId: res.data.id, url: res.data.url, x: 300, y: 300, width: 100, height: 100, fontSize: 12, fontWeight: 'normal', letterSpacing: 0, align: 'middle', rotation: 0, opacity: 1, zIndex: 50 + prev.length }]);
        setSelectedContentId(id);
-       setSelectedSystemId(null);
+       setSelectedShapeId(null); setSelectedCurvedId(null); setSelectedSystemId(null);
      } catch (err: any) {
        if (file.size <= 2 * 1024 * 1024 && ['image/png', 'image/svg+xml', 'image/webp'].includes(file.type)) {
          const url = await new Promise<string>((resolve, reject) => {
@@ -310,7 +341,7 @@ export default function SuperAdminStampDesignerPage() {
          const id = uid();
          setContentLayers(prev => [...prev, { id, type: 'image', name: file.name, assetId: '', url, x: 300, y: 300, width: 100, height: 100, fontSize: 12, fontWeight: 'normal', letterSpacing: 0, align: 'middle', rotation: 0, opacity: 1, zIndex: 50 + prev.length }]);
          setSelectedContentId(id);
-         setSelectedSystemId(null);
+         setSelectedShapeId(null); setSelectedCurvedId(null); setSelectedSystemId(null);
          setMessage('Logo added to this draft. The server upload was unavailable, so it will be saved with the draft.');
        } else {
          setMessage(err?.response?.data?.message || err?.message || 'Could not upload emblem');
@@ -318,14 +349,14 @@ export default function SuperAdminStampDesignerPage() {
      }
   };
 
-  const getCoords = (e: React.MouseEvent) => {
+  const getCoords = (e: { clientX: number; clientY: number }) => {
     const el = previewRef.current;
     if (!el) return { cx: 0, cy: 0 };
     const rect = el.getBoundingClientRect();
     return { cx: (e.clientX - rect.left) * (CANVAS / rect.width), cy: (e.clientY - rect.top) * (CANVAS / rect.height) };
   };
   const dragPos = useRef<{ id: string; startX: number; startY: number; x: number; y: number } | null>(null);
-  const onPreviewDown = (e: React.MouseEvent) => {
+  const onPreviewDown = (e: React.PointerEvent) => {
     if (busy) return;
     const layer = selectedShapeId ? shapes.find(s => s.id === selectedShapeId) : selectedContentId ? contentLayers.find(l => l.id === selectedContentId) : selectedCurvedId ? curvedLayers.find(l => l.id === selectedCurvedId) : null;
     const systemLayer = selectedSystemId ? systemPositions[selectedSystemId] : null;
@@ -333,8 +364,9 @@ export default function SuperAdminStampDesignerPage() {
     const c = getCoords(e);
     dragPos.current = { id: layer?.id || selectedSystemId || '', startX: c.cx, startY: c.cy, x: layer?.x ?? systemLayer!.x, y: layer?.y ?? systemLayer!.y };
     e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   };
-  const onPreviewMove = (e: React.MouseEvent) => {
+  const onPreviewMove = (e: React.PointerEvent) => {
     if (!dragPos.current) return;
     const c = getCoords(e);
     const dx = c.cx - dragPos.current.startX;
@@ -344,10 +376,166 @@ export default function SuperAdminStampDesignerPage() {
       y: Math.max(0, Math.min(CANVAS, dragPos.current.y + dy)),
     });
     else if (selectedContentId) updateContent(dragPos.current.id, { x: Math.max(0, Math.min(CANVAS, dragPos.current.x + dx)), y: Math.max(0, Math.min(CANVAS, dragPos.current.y + dy)) });
-    else if (selectedSystemId) setSystemPositions(prev => ({ ...prev, [selectedSystemId]: { x: Math.max(0, Math.min(CANVAS, dragPos.current!.x + dx)), y: Math.max(0, Math.min(CANVAS, dragPos.current!.y + dy)) } }));
+    else if (selectedSystemId) setSystemPositions(prev => ({ ...prev, [selectedSystemId]: { ...prev[selectedSystemId], x: Math.max(0, Math.min(CANVAS, dragPos.current!.x + dx)), y: Math.max(0, Math.min(CANVAS, dragPos.current!.y + dy)) } }));
     else updateCurved(dragPos.current.id, { x: Math.max(0, Math.min(CANVAS, dragPos.current.x + dx)), y: Math.max(0, Math.min(CANVAS, dragPos.current.y + dy)) });
   };
   const onPreviewUp = () => { dragPos.current = null; };
+
+  const getItemBounds = (item: DesignerItem) => {
+    if ('shape' in item) {
+      const isCircle = item.shape === 'circle';
+      return {
+        x: item.x, y: item.y,
+        width: isCircle ? item.size : (item.width ?? item.size),
+        height: isCircle ? item.size : (item.height ?? item.size),
+      };
+    }
+    if ('radius' in item) return { x: item.x, y: item.y, width: item.radius * 2, height: item.radius * 2 };
+    if (item.type === 'image') return { x: item.x, y: item.y, width: item.width, height: item.height };
+    const width = Math.max(48, item.width, (item.content || item.name).length * item.fontSize * 0.62 + item.letterSpacing * 2);
+    const height = Math.max(28, item.height, item.fontSize * 1.6);
+    const offset = item.align === 'start' ? width / 2 : item.align === 'end' ? -width / 2 : 0;
+    return { x: item.x + offset, y: item.y, width, height };
+  };
+
+  const getSystemBounds = (id: SystemLayerId) => {
+    const position = systemPositions[id];
+    const baseFontSize = id === 'date' ? 12 : 11;
+    const scale = Math.max(0.35, position.fontSize / baseFontSize);
+    return {
+      x: position.x,
+      y: position.y,
+      width: (id === 'date' ? 210 : 150) * scale,
+      height: (id === 'date' ? 44 : 24) * scale,
+    };
+  };
+
+  const selectDesignerItem = (kind: 'shape' | 'content' | 'curved' | 'system', id: string) => {
+    setSelectedShapeId(kind === 'shape' ? id : null);
+    setSelectedContentId(kind === 'content' ? id : null);
+    setSelectedCurvedId(kind === 'curved' ? id : null);
+    setSelectedSystemId(kind === 'system' ? id as SystemLayerId : null);
+  };
+
+  const beginItemInteraction = (kind: 'shape' | 'content' | 'curved', item: DesignerItem, handle: ResizeHandle | null, e: React.PointerEvent) => {
+    if (busy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectDesignerItem(kind, item.id);
+    const bounds = getItemBounds(item);
+    interactionRef.current = { kind, id: item.id, handle, startX: e.clientX, startY: e.clientY, x: item.x, y: item.y, width: bounds.width, height: bounds.height, fontSize: 'fontSize' in item ? item.fontSize : 18 };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+
+  const beginSystemInteraction = (id: SystemLayerId, handle: ResizeHandle | null, e: React.PointerEvent) => {
+    if (busy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectDesignerItem('system', id);
+    const position = systemPositions[id];
+    const bounds = getSystemBounds(id);
+    interactionRef.current = { kind: 'system', id, handle, startX: e.clientX, startY: e.clientY, x: position.x, y: position.y, width: bounds.width, height: bounds.height, fontSize: position.fontSize };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const interaction = interactionRef.current;
+      if (!interaction || !previewRef.current) return;
+      const rect = previewRef.current.getBoundingClientRect();
+      const dx = (e.clientX - interaction.startX) * CANVAS / rect.width;
+      const dy = (e.clientY - interaction.startY) * CANVAS / rect.height;
+      const clamp = (value: number) => Math.max(0, Math.min(CANVAS, Math.round(value)));
+      const h = interaction.handle;
+      if (!h) {
+        const x = clamp(interaction.x + dx);
+        const y = clamp(interaction.y + dy);
+        if (interaction.kind === 'system') setSystemPositions(prev => ({ ...prev, [interaction.id as SystemLayerId]: { ...prev[interaction.id as SystemLayerId], x, y } }));
+        else if (interaction.kind === 'shape') updateShape(interaction.id, { x, y });
+        else if (interaction.kind === 'content') updateContent(interaction.id, { x, y });
+        else updateCurved(interaction.id, { x, y });
+        return;
+      }
+      const horizontal = h.includes('e') || h.includes('w');
+      const vertical = h.includes('n') || h.includes('s');
+      const nextWidth = Math.max(24, interaction.width + (h.includes('e') ? dx : h.includes('w') ? -dx : 0));
+      const nextHeight = Math.max(24, interaction.height + (h.includes('s') ? dy : h.includes('n') ? -dy : 0));
+      const ratioX = nextWidth / Math.max(1, interaction.width);
+      const ratioY = nextHeight / Math.max(1, interaction.height);
+      const scale = horizontal && vertical ? Math.max(ratioX, ratioY) : horizontal ? ratioX : ratioY;
+      const centerX = clamp(interaction.x + (horizontal ? dx / 2 : 0));
+      const centerY = clamp(interaction.y + (vertical ? dy / 2 : 0));
+      if (interaction.kind === 'system') {
+        setSystemPositions(prev => ({
+          ...prev,
+          [interaction.id as SystemLayerId]: {
+            x: centerX,
+            y: centerY,
+            fontSize: Math.max(6, Math.round(interaction.fontSize * scale)),
+          },
+        }));
+      } else if (interaction.kind === 'shape') {
+        const shape = shapes.find(item => item.id === interaction.id);
+        if (!shape) return;
+        if (shape.shape === 'circle') {
+          const nextSize = Math.round(horizontal && vertical ? Math.max(nextWidth, nextHeight) : horizontal ? nextWidth : nextHeight);
+          updateShape(shape.id, { x: centerX, y: centerY, size: nextSize, width: nextSize, height: nextSize });
+        } else {
+          updateShape(shape.id, { x: centerX, y: centerY, width: Math.round(nextWidth), height: Math.round(nextHeight) });
+        }
+      } else if (interaction.kind === 'content') {
+        const item = contentLayers.find(layer => layer.id === interaction.id);
+        if (!item) return;
+        const xShift = item.type === 'text'
+          ? item.align === 'start' ? (h.includes('w') ? dx : 0)
+            : item.align === 'end' ? (h.includes('e') ? dx : 0)
+              : (horizontal ? dx / 2 : 0)
+          : (horizontal ? dx / 2 : 0);
+        updateContent(item.id, {
+          x: clamp(interaction.x + xShift),
+          y: centerY,
+          width: Math.round(nextWidth),
+          height: Math.round(nextHeight),
+          ...(item.type === 'text' ? { fontSize: Math.max(6, Math.round(interaction.fontSize * scale)) } : {}),
+        });
+      } else {
+        updateCurved(interaction.id, { x: centerX, y: centerY, radius: Math.max(20, Math.round(interaction.width / 2 * scale)), fontSize: Math.max(6, Math.round(interaction.fontSize * scale)) });
+      }
+    };
+    const end = () => { interactionRef.current = null; };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+  }, [shapes, contentLayers, curvedLayers, systemPositions]);
+
+  const handleStyles: Record<ResizeHandle, React.CSSProperties> = {
+    n: { left: '50%', top: 0, cursor: 'ns-resize' }, ne: { right: 0, top: 0, cursor: 'nesw-resize' },
+    e: { right: 0, top: '50%', cursor: 'ew-resize' }, se: { right: 0, bottom: 0, cursor: 'nwse-resize' },
+    s: { left: '50%', bottom: 0, cursor: 'ns-resize' }, sw: { left: 0, bottom: 0, cursor: 'nesw-resize' },
+    w: { left: 0, top: '50%', cursor: 'ew-resize' }, nw: { left: 0, top: 0, cursor: 'nwse-resize' },
+  };
+  const handles = Object.keys(handleStyles) as ResizeHandle[];
+
+  const renderItemOverlay = (kind: 'shape' | 'content' | 'curved', item: DesignerItem) => {
+    const bounds = getItemBounds(item);
+    const selected = (kind === 'shape' && selectedShapeId === item.id) || (kind === 'content' && selectedContentId === item.id) || (kind === 'curved' && selectedCurvedId === item.id);
+    return <div key={`${kind}-${item.id}`} className={`absolute border ${selected ? 'border-violet-500' : 'border-transparent hover:border-violet-300'}`} style={{ left: `${((bounds.x - bounds.width / 2) / CANVAS) * 100}%`, top: `${((bounds.y - bounds.height / 2) / CANVAS) * 100}%`, width: `${(bounds.width / CANVAS) * 100}%`, height: `${(bounds.height / CANVAS) * 100}%`, touchAction: 'none', zIndex: selected ? 500 : Math.max(0, item.zIndex) }} onPointerDown={e => beginItemInteraction(kind, item, null, e)}>
+      {selected && handles.map(handle => <span key={handle} onPointerDown={e => beginItemInteraction(kind, item, handle, e)} className="absolute block h-4 w-4 -translate-x-1/2 -translate-y-1/2 touch-none rounded-md border-2 border-violet-600 bg-white shadow-sm sm:h-3 sm:w-3 sm:rounded-sm" style={handleStyles[handle]} />)}
+    </div>;
+  };
+
+  const renderSystemOverlay = (id: SystemLayerId) => {
+    const bounds = getSystemBounds(id);
+    const selected = selectedSystemId === id;
+    return <div key={`system-${id}`} className={`absolute border cursor-move ${selected ? 'border-violet-500' : 'border-transparent hover:border-violet-300'}`} style={{ left: `${((bounds.x - bounds.width / 2) / CANVAS) * 100}%`, top: `${((bounds.y - bounds.height / 2) / CANVAS) * 100}%`, width: `${(bounds.width / CANVAS) * 100}%`, height: `${(bounds.height / CANVAS) * 100}%`, touchAction: 'none', zIndex: selected ? 500 : (id === 'date' ? 40 : 41) }} onPointerDown={e => beginSystemInteraction(id, null, e)}>
+      {selected && handles.map(handle => <span key={handle} onPointerDown={e => beginSystemInteraction(id, handle, e)} className="absolute block h-4 w-4 -translate-x-1/2 -translate-y-1/2 touch-none rounded-md border-2 border-violet-600 bg-white shadow-sm sm:h-3 sm:w-3 sm:rounded-sm" style={handleStyles[handle]} />)}
+    </div>;
+  };
 
   const addShape = (shape: ShapeKind) => {
     const id = uid();
@@ -399,6 +587,8 @@ export default function SuperAdminStampDesignerPage() {
     finally { setPublishing(false); }
   };
 
+  const hasSelection = Boolean(selectedShapeId || selectedContentId || selectedCurvedId || selectedSystemId);
+
   return (
     <div className="space-y-6">
       <div>
@@ -409,9 +599,9 @@ export default function SuperAdminStampDesignerPage() {
       {message && <div className="text-sm px-4 py-2 rounded-lg bg-blue-50 text-blue-800">{message}</div>}
       {renderMsg && <div className="text-sm px-4 py-2 rounded-lg bg-red-50 text-red-700">{renderMsg}</div>}
 
-      <div className="grid lg:grid-cols-[340px_1fr_280px] gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr_280px] gap-6">
         {/* Left: template + stamp details */}
-        <div className="space-y-4">
+        <div className="order-2 lg:order-1 space-y-4 min-w-0">
           <section className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
             <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Save / load</h2>
             <input value={name} onChange={e => setName(e.target.value)} placeholder="Platform stamp name" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
@@ -484,7 +674,7 @@ export default function SuperAdminStampDesignerPage() {
                     <label>Ink fill<input type="color" value={sel.fill} onChange={e => updateShape(sel.id, { fill: e.target.value })} className="mt-1 w-full h-8 rounded cursor-pointer" /></label>
                     <label>Opacity<input type="number" min={0.1} max={1} step={0.05} value={sel.opacity} onChange={e => updateShape(sel.id, { opacity: parseFloat(e.target.value) })} className="mt-1 w-full border rounded px-2 py-1" /></label>
                   </div>
-                  <p className="text-[10px] text-gray-400">Drag on the canvas to move it. Set the ink fill to match the stamp colour.</p>
+                  <p className="text-[10px] text-gray-400">Drag on the canvas to move it, or use the corner and edge handles to resize. Set the ink fill to match the stamp colour.</p>
                 </div>
               );
             })()}
@@ -500,38 +690,50 @@ export default function SuperAdminStampDesignerPage() {
         </div>
 
         {/* Center: live preview */}
-        <div className="bg-white rounded-xl border border-gray-200 p-6">
-          <div className="flex items-center justify-between mb-3">
+        <div className="order-1 lg:order-2 bg-white rounded-xl border border-gray-200 p-3 sm:p-6 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Live preview</h2>
             <span className="text-[11px] text-gray-400">{Math.round(zoom * 100)}% · engine-rendered</span>
           </div>
-          <div
-            ref={previewRef}
-            className="mx-auto rounded-lg select-none relative cursor-crosshair"
-            style={{
-              width: 600 * zoom, height: 600 * zoom,
-              backgroundImage: 'linear-gradient(45deg,#f0f0f0 25%,transparent 25%),linear-gradient(-45deg,#f0f0f0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#f0f0f0 75%),linear-gradient(-45deg,transparent 75%,#f0f0f0 75%)',
-              backgroundSize: `${16 * zoom}px ${16 * zoom}px`,
-              backgroundPosition: '0 0,0 8px,8px -8px,-8px 0',
-            }}
-            onMouseDown={onPreviewDown}
-            onMouseMove={onPreviewMove}
-            onMouseUp={onPreviewUp}
-            onMouseLeave={onPreviewUp}
-          >
-            <div className="w-full h-full flex items-center justify-center" style={{ transform: `scale(${zoom})`, transformOrigin: 'center' }}>
-              <div dangerouslySetInnerHTML={{ __html: svg || '<span style="color:#9ca3af;font-size:13px">Rendering…</span>' }} />
+          <div ref={previewWrapRef} className="overflow-auto max-h-[75vh] rounded-lg">
+            <div className="mx-auto" style={{ width: `${CANVAS * zoom}px`, height: `${CANVAS * zoom}px` }}>
+              <div
+                ref={previewRef}
+                className="rounded-lg select-none relative cursor-crosshair origin-top-left"
+                style={{
+                  width: CANVAS, height: CANVAS,
+                  transform: `scale(${zoom})`,
+                  touchAction: hasSelection ? 'none' : undefined,
+                  backgroundImage: 'linear-gradient(45deg,#f0f0f0 25%,transparent 25%),linear-gradient(-45deg,#f0f0f0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#f0f0f0 75%),linear-gradient(-45deg,transparent 75%,#f0f0f0 75%)',
+                  backgroundSize: '16px 16px',
+                  backgroundPosition: '0 0,0 8px,8px -8px,-8px 0',
+                }}
+                onPointerDown={onPreviewDown}
+                onPointerMove={onPreviewMove}
+                onPointerUp={onPreviewUp}
+                onPointerCancel={onPreviewUp}
+              >
+                <div className="absolute inset-0 flex items-center justify-center [&>div]:h-full [&>div]:w-full [&>div>svg]:block [&>div>svg]:h-full [&>div>svg]:w-full">
+                  <div dangerouslySetInnerHTML={{ __html: svg || '<span style="color:#9ca3af;font-size:13px">Rendering…</span>' }} />
+                </div>
+                <div className="absolute inset-0">
+                  {[...curvedLayers].sort((a, b) => a.zIndex - b.zIndex).map(layer => renderItemOverlay('curved', layer))}
+                  {[...shapes].sort((a, b) => a.zIndex - b.zIndex).map(layer => renderItemOverlay('shape', layer))}
+                  {[...contentLayers].sort((a, b) => a.zIndex - b.zIndex).map(layer => renderItemOverlay('content', layer))}
+                  {(['date', 'serial'] as SystemLayerId[]).map(renderSystemOverlay)}
+                </div>
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-1 mt-3">
-            <button onClick={() => setZoom(z => Math.max(0.5, z - 0.15))} className="px-2 py-1 text-xs border rounded hover:bg-gray-50">−</button>
-            <button onClick={() => setZoom(z => Math.min(2, z + 0.15))} className="px-2 py-1 text-xs border rounded hover:bg-gray-50">＋</button>
-             <span className="text-[11px] text-gray-400 ml-2">Select any text, emblem, or shape, then drag it on the canvas to position it.</span>
+            <button onClick={() => { hasUserZoomed.current = true; setZoom(z => Math.max(0.35, z - 0.15)); }} className="px-2 py-1 text-xs border rounded hover:bg-gray-50">−</button>
+            <button onClick={() => { hasUserZoomed.current = true; setZoom(z => Math.min(2, z + 0.15)); }} className="px-2 py-1 text-xs border rounded hover:bg-gray-50">＋</button>
+             <span className="text-[11px] text-gray-400 ml-2">Tap any text, emblem, shape, date, or serial field to select it, drag to move, and use the eight handles to resize.</span>
           </div>
         </div>
 
         {/* Right: publish */}
-        <div className="space-y-4">
+        <div className="order-3 lg:order-3 space-y-4 min-w-0">
           <section className="bg-white rounded-xl border border-gray-200 p-4">
             <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Publish to Marketplace</h2>
             <p className="text-[11px] text-gray-400 mt-1">Publishing makes this stamp available for STANDARD and PREMIUM schools to install into their own stamp libraries.</p>
