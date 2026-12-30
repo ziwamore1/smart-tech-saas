@@ -53,6 +53,15 @@ export default function TemplatePersonalizationPage() {
   const [aiRemarks, setAiRemarks] = useState({ type: 'teacher', studentName: '', academicPerformance: '', attendance: '', discipline: '', assessmentResults: '', result: '' });
   const [generatingRemarks, setGeneratingRemarks] = useState(false);
 
+  const unwrapList = (value: any, keys: string[] = []) => {
+    const payload = value?.data ?? value;
+    if (Array.isArray(payload)) return payload;
+    for (const key of keys) {
+      if (Array.isArray(payload?.[key])) return payload[key];
+    }
+    return [];
+  };
+
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.push('/login');
   }, [isAuthenticated, isLoading, router]);
@@ -64,7 +73,7 @@ export default function TemplatePersonalizationPage() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [schoolRes, tplRes, marketRes, brandingRes, classRes] = await Promise.all([
+      const results = await Promise.allSettled([
         api.get('/school/current'),
         api.get('/template-builder'),
         api.get('/template-builder/marketplace'),
@@ -72,16 +81,17 @@ export default function TemplatePersonalizationPage() {
         api.get('/template-builder/class-assignments/report-cards'),
       ]);
 
-      const schoolData = schoolRes.data?.data || schoolRes.data;
-      const tplData = tplRes.data?.data || tplRes.data || [];
-      const marketData = marketRes.data?.data || marketRes.data || [];
-      const brandingData = brandingRes.data?.data || brandingRes.data || [];
-      const classData = classRes.data?.data || classRes.data || [];
+      const valueAt = (index: number) => results[index].status === 'fulfilled' ? results[index].value.data : null;
+      const schoolData = valueAt(0)?.data || valueAt(0);
+      const tplData = unwrapList(valueAt(1), ['templates', 'items']);
+      const marketData = unwrapList(valueAt(2), ['templates', 'items', 'marketplace']);
+      const brandingData = unwrapList(valueAt(3), ['presets', 'items']);
+      const classData = unwrapList(valueAt(4), ['classes', 'items']);
 
       setSchool(schoolData);
-      setTemplates(Array.isArray(tplData) ? tplData : []);
-      setMarketplaceTemplates(Array.isArray(marketData) ? marketData : []);
-      setClassAssignments(Array.isArray(classData) ? classData : []);
+      setTemplates(tplData);
+      setMarketplaceTemplates(marketData);
+      setClassAssignments(classData);
 
       if (schoolData) {
         setSettings(prev => ({
@@ -94,7 +104,7 @@ export default function TemplatePersonalizationPage() {
         }));
       }
 
-      if (brandingData && brandingData.length > 0) {
+      if (brandingData.length > 0) {
         const preset = brandingData[0];
         setSettings(prev => ({
           ...prev,
@@ -222,14 +232,14 @@ export default function TemplatePersonalizationPage() {
   };
 
   const reloadTemplatesAndClasses = async () => {
-    const [tplRes, classRes] = await Promise.all([
+    const [tplRes, classRes] = await Promise.allSettled([
       api.get('/template-builder'),
       api.get('/template-builder/class-assignments/report-cards'),
     ]);
-    const tplData = tplRes.data?.data || tplRes.data || [];
-    const classData = classRes.data?.data || classRes.data || [];
-    setTemplates(Array.isArray(tplData) ? tplData : []);
-    setClassAssignments(Array.isArray(classData) ? classData : []);
+    const tplValue = tplRes.status === 'fulfilled' ? tplRes.value.data : null;
+    const classValue = classRes.status === 'fulfilled' ? classRes.value.data : null;
+    setTemplates(unwrapList(tplValue, ['templates', 'items']));
+    setClassAssignments(unwrapList(classValue, ['classes', 'items']));
   };
 
   const handleAssignClassTemplate = async (classId: string, templateId: string | null) => {

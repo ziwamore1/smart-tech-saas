@@ -64,15 +64,26 @@ export class TemplateMarketplaceService {
     // allowed to disagree with the source template audience.
     const certificateEntries = await this.prisma.templateMarketplace.findMany({
       where: { template: { templateType: 'CERTIFICATE', certificate: { isNot: null } } },
-      select: { id: true, template: { select: { certificate: { select: { audience: true, awardCategory: true } } } } },
+      select: {
+        id: true,
+        documentType: true,
+        recipientType: true,
+        awardCategory: true,
+        template: { select: { certificate: { select: { audience: true, awardCategory: true } } } },
+      },
     });
     for (const entry of certificateEntries) {
       const certificate = entry.template.certificate;
       if (!certificate) continue;
-      await this.prisma.templateMarketplace.update({
-        where: { id: entry.id },
-        data: { documentType: DocumentType.CERTIFICATE, recipientType: certificate.audience || 'STUDENT', awardCategory: certificate.awardCategory || 'OVERALL_AVERAGE' },
-      });
+      const documentType = DocumentType.CERTIFICATE;
+      const recipientType = certificate.audience || 'STUDENT';
+      const awardCategory = certificate.awardCategory || 'OVERALL_AVERAGE';
+      if (entry.documentType !== documentType || entry.recipientType !== recipientType || entry.awardCategory !== awardCategory) {
+        await this.prisma.templateMarketplace.update({
+          where: { id: entry.id },
+          data: { documentType, recipientType, awardCategory },
+        });
+      }
     }
 
     // Backfill the professional HBS contract for templates seeded before the
