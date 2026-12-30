@@ -23,6 +23,15 @@ function deg2rad(deg: number): number {
   return (deg * Math.PI) / 180;
 }
 
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const value = hex.replace('#', '').padEnd(6, '0').slice(0, 6);
+  return {
+    r: parseInt(value.slice(0, 2), 16) || 0,
+    g: parseInt(value.slice(2, 4), 16) || 0,
+    b: parseInt(value.slice(4, 6), 16) || 0,
+  };
+}
+
 /**
  * Point on a circle where 0° = 12 o'clock, positive = clockwise.
  */
@@ -153,15 +162,34 @@ export class StampRendererService {
       defs.push(
         `<filter id="${bodyGroupId}_noise" x="-10%" y="-10%" width="120%" height="120%">` +
           `<feTurbulence type="fractalNoise" baseFrequency="${freq}" numOctaves="${octaves}" result="noise" seed="7"/>` +
-          `<feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 ${amount.toFixed(2)}" result="alphaNoise"/>` +
-          `<feComposite operator="out" in="SourceGraphic" in2="alphaNoise" result="textured"/>` +
-          `<feBlend in="SourceGraphic" in2="textured" mode="multiply"/>` +
-          `</filter>`,
-      );
+           `<feDisplacementMap in="SourceGraphic" in2="noise" scale="${(amount * (effects.texture === 'grain' ? 3 : 1.5)).toFixed(2)}" result="roughInk"/>` +
+           `<feComposite in="noise" in2="SourceGraphic" operator="in" result="grainMask"/>` +
+           `<feColorMatrix in="grainMask" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 ${Math.max(0.08, amount).toFixed(2)}" result="alphaNoise"/>` +
+           `<feComposite in="roughInk" in2="alphaNoise" operator="out" result="textured"/>` +
+           `<feBlend in="roughInk" in2="textured" mode="multiply"/>` +
+           `</filter>`,
+       );
       textureFilter = `filter="url(#${bodyGroupId}_noise)"`;
     }
 
+    if ((effects.logoTreatment || effects.texture === 'ink') === 'ink') {
+      const ink = hexToRgb(effects.inkColor || config.shape?.borderColor || '#1e3a5f');
+      defs.push(
+        `<filter id="${bodyGroupId}_logoInk" color-interpolation-filters="sRGB">` +
+        `<feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0 0 0 1 0" result="luma"/>` +
+        `<feColorMatrix in="luma" type="matrix" values="0 0 0 0 ${ink.r / 255}  0 0 0 0 ${ink.g / 255}  0 0 0 0 ${ink.b / 255}  0 0 0 1 0"/>` +
+        `</filter>`,
+      );
+    }
+
     parts.push(`<g id="${bodyGroupId}" opacity="${(effects.inkOpacity ?? 1).toFixed(2)}" ${textureFilter}>`);
+
+    const renderContext: StampRenderContext = {
+      ...ctx,
+      logoInkFilter: (effects.logoTreatment || effects.texture === 'ink') === 'ink'
+        ? `${bodyGroupId}_logoInk`
+        : undefined,
+    };
 
     // ── Shape: borders + rings ──
     parts.push(this.renderShape(config, width, height));
@@ -183,7 +211,7 @@ export class StampRendererService {
 
     for (const { l } of layers) {
       if (l.visible === false) continue;
-      const svg = this.renderLayer(l, ctx, config, width, height);
+      const svg = this.renderLayer(l, renderContext, config, width, height);
       if (svg) parts.push(svg);
     }
 
@@ -429,10 +457,11 @@ export class StampRendererService {
   private renderImageLayer(layer: Extract<StampLayer, { type: 'image' }>, ctx: StampRenderContext): string {
     const url = (layer.assetId && ctx.assets[layer.assetId]) || layer.url;
     if (!url) return '';
+    const logoFilter = ctx.logoInkFilter ? ` filter="url(#${ctx.logoInkFilter})"` : '';
     return (
       `<image href="${escXml(url)}" xlink:href="${escXml(url)}" x="${layer.x - layer.width / 2}" ` +
       `y="${layer.y - layer.height / 2}" width="${layer.width}" height="${layer.height}" ` +
-      `preserveAspectRatio="xMidYMid meet"${this.layerTransform(layer, layer.x, layer.y)} />`
+      `preserveAspectRatio="xMidYMid meet"${logoFilter}${this.layerTransform(layer, layer.x, layer.y)} />`
     );
   }
 

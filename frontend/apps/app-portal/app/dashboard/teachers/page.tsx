@@ -30,7 +30,7 @@ export default function TeachersPage() {
   const [showAccessModal, setShowAccessModal] = useState(false);
   const [accessTeacher, setAccessTeacher] = useState<any>(null);
   const [accessPermissions, setAccessPermissions] = useState<string[]>([]);
-  const [accessResultEntries, setAccessResultEntries] = useState<Array<{ classId: string; subjectId: string; academicYearId: string }>>([]);
+  const [accessResultEntries, setAccessResultEntries] = useState<Array<{ classId: string; subjectId: string; academicYearId: string; subjectName?: string }>>([]);
   const [newAccessEntry, setNewAccessEntry] = useState({ classId: '', subjectId: '', academicYearId: '' });
   const [classTeacherForm, setClassTeacherForm] = useState({ teacherId: '', classId: '', academicYearId: '', isPrimary: true });
 
@@ -42,7 +42,7 @@ export default function TeachersPage() {
       const res = await accessApi.getUserPermissions(accessUserId);
       const data = res.data?.data || res.data || {};
       setAccessPermissions(Array.isArray(data.permissions) ? data.permissions : []);
-      setAccessResultEntries(Array.isArray(data.resultEntryPermissions) ? data.resultEntryPermissions.map((entry: any) => ({ classId: entry.classId, subjectId: entry.subjectId, academicYearId: entry.academicYearId })) : []);
+      setAccessResultEntries(Array.isArray(data.resultEntryPermissions) ? data.resultEntryPermissions.map((entry: any) => ({ classId: entry.classId, subjectId: entry.subjectId, academicYearId: entry.academicYearId, subjectName: entry.subject?.name })) : []);
       return data;
     },
   });
@@ -57,7 +57,7 @@ export default function TeachersPage() {
   const accessSubjects = unwrapList(accessSubjectsData).map((item: any) => item.subject || item);
   const accessYears = unwrapList(accessYearsData);
   const saveAccessMutation = useMutation({
-    mutationFn: () => accessApi.saveUserPermissions(accessUserId, accessPermissions, accessResultEntries),
+    mutationFn: () => accessApi.saveUserPermissions(accessUserId, accessPermissions, accessResultEntries.map(({ classId, subjectId, academicYearId }) => ({ classId, subjectId, academicYearId }))),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['user-access', accessUserId] });
       setMessage({ type: 'success', text: 'Permissions saved.' });
@@ -1169,10 +1169,10 @@ export default function TeachersPage() {
                       {accessYears.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select>
                   </div>
-                  <button type="button" disabled={!newAccessEntry.classId || !newAccessEntry.subjectId || !newAccessEntry.academicYearId} onClick={() => { if (!accessResultEntries.some((entry) => entry.classId === newAccessEntry.classId && entry.subjectId === newAccessEntry.subjectId && entry.academicYearId === newAccessEntry.academicYearId)) { setAccessResultEntries([...accessResultEntries, newAccessEntry]); setNewAccessEntry({ ...newAccessEntry, subjectId: '' }); } }} className="mt-2 px-3 py-1.5 rounded-lg text-sm bg-violet-600 text-white hover:bg-violet-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed">Add scope</button>
+                  <button type="button" disabled={!newAccessEntry.classId || !newAccessEntry.subjectId || !newAccessEntry.academicYearId} onClick={() => { if (!accessResultEntries.some((entry) => entry.classId === newAccessEntry.classId && entry.subjectId === newAccessEntry.subjectId && entry.academicYearId === newAccessEntry.academicYearId)) { setAccessResultEntries([...accessResultEntries, { ...newAccessEntry, subjectName: accessSubjects.find((item: any) => item.id === newAccessEntry.subjectId)?.name }]); setNewAccessEntry({ ...newAccessEntry, subjectId: '' }); } }} className="mt-2 px-3 py-1.5 rounded-lg text-sm bg-violet-600 text-white hover:bg-violet-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed">Add scope</button>
                   {(!newAccessEntry.classId || !newAccessEntry.subjectId || !newAccessEntry.academicYearId) && <p className="mt-2 text-xs text-gray-500">Select a class, an allowed subject, and an academic year before adding a scope.</p>}
                   <div className="mt-3 space-y-2">
-                    {accessResultEntries.map((entry) => <div key={`${entry.classId}-${entry.subjectId}-${entry.academicYearId}`} className="flex items-center justify-between rounded-lg bg-violet-50 px-3 py-2 text-sm"><span>{accessClasses.find((item: any) => item.id === entry.classId)?.name || entry.classId} / {entry.subjectId} / {accessYears.find((item: any) => item.id === entry.academicYearId)?.name || entry.academicYearId}</span><button type="button" onClick={() => setAccessResultEntries(accessResultEntries.filter((item) => item !== entry))} className="text-red-600">Remove</button></div>)}
+                    {accessResultEntries.map((entry) => <div key={`${entry.classId}-${entry.subjectId}-${entry.academicYearId}`} className="flex items-center justify-between rounded-lg bg-violet-50 px-3 py-2 text-sm"><span>{accessClasses.find((item: any) => item.id === entry.classId)?.name || entry.classId} / {entry.subjectName || 'Subject'} / {accessYears.find((item: any) => item.id === entry.academicYearId)?.name || entry.academicYearId}</span><button type="button" onClick={() => setAccessResultEntries(accessResultEntries.filter((item) => item !== entry))} className="text-red-600">Remove</button></div>)}
                   </div>
                 </section>
                </div>

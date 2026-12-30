@@ -146,6 +146,7 @@ export default function StampDesignerPage() {
   const [innerRingDashed, setInnerRingDashed] = useState(true);
   const [inkOpacity, setInkOpacity] = useState(0.92);
   const [noiseAmount, setNoiseAmount] = useState(0.18);
+  const [logoTreatment, setLogoTreatment] = useState<'original' | 'ink'>('ink');
   const [watermarkText, setWatermarkText] = useState('');
   const [layers, setLayers] = useState<LayerDraft[]>(defaultLayers());
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
@@ -253,8 +254,8 @@ export default function StampDesignerPage() {
         }
         return { id: l.id, type: l.type, name: l.name, content: l.content || '', x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, fontFamily: l.fontFamily, fontSize: l.fontSize, fontWeight: l.fontWeight, letterSpacing: l.letterSpacing, color: l.color, label: l.label || undefined, showTime: l.showTime, direction: l.direction || undefined };
       }),
-    effects: { inkOpacity, texture: noiseAmount > 0 ? 'ink' : 'none', watermarkText: watermarkText || undefined, noiseAmount },
-  }), [shapeType, outerRadius, shapeWidth, shapeHeight, innerRingRadius, innerInset, innerScale, innerWidth, innerHeight, borderWidth, borderColor, borderCount, innerRing, innerRingDashed, inkOpacity, noiseAmount, watermarkText, layers]);
+    effects: { inkOpacity, inkColor: borderColor, texture: noiseAmount > 0 ? 'ink' : 'none', logoTreatment, watermarkText: watermarkText || undefined, noiseAmount },
+  }), [shapeType, outerRadius, shapeWidth, shapeHeight, innerRingRadius, innerInset, innerScale, innerWidth, innerHeight, borderWidth, borderColor, borderCount, innerRing, innerRingDashed, inkOpacity, noiseAmount, logoTreatment, watermarkText, layers]);
 
   const assetIds = useMemo(() => layers.filter(l => l.enabled && l.type === 'image' && l.assetId).map(l => l.assetId as string), [layers]);
 
@@ -574,6 +575,7 @@ export default function StampDesignerPage() {
     setInnerHeight(ring?.innerHeight ?? 340);
     setInkOpacity(effects.inkOpacity ?? 0.92);
     setNoiseAmount(effects.noiseAmount ?? 0.18);
+    setLogoTreatment(effects.logoTreatment || 'ink');
     setWatermarkText(effects.watermarkText || '');
     setLayers(cfg.layers.map((l: any): LayerDraft => ({
       id: l.id || uid(), type: l.type, name: l.name || l.type, enabled: true,
@@ -684,6 +686,9 @@ export default function StampDesignerPage() {
                     className="flex-1" />
                   <span className="text-xs text-gray-500 w-10 text-right">{noiseAmount > 0 ? `${Math.round(noiseAmount * 100)}%` : 'Off'}</span>
                 </div>
+              </label>
+              <label className="col-span-2 flex items-center gap-2 text-xs font-medium text-gray-600">
+                <input type="checkbox" checked={logoTreatment === 'ink'} onChange={e => setLogoTreatment(e.target.checked ? 'ink' : 'original')} /> Convert uploaded logos to ink
               </label>
             </div>
             <div className="grid grid-cols-3 gap-3">

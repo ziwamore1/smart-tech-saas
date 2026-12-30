@@ -112,6 +112,8 @@ export default function SuperAdminStampDesignerPage() {
   const [borderColor, setBorderColor] = useState('#1e3a5f');
   const [borderWidth, setBorderWidth] = useState(6);
   const [inkColor, setInkColor] = useState('#123456');
+  const [noiseAmount, setNoiseAmount] = useState(0.18);
+  const [logoTreatment, setLogoTreatment] = useState<'original' | 'ink'>('ink');
 
   const [centerText, setCenterText] = useState('CERTIFIED COPY');
   const [centerSub, setCenterSub] = useState('OFFICIAL');
@@ -172,9 +174,9 @@ export default function SuperAdminStampDesignerPage() {
         ? { type: 'circle', outerRadius, borderWidth, borderColor, innerRings: [{ radius: Math.min(innerRadius, outerRadius - 4), width: 2, color: borderColor, dashed: false }] }
         : { type: outerShape, width: outerRadius * 2, height: outerRadius * 1.4, borderWidth, borderColor, innerRings: [{ inset: 24, width: 2, color: borderColor, dashed: false }] },
       layers,
-      effects: { inkOpacity: 1, texture: 'none' },
+      effects: { inkOpacity: 1, inkColor, texture: noiseAmount > 0 ? 'ink' : 'none', noiseAmount, logoTreatment },
     };
-  }, [outerShape, outerRadius, innerRadius, borderColor, borderWidth, inkColor, shapes, contentLayers, curvedLayers, systemPositions]);
+  }, [outerShape, outerRadius, innerRadius, borderColor, borderWidth, inkColor, noiseAmount, logoTreatment, shapes, contentLayers, curvedLayers, systemPositions]);
 
   // Debounced server-rendered live preview (same engine the PDF pipeline uses).
   useEffect(() => {
@@ -216,6 +218,8 @@ export default function SuperAdminStampDesignerPage() {
     setOuterRadius(cfg.shape?.outerRadius || 270);
     setInnerRadius(cfg.shape?.innerRings?.[0]?.radius || Math.max(60, (cfg.shape?.outerRadius || 270) - 28));
     setInkColor('#123456');
+    setNoiseAmount(cfg.effects?.noiseAmount ?? 0.18);
+    setLogoTreatment(cfg.effects?.logoTreatment || 'ink');
        setShapes((cfg.layers || []).filter((l: any) => l.type === 'shape').map((l: any) => ({
       id: l.id, shape: l.shape || 'shield', x: l.x, y: l.y, size: l.size ?? 100, width: l.width, height: l.height,
       fill: l.fill || '#1e3a5f', stroke: l.stroke, strokeWidth: l.strokeWidth ?? 0, rotation: l.rotation ?? 0, opacity: l.opacity ?? 1, zIndex: l.zIndex ?? 20, innerRatio: l.innerRatio, rx: l.rx,
@@ -430,6 +434,8 @@ export default function SuperAdminStampDesignerPage() {
             <label className="block text-xs text-gray-600">Ink colour<input type="color" value={inkColor} onChange={e => setInkColor(e.target.value)} className="mt-1 w-full h-8 rounded cursor-pointer" /></label>
             <label className="block text-xs text-gray-600">Border colour<input type="color" value={borderColor} onChange={e => setBorderColor(e.target.value)} className="mt-1 w-full h-8 rounded cursor-pointer" /></label>
             <label className="block text-xs text-gray-600">Border width: {borderWidth}<input className="w-full" type="range" min="2" max="12" value={borderWidth} onChange={e => setBorderWidth(Number(e.target.value))} /></label>
+            <label className="block text-xs text-gray-600">Ink texture: {Math.round(noiseAmount * 100)}%<input className="w-full" type="range" min="0" max="1" step="0.05" value={noiseAmount} onChange={e => setNoiseAmount(Number(e.target.value))} /></label>
+            <label className="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" checked={logoTreatment === 'ink'} onChange={e => setLogoTreatment(e.target.checked ? 'ink' : 'original')} /> Convert uploaded logos to ink</label>
           </section>
 
           <section className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">

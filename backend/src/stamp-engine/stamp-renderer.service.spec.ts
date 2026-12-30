@@ -62,6 +62,8 @@ describe('StampRendererService', () => {
     expect(svg).toContain('23 AUG 2026');
     expect(svg).toContain('13:42:17');
     expect(svg).toContain('STS-2026-000001');
+    expect(svg).toContain('_logoInk');
+    expect(svg).toContain('filter="url(#stampBody_');
     expect(svg).not.toContain('SHOULD NOT APPEAR');
     // balanced tags sanity
     expect((svg.match(/<text/g) || []).length).toBe((svg.match(/<\/text>/g) || []).length);

@@ -195,6 +195,8 @@ export interface StampEffectsConfig {
   texture?: 'none' | 'ink' | 'grain';
   emboss?: boolean;
   noiseAmount?: number; // 0..1
+  inkColor?: string;
+  logoTreatment?: 'original' | 'ink'; // convert uploaded logos to the selected stamp ink
   watermarkText?: string;
   watermarkOpacity?: number;
 }
@@ -216,6 +218,7 @@ export interface StampRenderContext {
   stampTime?: string;
   timezoneLabel?: string; // e.g. "CAT"
   assets: Record<string, string>; // assetId -> URL/dataURI
+  logoInkFilter?: string; // internal renderer filter id
 }
 
 // ── Permissions ──
