@@ -40,6 +40,56 @@ function polarPoint(cx: number, cy: number, r: number, deg: number): { x: number
   return { x: cx + r * Math.sin(rad), y: cy - r * Math.cos(rad) };
 }
 
+/** Point on an axis-aligned ellipse where 0° = 12 o'clock, positive = clockwise. */
+function ellipticPoint(cx: number, cy: number, rx: number, ry: number, deg: number): { x: number; y: number } {
+  const rad = deg2rad(deg);
+  return { x: cx + rx * Math.sin(rad), y: cy - ry * Math.cos(rad) };
+}
+
+/** Approximate arc length of an elliptical arc by numerical integration. */
+function ellipseArcLength(rx: number, ry: number, startAngle: number, endAngle: number): number {
+  const span = Math.abs(endAngle - startAngle);
+  const steps = Math.max(16, Math.ceil(span / 4));
+  let total = 0;
+  let prev = ellipticPoint(0, 0, rx, ry, startAngle);
+  for (let i = 1; i <= steps; i++) {
+    const angle = startAngle + ((endAngle - startAngle) * i) / steps;
+    const next = ellipticPoint(0, 0, rx, ry, angle);
+    total += Math.hypot(next.x - prev.x, next.y - prev.y);
+    prev = next;
+  }
+  return total;
+}
+
+/** Simple word-wrap for text boxes; falls back to hard breaks for long words. */
+function wrapTextLines(text: string, maxWidth: number, fontSize: number): string[] {
+  const factor = fontSize * 0.58;
+  const maxChars = Math.max(4, Math.floor(maxWidth / Math.max(1, factor)));
+  const out: string[] = [];
+  for (const paragraph of String(text ?? '').split(/\r?\n/)) {
+    if (!paragraph) { out.push(''); continue; }
+    let line = '';
+    for (const rawWord of paragraph.split(/\s+/)) {
+      let word = rawWord;
+      while (word.length > maxChars) {
+        if (line) { out.push(line); line = ''; }
+        out.push(word.slice(0, maxChars));
+        word = word.slice(maxChars);
+      }
+      if (!word) continue;
+      const candidate = line ? `${line} ${word}` : word;
+      if (candidate.length > maxChars && line) {
+        out.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    out.push(line);
+  }
+  return out.length ? out : [''];
+}
+
 /**
  * Data-driven secondary shape catalog. Each entry returns the vertices of a
  * unit shape centered at (0,0) whose widest extent spans roughly [-1, 1].
@@ -107,6 +157,32 @@ const SHAPE_CATALOG: Record<string, (innerRatio?: number) => { x: number; y: num
   parallelogram: () => [[-1, -1], [0.35, -1], [1, 1], [-0.35, 1]].map(p => ({ x: p[0], y: p[1] })),
   trapezoid: () => [[-0.7, -1], [0.7, -1], [1, 1], [-1, 1]].map(p => ({ x: p[0], y: p[1] })),
   flag: () => [[-0.6, -1], [1, -0.35], [-0.6, 0.3]].map(p => ({ x: p[0], y: p[1] })),
+  'right-triangle': () => [[-1, 1], [-1, -1], [1, 1]].map(p => ({ x: p[0], y: p[1] })),
+  chevron: () => [[-0.9, -1], [0.15, -1], [0.9, 0], [0.15, 1], [-0.9, 1], [-0.25, 0]].map(p => ({ x: p[0], y: p[1] })),
+  callout: () => [[-1, -0.8], [1, -0.8], [1, 0.4], [-0.4, 0.4], [-0.72, 1], [-0.72, 0.4], [-1, 0.4]].map(p => ({ x: p[0], y: p[1] })),
+  lightning: () => [[0.15, -1], [-0.55, 0.05], [-0.05, 0.05], [-0.25, 1], [0.65, -0.2], [0.1, -0.2]].map(p => ({ x: p[0], y: p[1] })),
+  moon: () => {
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const a = -Math.PI / 2 + (Math.PI * 2 * i) / 24;
+      pts.push({ x: Math.cos(a), y: Math.sin(a) });
+    }
+    for (let i = 24; i >= 0; i--) {
+      const a = -Math.PI / 2 + (Math.PI * 2 * i) / 24;
+      pts.push({ x: 0.35 + Math.cos(a) * 0.78, y: Math.sin(a) * 0.82 });
+    }
+    return pts;
+  },
+  cloud: () => {
+    const pts: { x: number; y: number }[] = [];
+    const n = 48;
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * Math.PI * 2;
+      const r = 0.82 + 0.13 * Math.sin(t * 5 + 0.5) + 0.06 * Math.cos(t * 3);
+      pts.push({ x: Math.cos(t) * r, y: Math.sin(t) * r * 0.78 });
+    }
+    return pts;
+  },
 };
 
 /** Regular star (or polygon when innerRatio === 1). */
@@ -183,6 +259,9 @@ export class StampRendererService {
     }
 
     parts.push(`<g id="${bodyGroupId}" opacity="${(effects.inkOpacity ?? 1).toFixed(2)}" ${textureFilter}>`);
+    const offsetX = Number(config.shape?.offsetX || 0);
+    const offsetY = Number(config.shape?.offsetY || 0);
+    if (offsetX || offsetY) parts.push(`<g transform="translate(${offsetX} ${offsetY})">`);
 
     const renderContext: StampRenderContext = {
       ...ctx,
@@ -215,6 +294,7 @@ export class StampRendererService {
       if (svg) parts.push(svg);
     }
 
+    if (offsetX || offsetY) parts.push('</g>');
     parts.push('</g>');
 
     return (
@@ -407,9 +487,10 @@ export class StampRendererService {
     _config: StampTemplateConfig,
   ): string {
     const { centerX, centerY, radius, startAngle, endAngle, orientation } = layer.curve;
-    const id = `curve_${Math.abs(hashString(layer.id))}_${Math.floor(layer.x)}_${Math.floor(radius)}`;
-    const p1 = polarPoint(centerX, centerY, radius, startAngle);
-    const p2 = polarPoint(centerX, centerY, radius, endAngle);
+    const radiusY = layer.curve.radiusY && layer.curve.radiusY > 0 ? layer.curve.radiusY : radius;
+    const id = `curve_${Math.abs(hashString(layer.id))}_${Math.floor(layer.x)}_${Math.floor(radius)}_${Math.floor(radiusY)}`;
+    const p1 = ellipticPoint(centerX, centerY, radius, radiusY, startAngle);
+    const p2 = ellipticPoint(centerX, centerY, radius, radiusY, endAngle);
 
     // outward: clockwise sweep (readable on top arcs); inward: counter-clockwise
     const sweep = orientation === 'outward' ? 1 : 0;
@@ -419,13 +500,12 @@ export class StampRendererService {
     const spacing = layer.letterSpacing ?? 2;
     const color = layer.color || '#111827';
     const content = this.resolveDynamicContent(layer.content, ctx);
-    const arcDegrees = Math.min(360, Math.abs(endAngle - startAngle));
-    const availableLength = Math.max(1, radius * Math.PI * arcDegrees / 180 * 0.92);
+    const availableLength = Math.max(1, ellipseArcLength(radius, radiusY, startAngle, endAngle) * 0.92);
     const estimatedLength = Math.max(1, [...content].length * fontSize * 0.62 + Math.max(0, [...content].length - 1) * spacing);
     const textLength = Math.min(estimatedLength, availableLength);
 
     const parts = [
-      `<path id="${id}" d="M ${p1.x.toFixed(2)},${p1.y.toFixed(2)} A ${radius},${radius} 0 ${largeArc} ${sweep} ${p2.x.toFixed(2)},${p2.y.toFixed(2)}" fill="none"/>`,
+      `<path id="${id}" d="M ${p1.x.toFixed(2)},${p1.y.toFixed(2)} A ${radius},${radiusY} 0 ${largeArc} ${sweep} ${p2.x.toFixed(2)},${p2.y.toFixed(2)}" fill="none"/>`,
       `<text font-family="${escXml(layer.fontFamily || 'serif')}" font-size="${fontSize}" font-weight="${layer.fontWeight || 'bold'}" ` +
       `letter-spacing="${spacing}" textLength="${textLength.toFixed(2)}" lengthAdjust="spacingAndGlyphs" fill="${color}" text-anchor="middle"${this.layerTransform(layer, centerX, centerY)}>` +
       `<textPath href="#${id}" xlink:href="#${id}" startOffset="50%">${escXml(content)}</textPath></text>`,
@@ -441,7 +521,7 @@ export class StampRendererService {
         : [placement === 'custom' ? (layer.separatorAngle ?? gapMidAngle) : gapMidAngle];
       const sepSize = Math.max(10, Math.round(fontSize * 0.6));
       for (const separatorAngle of separatorAngles) {
-        const sp = polarPoint(centerX, centerY, radius, separatorAngle);
+        const sp = ellipticPoint(centerX, centerY, radius, radiusY, separatorAngle);
         parts.push(
           `<text x="${sp.x.toFixed(2)}" y="${sp.y.toFixed(2)}" font-family="${escXml(layer.fontFamily || 'serif')}" ` +
           `font-size="${sepSize}" font-weight="${layer.fontWeight || 'bold'}" fill="${color}" ` +
@@ -470,7 +550,7 @@ export class StampRendererService {
     _ctx: StampRenderContext,
   ): string {
     const kind = layer.shape || 'circle';
-    const fill = layer.fill || '#1e3a5f';
+    const fill = layer.fill !== undefined ? layer.fill : (kind === 'textbox' ? 'none' : '#1e3a5f');
     const stroke = layer.stroke || 'none';
     const strokeWidth = layer.strokeWidth ?? 0;
     const opacity = layer.opacity != null ? layer.opacity : 1;
@@ -478,7 +558,7 @@ export class StampRendererService {
     // Non-round shapes with a catalog entry are rendered as polygons.
     const wantOval = kind === 'oval';
     const wantCircle = kind === 'circle';
-    const wantSquare = kind === 'square';
+    const wantSquare = kind === 'square' || kind === 'textbox';
     const wantRounded = kind === 'rounded-rect';
 
     const size = layer.size ?? 120;
@@ -491,12 +571,26 @@ export class StampRendererService {
     const op = opacity !== 1 ? ` opacity="${Math.max(0, Math.min(1, opacity)).toFixed(2)}"` : '';
 
     let body: string;
+    let boxText = '';
     if (wantCircle) {
       body = `<circle cx="${layer.x}" cy="${layer.y}" r="${size / 2}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>`;
     } else if (wantOval) {
       body = `<ellipse cx="${layer.x}" cy="${layer.y}" rx="${w / 2}" ry="${h / 2}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>`;
     } else if (wantSquare) {
       body = `<rect x="${layer.x - w / 2}" y="${layer.y - h / 2}" width="${w}" height="${h}" rx="${layer.rx ?? 0}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>`;
+      if (kind === 'textbox' && layer.text) {
+        const padding = Math.max(2, layer.textPadding ?? 10);
+        const fontSize = Math.max(6, layer.fontSize ?? Math.min(22, h * 0.28));
+        const lines = wrapTextLines(layer.text, Math.max(8, w - padding * 2), fontSize);
+        const lineHeight = fontSize * 1.22;
+        const totalHeight = lines.length * lineHeight;
+        const startY = layer.y - totalHeight / 2 + fontSize * 0.92;
+        const color = layer.color || '#1e3a5f';
+        const weight = layer.fontWeight || 'bold';
+        boxText = `<text x="${layer.x}" y="${startY.toFixed(2)}" font-family="sans-serif" font-size="${fontSize}" font-weight="${weight}" fill="${color}" text-anchor="middle">` +
+          lines.map((line, index) => `<tspan x="${layer.x}" dy="${index === 0 ? 0 : lineHeight}">${escXml(line)}</tspan>`).join('') +
+          `</text>`;
+      }
     } else if (wantRounded) {
       const r = layer.rx ?? Math.min(w, h) * 0.22;
       body = `<rect x="${layer.x - w / 2}" y="${layer.y - h / 2}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>`;
@@ -522,7 +616,7 @@ export class StampRendererService {
       body = `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>`;
     }
 
-    return `<g${transform}${op}>${body}</g>`;
+    return `<g${transform}${op}>${body}${boxText}</g>`;
   }
 
   private renderDateLayer(layer: Extract<StampLayer, { type: 'date' }>, ctx: StampRenderContext): string {

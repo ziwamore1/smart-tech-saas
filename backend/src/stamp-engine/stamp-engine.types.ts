@@ -16,6 +16,9 @@ export interface StampShapeConfig {
   borderColor?: string;
   borderCount?: number; // concentric borders
   innerRings?: StampRingConfig[];
+  /** Moves the whole stamp composition inside the canvas. */
+  offsetX?: number;
+  offsetY?: number;
 }
 
 export interface StampRingConfig {
@@ -77,7 +80,14 @@ export type StampShapeKind =
   | 'oval'
   | 'parallelogram'
   | 'trapezoid'
-  | 'flag';
+  | 'flag'
+  | 'right-triangle'
+  | 'chevron'
+  | 'callout'
+  | 'moon'
+  | 'cloud'
+  | 'lightning'
+  | 'textbox';
 
 /**
  * A vector "secondary shape" layer. Unlike the single fixed outer shape, these
@@ -108,6 +118,12 @@ export interface StampShapeLayer extends StampLayerBase {
   innerRatio?: number;
   /** For image/emblem shapes: recolor the pixels to fill (stamp-ink tint). */
   tint?: 'none' | 'fill' | 'multiply';
+  /** Text box content (used by the `textbox` shape). */
+  text?: string;
+  fontSize?: number;
+  fontWeight?: string;
+  color?: string;
+  textPadding?: number;
 }
 
 export interface StampTextLayer extends StampLayerBase {
@@ -138,6 +154,8 @@ export interface StampCurvedTextLayer extends StampLayerBase {
     centerX: number;
     centerY: number;
     radius: number;
+    /** Optional vertical radius for oval/elliptical arcs. Defaults to `radius`. */
+    radiusY?: number;
     startAngle: number; // degrees, 0 = 12 o'clock
     endAngle: number;
     orientation: 'outward' | 'inward'; // outward = text on outside of arc reading clockwise

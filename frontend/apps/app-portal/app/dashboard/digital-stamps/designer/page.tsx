@@ -10,7 +10,8 @@ type ShapeKind =
   | 'star' | 'star-4' | 'star-5' | 'star-6' | 'star-8'
   | 'diamond' | 'cross' | 'shield' | 'heart' | 'arrow'
   | 'rounded-rect' | 'square' | 'circle' | 'oval'
-  | 'parallelogram' | 'trapezoid' | 'flag';
+  | 'parallelogram' | 'trapezoid' | 'flag'
+  | 'right-triangle' | 'chevron' | 'callout' | 'moon' | 'cloud' | 'lightning' | 'textbox';
 
 interface LayerDraft {
   id: string;
@@ -20,7 +21,7 @@ interface LayerDraft {
   content?: string;
   x: number; y: number; rotation: number; opacity: number; zIndex: number;
   fontFamily: string; fontSize: number; fontWeight: string; letterSpacing: number; color: string;
-  curveRadius?: number; startAngle?: number; endAngle?: number;
+  curveRadius?: number; curveRadiusY?: number; startAngle?: number; endAngle?: number;
   curveCenterX?: number; curveCenterY?: number;
   autoFit?: boolean;
   separator?: string;
@@ -60,6 +61,13 @@ const SHAPE_OPTIONS: { value: ShapeKind; label: string }[] = [
   { value: 'parallelogram', label: 'Parallelogram' },
   { value: 'trapezoid', label: 'Trapezoid' },
   { value: 'flag', label: 'Banner / pennant' },
+  { value: 'right-triangle', label: 'Right triangle' },
+  { value: 'chevron', label: 'Chevron' },
+  { value: 'callout', label: 'Callout' },
+  { value: 'moon', label: 'Moon' },
+  { value: 'cloud', label: 'Cloud' },
+  { value: 'lightning', label: 'Lightning bolt' },
+  { value: 'textbox', label: 'Text box (Word style)' },
 ];
 
 interface TemplateRow {
@@ -67,7 +75,8 @@ interface TemplateRow {
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
-const CANVAS = 600;
+const CANVAS = 900;
+const CENTER = CANVAS / 2;
 
 /**
  * Calculate the maximum font size that fits the full text on a curved arc.
@@ -83,9 +92,11 @@ function fitCurvedTextToArc(
   curveRadius: number,
   startAngle: number,
   endAngle: number,
+  curveRadiusY?: number,
 ): number {
   if (!content) return fontSize;
-  const arcLength = curveRadius * Math.abs(endAngle - startAngle) * (Math.PI / 180);
+  const radiusY = curveRadiusY && curveRadiusY > 0 ? curveRadiusY : curveRadius;
+  const arcLength = ellipseArcLength(curveRadius, radiusY, startAngle, endAngle);
   // Character width factor: bold serif is widest, sans is slightly narrower
   const isSerif = fontFamily.toLowerCase().includes('serif');
   const isBold = fontWeight === 'bold';
@@ -99,44 +110,78 @@ function fitCurvedTextToArc(
   return Math.max(8, Math.floor(optimal));
 }
 
+function ellipsePoint(cx: number, cy: number, rx: number, ry: number, deg: number) {
+  const rad = (deg * Math.PI) / 180;
+  return { x: cx + rx * Math.sin(rad), y: cy - ry * Math.cos(rad) };
+}
+
+function ellipseArcLength(rx: number, ry: number, startAngle: number, endAngle: number) {
+  const steps = Math.max(16, Math.ceil(Math.abs(endAngle - startAngle) / 4));
+  let total = 0;
+  let prev = ellipsePoint(0, 0, rx, ry, startAngle);
+  for (let i = 1; i <= steps; i++) {
+    const angle = startAngle + ((endAngle - startAngle) * i) / steps;
+    const next = ellipsePoint(0, 0, rx, ry, angle);
+    total += Math.hypot(next.x - prev.x, next.y - prev.y);
+    prev = next;
+  }
+  return total;
+}
+
+/** Tight axis-aligned bounds of an elliptical arc, with room for glyph height. */
+function arcBounds(cx: number, cy: number, rx: number, ry: number, startAngle: number, endAngle: number, fontSize: number) {
+  const steps = Math.max(12, Math.ceil(Math.abs(endAngle - startAngle) / 4));
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (let i = 0; i <= steps; i++) {
+    const angle = startAngle + ((endAngle - startAngle) * i) / steps;
+    const p = ellipsePoint(cx, cy, rx, ry, angle);
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+  }
+  const pad = fontSize * 0.75;
+  const width = Math.max(32, maxX - minX + pad * 2);
+  const height = Math.max(32, maxY - minY + pad * 2);
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, width, height };
+}
+
 const defaultLayers = (): LayerDraft[] => ([
-  { id: uid(), type: 'curved-text', name: 'Top arc — institution name', enabled: true, content: 'INSTITUTION NAME', x: 300, y: 120, rotation: 0, opacity: 1, zIndex: 10, fontFamily: 'serif', fontSize: 40, fontWeight: 'bold', letterSpacing: 4, color: '#123456', curveRadius: 225, startAngle: -155, endAngle: -25 },
-  { id: uid(), type: 'curved-text', name: 'Bottom arc — motto / office', enabled: true, content: 'OFFICIAL DOCUMENT', x: 300, y: 480, rotation: 0, opacity: 1, zIndex: 11, fontFamily: 'serif', fontSize: 30, fontWeight: 'bold', letterSpacing: 3, color: '#123456', curveRadius: 235, startAngle: 150, endAngle: 30 },
-  { id: uid(), type: 'image', name: 'Center logo / emblem', enabled: false, x: 300, y: 255, rotation: 0, opacity: 1, zIndex: 20, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 130, height: 130 },
-  { id: uid(), type: 'text', name: 'Department', enabled: true, content: 'DEPARTMENT OF EDUCATION', x: 300, y: 385, rotation: 0, opacity: 1, zIndex: 30, fontFamily: 'sans-serif', fontSize: 16, fontWeight: 'bold', letterSpacing: 2, color: '#1e3a5f' },
-  { id: uid(), type: 'date', name: 'Stamp date (+ time)', enabled: true, label: 'DIGITALLY STAMPED', showTime: true, x: 300, y: 425, rotation: 0, opacity: 1, zIndex: 31, fontFamily: 'serif', fontSize: 14, fontWeight: 'bold', letterSpacing: 1, color: '#111827' },
-  { id: uid(), type: 'serial', name: 'Serial number', enabled: true, label: '', x: 300, y: 458, rotation: 0, opacity: 1, zIndex: 32, fontFamily: 'monospace', fontSize: 13, fontWeight: 'bold', letterSpacing: 1, color: '#374151' },
-  { id: uid(), type: 'verification-marker', name: 'Verification check', enabled: false, x: 300, y: 520, rotation: 0, opacity: 1, zIndex: 33, fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#15803d', label: 'VERIFIED DIGITALLY', width: 34, height: 34 },
+  { id: uid(), type: 'curved-text', name: 'Top arc — institution name', enabled: true, content: 'INSTITUTION NAME', x: 450, y: 270, rotation: 0, opacity: 1, zIndex: 10, fontFamily: 'serif', fontSize: 40, fontWeight: 'bold', letterSpacing: 4, color: '#123456', curveRadius: 225, startAngle: -155, endAngle: -25 },
+  { id: uid(), type: 'curved-text', name: 'Bottom arc — motto / office', enabled: true, content: 'OFFICIAL DOCUMENT', x: 450, y: 630, rotation: 0, opacity: 1, zIndex: 11, fontFamily: 'serif', fontSize: 30, fontWeight: 'bold', letterSpacing: 3, color: '#123456', curveRadius: 235, startAngle: 150, endAngle: 30 },
+  { id: uid(), type: 'image', name: 'Center logo / emblem', enabled: false, x: 450, y: 405, rotation: 0, opacity: 1, zIndex: 20, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 130, height: 130 },
+  { id: uid(), type: 'text', name: 'Department', enabled: true, content: 'DEPARTMENT OF EDUCATION', x: 450, y: 535, rotation: 0, opacity: 1, zIndex: 30, fontFamily: 'sans-serif', fontSize: 16, fontWeight: 'bold', letterSpacing: 2, color: '#1e3a5f' },
+  { id: uid(), type: 'date', name: 'Stamp date (+ time)', enabled: true, label: 'DIGITALLY STAMPED', showTime: true, x: 450, y: 575, rotation: 0, opacity: 1, zIndex: 31, fontFamily: 'serif', fontSize: 14, fontWeight: 'bold', letterSpacing: 1, color: '#111827' },
+  { id: uid(), type: 'serial', name: 'Serial number', enabled: true, label: '', x: 450, y: 608, rotation: 0, opacity: 1, zIndex: 32, fontFamily: 'monospace', fontSize: 13, fontWeight: 'bold', letterSpacing: 1, color: '#374151' },
+  { id: uid(), type: 'verification-marker', name: 'Verification check', enabled: false, x: 450, y: 670, rotation: 0, opacity: 1, zIndex: 33, fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#15803d', label: 'VERIFIED DIGITALLY', width: 34, height: 34 },
 ]);
 
 const rectangularStampLayers = (): LayerDraft[] => ([
-  { id: uid(), type: 'text', name: 'Institution name', enabled: true, content: 'INSTITUTION NAME', x: 300, y: 100, rotation: 0, opacity: 1, zIndex: 10, fontFamily: 'serif', fontSize: 24, fontWeight: 'bold', letterSpacing: 3, color: '#123456', direction: 'horizontal' },
-  { id: uid(), type: 'image', name: 'Left logo', enabled: false, x: 145, y: 280, rotation: 0, opacity: 1, zIndex: 15, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 70, height: 70 },
-  { id: uid(), type: 'image', name: 'Right logo', enabled: false, x: 455, y: 280, rotation: 0, opacity: 1, zIndex: 16, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 70, height: 70 },
-  { id: uid(), type: 'date', name: 'Stamp date (+ time)', enabled: true, label: 'DIGITALLY STAMPED', showTime: true, x: 300, y: 290, rotation: 0, opacity: 1, zIndex: 20, fontFamily: 'serif', fontSize: 13, fontWeight: 'bold', letterSpacing: 1, color: '#111827' },
-  { id: uid(), type: 'text', name: 'Department', enabled: true, content: 'DEPARTMENT OF EDUCATION', x: 300, y: 420, rotation: 0, opacity: 1, zIndex: 30, fontFamily: 'sans-serif', fontSize: 14, fontWeight: 'bold', letterSpacing: 2, color: '#1e3a5f', direction: 'horizontal' },
-  { id: uid(), type: 'text', name: 'Address', enabled: true, content: 'P.O. Box 1234, City', x: 300, y: 450, rotation: 0, opacity: 1, zIndex: 31, fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'normal', letterSpacing: 1, color: '#4b5563', direction: 'horizontal' },
-  { id: uid(), type: 'serial', name: 'Serial number', enabled: true, label: '', x: 300, y: 475, rotation: 0, opacity: 1, zIndex: 32, fontFamily: 'monospace', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#374151' },
+  { id: uid(), type: 'text', name: 'Institution name', enabled: true, content: 'INSTITUTION NAME', x: 450, y: 250, rotation: 0, opacity: 1, zIndex: 10, fontFamily: 'serif', fontSize: 24, fontWeight: 'bold', letterSpacing: 3, color: '#123456', direction: 'horizontal' },
+  { id: uid(), type: 'image', name: 'Left logo', enabled: false, x: 295, y: 430, rotation: 0, opacity: 1, zIndex: 15, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 70, height: 70 },
+  { id: uid(), type: 'image', name: 'Right logo', enabled: false, x: 605, y: 430, rotation: 0, opacity: 1, zIndex: 16, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 70, height: 70 },
+  { id: uid(), type: 'date', name: 'Stamp date (+ time)', enabled: true, label: 'DIGITALLY STAMPED', showTime: true, x: 450, y: 440, rotation: 0, opacity: 1, zIndex: 20, fontFamily: 'serif', fontSize: 13, fontWeight: 'bold', letterSpacing: 1, color: '#111827' },
+  { id: uid(), type: 'text', name: 'Department', enabled: true, content: 'DEPARTMENT OF EDUCATION', x: 450, y: 570, rotation: 0, opacity: 1, zIndex: 30, fontFamily: 'sans-serif', fontSize: 14, fontWeight: 'bold', letterSpacing: 2, color: '#1e3a5f', direction: 'horizontal' },
+  { id: uid(), type: 'text', name: 'Address', enabled: true, content: 'P.O. Box 1234, City', x: 450, y: 600, rotation: 0, opacity: 1, zIndex: 31, fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'normal', letterSpacing: 1, color: '#4b5563', direction: 'horizontal' },
+  { id: uid(), type: 'serial', name: 'Serial number', enabled: true, label: '', x: 450, y: 625, rotation: 0, opacity: 1, zIndex: 32, fontFamily: 'monospace', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#374151' },
 ]);
 
 const squareStampLayers = (): LayerDraft[] => ([
-  { id: uid(), type: 'text', name: 'Institution name', enabled: true, content: 'INSTITUTION NAME', x: 300, y: 90, rotation: 0, opacity: 1, zIndex: 10, fontFamily: 'serif', fontSize: 22, fontWeight: 'bold', letterSpacing: 3, color: '#123456', direction: 'horizontal' },
-  { id: uid(), type: 'image', name: 'Left logo', enabled: false, x: 145, y: 300, rotation: 0, opacity: 1, zIndex: 15, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 65, height: 65 },
-  { id: uid(), type: 'image', name: 'Right logo', enabled: false, x: 455, y: 300, rotation: 0, opacity: 1, zIndex: 16, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 65, height: 65 },
-  { id: uid(), type: 'date', name: 'Stamp date (+ time)', enabled: true, label: 'DIGITALLY STAMPED', showTime: true, x: 300, y: 310, rotation: 0, opacity: 1, zIndex: 20, fontFamily: 'serif', fontSize: 13, fontWeight: 'bold', letterSpacing: 1, color: '#111827' },
-  { id: uid(), type: 'text', name: 'Department', enabled: true, content: 'DEPARTMENT OF EDUCATION', x: 300, y: 440, rotation: 0, opacity: 1, zIndex: 30, fontFamily: 'sans-serif', fontSize: 14, fontWeight: 'bold', letterSpacing: 2, color: '#1e3a5f', direction: 'horizontal' },
-  { id: uid(), type: 'text', name: 'Address', enabled: true, content: 'P.O. Box 1234, City', x: 300, y: 470, rotation: 0, opacity: 1, zIndex: 31, fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'normal', letterSpacing: 1, color: '#4b5563', direction: 'horizontal' },
-  { id: uid(), type: 'serial', name: 'Serial number', enabled: true, label: '', x: 300, y: 495, rotation: 0, opacity: 1, zIndex: 32, fontFamily: 'monospace', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#374151' },
+  { id: uid(), type: 'text', name: 'Institution name', enabled: true, content: 'INSTITUTION NAME', x: 450, y: 240, rotation: 0, opacity: 1, zIndex: 10, fontFamily: 'serif', fontSize: 22, fontWeight: 'bold', letterSpacing: 3, color: '#123456', direction: 'horizontal' },
+  { id: uid(), type: 'image', name: 'Left logo', enabled: false, x: 295, y: 450, rotation: 0, opacity: 1, zIndex: 15, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 65, height: 65 },
+  { id: uid(), type: 'image', name: 'Right logo', enabled: false, x: 605, y: 450, rotation: 0, opacity: 1, zIndex: 16, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 65, height: 65 },
+  { id: uid(), type: 'date', name: 'Stamp date (+ time)', enabled: true, label: 'DIGITALLY STAMPED', showTime: true, x: 450, y: 460, rotation: 0, opacity: 1, zIndex: 20, fontFamily: 'serif', fontSize: 13, fontWeight: 'bold', letterSpacing: 1, color: '#111827' },
+  { id: uid(), type: 'text', name: 'Department', enabled: true, content: 'DEPARTMENT OF EDUCATION', x: 450, y: 590, rotation: 0, opacity: 1, zIndex: 30, fontFamily: 'sans-serif', fontSize: 14, fontWeight: 'bold', letterSpacing: 2, color: '#1e3a5f', direction: 'horizontal' },
+  { id: uid(), type: 'text', name: 'Address', enabled: true, content: 'P.O. Box 1234, City', x: 450, y: 620, rotation: 0, opacity: 1, zIndex: 31, fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'normal', letterSpacing: 1, color: '#4b5563', direction: 'horizontal' },
+  { id: uid(), type: 'serial', name: 'Serial number', enabled: true, label: '', x: 450, y: 645, rotation: 0, opacity: 1, zIndex: 32, fontFamily: 'monospace', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#374151' },
 ]);
 
 const ovalStampLayers = (): LayerDraft[] => ([
-  { id: uid(), type: 'curved-text', name: 'Top arc — institution name', enabled: true, content: 'INSTITUTION NAME', x: 300, y: 110, rotation: 0, opacity: 1, zIndex: 10, fontFamily: 'serif', fontSize: 32, fontWeight: 'bold', letterSpacing: 4, color: '#123456', curveRadius: 230, startAngle: -150, endAngle: -30 },
-  { id: uid(), type: 'image', name: 'Left logo', enabled: false, x: 130, y: 300, rotation: 0, opacity: 1, zIndex: 15, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 60, height: 60 },
-  { id: uid(), type: 'image', name: 'Right logo', enabled: false, x: 470, y: 300, rotation: 0, opacity: 1, zIndex: 16, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 60, height: 60 },
-  { id: uid(), type: 'date', name: 'Stamp date (+ time)', enabled: true, label: 'DIGITALLY STAMPED', showTime: true, x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 20, fontFamily: 'serif', fontSize: 13, fontWeight: 'bold', letterSpacing: 1, color: '#111827' },
-  { id: uid(), type: 'text', name: 'Department', enabled: true, content: 'DEPARTMENT OF EDUCATION', x: 300, y: 420, rotation: 0, opacity: 1, zIndex: 30, fontFamily: 'sans-serif', fontSize: 14, fontWeight: 'bold', letterSpacing: 2, color: '#1e3a5f', direction: 'horizontal' },
-  { id: uid(), type: 'text', name: 'Address', enabled: true, content: 'P.O. Box 1234, City', x: 300, y: 450, rotation: 0, opacity: 1, zIndex: 31, fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'normal', letterSpacing: 1, color: '#4b5563', direction: 'horizontal' },
-  { id: uid(), type: 'serial', name: 'Serial number', enabled: true, label: '', x: 300, y: 475, rotation: 0, opacity: 1, zIndex: 32, fontFamily: 'monospace', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#374151' },
+  { id: uid(), type: 'curved-text', name: 'Top arc — institution name', enabled: true, content: 'INSTITUTION NAME', x: 450, y: 260, rotation: 0, opacity: 1, zIndex: 10, fontFamily: 'serif', fontSize: 32, fontWeight: 'bold', letterSpacing: 4, color: '#123456', curveRadius: 230, curveRadiusY: 175, startAngle: -150, endAngle: -30 },
+  { id: uid(), type: 'image', name: 'Left logo', enabled: false, x: 280, y: 450, rotation: 0, opacity: 1, zIndex: 15, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 60, height: 60 },
+  { id: uid(), type: 'image', name: 'Right logo', enabled: false, x: 620, y: 450, rotation: 0, opacity: 1, zIndex: 16, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', assetId: '', width: 60, height: 60 },
+  { id: uid(), type: 'date', name: 'Stamp date (+ time)', enabled: true, label: 'DIGITALLY STAMPED', showTime: true, x: 450, y: 450, rotation: 0, opacity: 1, zIndex: 20, fontFamily: 'serif', fontSize: 13, fontWeight: 'bold', letterSpacing: 1, color: '#111827' },
+  { id: uid(), type: 'text', name: 'Department', enabled: true, content: 'DEPARTMENT OF EDUCATION', x: 450, y: 570, rotation: 0, opacity: 1, zIndex: 30, fontFamily: 'sans-serif', fontSize: 14, fontWeight: 'bold', letterSpacing: 2, color: '#1e3a5f', direction: 'horizontal' },
+  { id: uid(), type: 'text', name: 'Address', enabled: true, content: 'P.O. Box 1234, City', x: 450, y: 600, rotation: 0, opacity: 1, zIndex: 31, fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'normal', letterSpacing: 1, color: '#4b5563', direction: 'horizontal' },
+  { id: uid(), type: 'serial', name: 'Serial number', enabled: true, label: '', x: 450, y: 625, rotation: 0, opacity: 1, zIndex: 32, fontFamily: 'monospace', fontSize: 11, fontWeight: 'bold', letterSpacing: 1, color: '#374151' },
 ]);
 
 export default function StampDesignerPage() {
@@ -152,6 +197,9 @@ export default function StampDesignerPage() {
   const [logoTreatment, setLogoTreatment] = useState<'original' | 'ink'>('ink');
   const [watermarkText, setWatermarkText] = useState('');
   const [layers, setLayers] = useState<LayerDraft[]>(defaultLayers());
+  const [stampOffsetX, setStampOffsetX] = useState(0);
+  const [stampOffsetY, setStampOffsetY] = useState(0);
+  const [moveStampMode, setMoveStampMode] = useState(false);
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -178,6 +226,8 @@ export default function StampDesignerPage() {
   const scrollBoxRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
   const dragStart = useRef({ x: 0, y: 0, layerX: 0, layerY: 0, curved: false });
+  const stampDragRef = useRef<{ startX: number; startY: number; ox: number; oy: number } | null>(null);
+  const lastPointerDownRef = useRef<{ id: string; time: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const interactionRef = useRef<{
     id: string; handle: ResizeHandle | null; startX: number; startY: number;
@@ -185,24 +235,18 @@ export default function StampDesignerPage() {
   } | null>(null);
 
   // ── Canvas zoom + independent scrolling ──
-  const [zoom, setZoom] = useState(1);
-  const [baseW, setBaseW] = useState(CANVAS);
+  const [zoom, setZoom] = useState(0.8);
   const minZoom = 0.25;
-  const maxZoom = 3;
+  const maxZoom = 2.5;
   const clampZoom = (z: number) => Math.min(maxZoom, Math.max(minZoom, Math.round(z * 100) / 100));
-  const canvasSize = Math.round(baseW * zoom);
+  const canvasSize = Math.round(CANVAS * zoom);
 
-  // Keep the canvas's unscaled width in sync with its viewport so zooming
-  // produces real scrollable overflow (scrollbars) instead of just scaling.
-  useEffect(() => {
-    const el = scrollBoxRef.current;
-    if (!el) return;
-    const update = () => setBaseW(Math.max(120, Math.floor(el.clientWidth || CANVAS)));
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  // ── Undo / redo history ──
+  const [historyIndex, setHistoryIndex] = useState(0);
+  const historyRef = useRef<string[]>([]);
+  const historyIndexRef = useRef(0);
+  const historyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restoringHistoryRef = useRef(false);
 
   // ── Shape resize state ──
   const isResizing = useRef(false);
@@ -237,6 +281,7 @@ export default function StampDesignerPage() {
       outerRadius: shapeType === 'circle' ? outerRadius : undefined,
       width: shapeType !== 'circle' ? shapeWidth : undefined,
       height: shapeType !== 'circle' ? shapeHeight : undefined,
+      offsetX: stampOffsetX, offsetY: stampOffsetY,
       borderWidth, borderColor, borderCount,
       innerRings: innerRing
          ? [{ radius: shapeType === 'circle' ? innerRingRadius : undefined, inset: shapeType !== 'circle' ? innerInset : undefined, scale: innerScale, width: 2, color: borderColor, dashed: innerRingDashed, innerWidth: shapeType !== 'circle' ? innerWidth : undefined, innerHeight: shapeType !== 'circle' ? innerHeight : undefined }]
@@ -247,13 +292,13 @@ export default function StampDesignerPage() {
       .map(l => {
         if (l.type === 'curved-text') {
           return { id: l.id, type: l.type, name: l.name, content: l.content || '', x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, fontFamily: l.fontFamily, fontSize: l.fontSize, fontWeight: l.fontWeight, letterSpacing: l.letterSpacing, color: l.color, separator: l.separator || undefined,
-            curve: { centerX: l.curveCenterX ?? CANVAS / 2, centerY: l.curveCenterY ?? CANVAS / 2, radius: l.curveRadius ?? 225, startAngle: l.startAngle ?? -150, endAngle: l.endAngle ?? -30, orientation: (l.startAngle ?? 0) > 90 ? 'inward' : 'outward' } };
+            curve: { centerX: l.curveCenterX ?? CENTER, centerY: l.curveCenterY ?? CENTER, radius: l.curveRadius ?? 225, radiusY: l.curveRadiusY, startAngle: l.startAngle ?? -150, endAngle: l.endAngle ?? -30, orientation: (l.startAngle ?? 0) > 90 ? 'inward' : 'outward' } };
         }
         if (l.type === 'image') {
           return { id: l.id, type: l.type, name: l.name, x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, assetId: l.assetId || undefined, width: l.width ?? 130, height: l.height ?? 130 };
         }
         if (l.type === 'shape') {
-          return { id: l.id, type: l.type, name: l.name, x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, shape: l.shape || 'shield', size: l.size ?? 120, width: l.width, height: l.height, fill: l.fill || '#1e3a5f', stroke: l.stroke || undefined, strokeWidth: l.strokeWidth, rx: l.rx, innerRatio: l.innerRatio, tint: l.tint || undefined };
+          return { id: l.id, type: l.type, name: l.name, x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, shape: l.shape || 'shield', size: l.size ?? 120, width: l.width, height: l.height, fill: l.shape === 'textbox' && !l.fill ? 'none' : (l.fill || '#1e3a5f'), stroke: l.stroke || undefined, strokeWidth: l.strokeWidth, rx: l.rx, innerRatio: l.innerRatio, tint: l.tint || undefined, text: l.content || undefined, fontSize: l.fontSize, fontWeight: l.fontWeight, color: l.color, textPadding: 10 };
         }
         if (l.type === 'verification-marker') {
           return { id: l.id, type: l.type, name: l.name, x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, text: l.label || undefined, size: 36, fontSize: l.fontSize };
@@ -261,7 +306,56 @@ export default function StampDesignerPage() {
         return { id: l.id, type: l.type, name: l.name, content: l.content || '', x: l.x, y: l.y, rotation: l.rotation, opacity: l.opacity, zIndex: l.zIndex, fontFamily: l.fontFamily, fontSize: l.fontSize, fontWeight: l.fontWeight, letterSpacing: l.letterSpacing, color: l.color, label: l.label || undefined, showTime: l.showTime, direction: l.direction || undefined };
       }),
     effects: { inkOpacity, inkColor: borderColor, texture: noiseAmount > 0 ? 'ink' : 'none', logoTreatment, watermarkText: watermarkText || undefined, noiseAmount },
-  }), [shapeType, outerRadius, shapeWidth, shapeHeight, innerRingRadius, innerInset, innerScale, innerWidth, innerHeight, borderWidth, borderColor, borderCount, innerRing, innerRingDashed, inkOpacity, noiseAmount, logoTreatment, watermarkText, layers]);
+  }), [shapeType, outerRadius, shapeWidth, shapeHeight, innerRingRadius, innerInset, innerScale, innerWidth, innerHeight, borderWidth, borderColor, borderCount, innerRing, innerRingDashed, inkOpacity, noiseAmount, logoTreatment, watermarkText, layers, stampOffsetX, stampOffsetY]);
+
+  // Snapshot history is debounced so drag gestures collapse into one undo step.
+  useEffect(() => {
+    if (restoringHistoryRef.current) return;
+    if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
+    historyTimerRef.current = setTimeout(() => {
+      if (restoringHistoryRef.current) return;
+      const snapshot = JSON.stringify({
+        shapeType, borderColor, borderWidth, borderCount, innerRing, innerRingDashed,
+        inkOpacity, noiseAmount, logoTreatment, watermarkText, layers,
+        outerRadius, shapeWidth, shapeHeight, innerRingRadius, innerInset, innerScale, innerWidth, innerHeight,
+        stampOffsetX, stampOffsetY,
+      });
+      const current = historyRef.current[historyIndexRef.current];
+      if (current === snapshot) return;
+      const next = historyRef.current.slice(0, historyIndexRef.current + 1);
+      next.push(snapshot);
+      if (next.length > 80) next.shift();
+      historyRef.current = next;
+      historyIndexRef.current = next.length - 1;
+      setHistoryIndex(historyIndexRef.current);
+    }, 250);
+    return () => { if (historyTimerRef.current) clearTimeout(historyTimerRef.current); };
+  }, [shapeType, borderColor, borderWidth, borderCount, innerRing, innerRingDashed, inkOpacity, noiseAmount, logoTreatment, watermarkText, layers, outerRadius, shapeWidth, shapeHeight, innerRingRadius, innerInset, innerScale, innerWidth, innerHeight, stampOffsetX, stampOffsetY]);
+
+  const applyHistorySnapshot = (snapshot: string) => {
+    const s = JSON.parse(snapshot);
+    restoringHistoryRef.current = true;
+    setShapeType(s.shapeType); setBorderColor(s.borderColor); setBorderWidth(s.borderWidth); setBorderCount(s.borderCount);
+    setInnerRing(s.innerRing); setInnerRingDashed(s.innerRingDashed); setInkOpacity(s.inkOpacity); setNoiseAmount(s.noiseAmount);
+    setLogoTreatment(s.logoTreatment); setWatermarkText(s.watermarkText); setLayers(s.layers);
+    setOuterRadius(s.outerRadius); setShapeWidth(s.shapeWidth); setShapeHeight(s.shapeHeight);
+    setInnerRingRadius(s.innerRingRadius); setInnerInset(s.innerInset); setInnerScale(s.innerScale);
+    setInnerWidth(s.innerWidth); setInnerHeight(s.innerHeight);
+    setStampOffsetX(s.stampOffsetX ?? 0); setStampOffsetY(s.stampOffsetY ?? 0);
+    setTimeout(() => { restoringHistoryRef.current = false; }, 0);
+  };
+  const undo = () => {
+    if (historyIndexRef.current <= 0) return;
+    historyIndexRef.current -= 1;
+    setHistoryIndex(historyIndexRef.current);
+    applyHistorySnapshot(historyRef.current[historyIndexRef.current]);
+  };
+  const redo = () => {
+    if (historyIndexRef.current >= historyRef.current.length - 1) return;
+    historyIndexRef.current += 1;
+    setHistoryIndex(historyIndexRef.current);
+    applyHistorySnapshot(historyRef.current[historyIndexRef.current]);
+  };
 
   const assetIds = useMemo(() => layers.filter(l => l.enabled && l.type === 'image' && l.assetId).map(l => l.assetId as string), [layers]);
 
@@ -272,7 +366,7 @@ export default function StampDesignerPage() {
       if (l.type !== 'curved-text' || !l.autoFit || !l.content) return l;
       const optimal = fitCurvedTextToArc(
         l.content, l.fontSize, l.letterSpacing, l.fontFamily, l.fontWeight,
-        l.curveRadius ?? 225, l.startAngle ?? -150, l.endAngle ?? -30,
+        l.curveRadius ?? 225, l.startAngle ?? -150, l.endAngle ?? -30, l.curveRadiusY,
       );
       if (optimal !== l.fontSize) { changed = true; return { ...l, fontSize: optimal }; }
       return l;
@@ -348,30 +442,62 @@ export default function StampDesignerPage() {
     const textHeight = isVertical
       ? Math.max(28, Math.max(1, text.length) * layer.fontSize * 1.3 + layer.fontSize * 0.2)
       : Math.max(28, layer.fontSize * 1.6);
+    if (isCurved) {
+      const rx = layer.curveRadius ?? 225;
+      const ry = layer.curveRadiusY ?? rx;
+      return arcBounds(
+        layer.curveCenterX ?? CENTER, layer.curveCenterY ?? CENTER,
+        rx, ry, layer.startAngle ?? -150, layer.endAngle ?? -30, layer.fontSize,
+      );
+    }
     const width = isShape
       ? (isCircle ? shapeSize : (layer.width ?? shapeSize))
       : layer.type === 'image'
         ? (layer.width ?? 130)
-        : isCurved ? (layer.curveRadius ?? 225) * 2
-          : textWidth;
+        : textWidth;
     const height = isShape
       ? (isCircle ? shapeSize : (layer.height ?? shapeSize))
       : layer.type === 'image'
         ? (layer.height ?? 130)
-        : isCurved ? (layer.curveRadius ?? 225) * 2
-          : textHeight;
-    return {
-      x: isCurved ? (layer.curveCenterX ?? CANVAS / 2) : layer.x,
-      y: isCurved ? (layer.curveCenterY ?? CANVAS / 2) : layer.y,
-      width, height,
-    };
+        : textHeight;
+    return { x: layer.x, y: layer.y, width, height };
   };
+
+  const editableLayer = (layer: LayerDraft) =>
+    layer.type === 'curved-text' || layer.type === 'text' || (layer.type === 'shape' && layer.shape === 'textbox') || layer.type === 'date' || layer.type === 'verification-marker';
 
   const beginLayerInteraction = (layer: LayerDraft, handle: ResizeHandle | null, e: React.PointerEvent) => {
     if (busy) return;
     e.preventDefault();
     e.stopPropagation();
+    if (moveStampMode || e.shiftKey) {
+      const el = previewRef.current;
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        stampDragRef.current = {
+          startX: (e.clientX - rect.left) * CANVAS / rect.width,
+          startY: (e.clientY - rect.top) * CANVAS / rect.height,
+          ox: stampOffsetX, oy: stampOffsetY,
+        };
+        isDragging.current = true;
+        setDragging(true);
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      }
+      setEditingId(null);
+      return;
+    }
     setSelectedId(layer.id);
+    if (editingId && editingId !== layer.id) setEditingId(null);
+    if (!handle && editableLayer(layer)) {
+      const now = Date.now();
+      const prev = lastPointerDownRef.current;
+      if (prev && prev.id === layer.id && now - prev.time < 350) {
+        lastPointerDownRef.current = null;
+        setEditingId(layer.id);
+        return;
+      }
+      lastPointerDownRef.current = { id: layer.id, time: now };
+    }
     const bounds = getLayerBounds(layer);
     interactionRef.current = { id: layer.id, handle, startX: e.clientX, startY: e.clientY, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, fontSize: layer.fontSize };
     setDragging(!handle);
@@ -416,11 +542,12 @@ export default function StampDesignerPage() {
       } else if (layer.type === 'image') {
         updateLayer(layer.id, { x: clamp(centerX), y: clamp(centerY), width: Math.round(nextWidth), height: Math.round(nextHeight) });
       } else if (layer.type === 'curved-text') {
-        updateLayer(layer.id, {
-          curveCenterX: clamp(centerX), curveCenterY: clamp(centerY),
-          curveRadius: Math.round(Math.max(20, (layer.curveRadius ?? 225) * scale)),
-          fontSize: Math.max(8, Math.round(interaction.fontSize * scale)),
-        });
+        const rx = layer.curveRadius ?? 225;
+        const ry = layer.curveRadiusY ?? rx;
+        const patch: Partial<LayerDraft> = {};
+        if (horizontal) patch.curveRadius = Math.round(Math.max(20, rx * ratioX));
+        if (vertical) patch.curveRadiusY = Math.round(Math.max(20, ry * ratioY));
+        updateLayer(layer.id, patch);
       } else {
         updateLayer(layer.id, { x: clamp(centerX), y: clamp(centerY), fontSize: Math.max(8, Math.round(interaction.fontSize * scale)) });
       }
@@ -450,9 +577,21 @@ export default function StampDesignerPage() {
   }, []);
 
   const handlePreviewMouseDown = useCallback((e: React.PointerEvent) => {
-    if (!selectedId || busy) return;
+    if (busy) return;
     e.preventDefault();
+    if (editingId) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      setEditingId(null);
+    }
     const coords = getCanvasCoords(e);
+    if (moveStampMode || e.shiftKey) {
+      stampDragRef.current = { startX: coords.cx, startY: coords.cy, ox: stampOffsetX, oy: stampOffsetY };
+      isDragging.current = true;
+      setDragging(true);
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      return;
+    }
+    if (!selectedId) return;
     const layer = layers.find(l => l.id === selectedId);
     if (!layer) return;
     const bounds = getLayerBounds(layer);
@@ -460,21 +599,34 @@ export default function StampDesignerPage() {
     setDragging(true);
     dragStart.current = { x: coords.cx, y: coords.cy, layerX: bounds.x, layerY: bounds.y, curved: layer.type === 'curved-text' };
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-  }, [selectedId, layers, busy, getCanvasCoords]);
+  }, [selectedId, layers, busy, getCanvasCoords, moveStampMode, stampOffsetX, stampOffsetY, editingId]);
 
   const handlePreviewMouseMove = useCallback((e: React.PointerEvent) => {
-    if (!isDragging.current || !selectedId) return;
+    if (!isDragging.current) return;
     const coords = getCanvasCoords(e);
+    const stampDrag = stampDragRef.current;
+    if (stampDrag) {
+      const halfW = shapeType === 'circle' ? outerRadius : shapeWidth / 2;
+      const halfH = shapeType === 'circle' ? outerRadius : shapeHeight / 2;
+      const maxX = Math.max(0, CENTER - halfW - 8);
+      const maxY = Math.max(0, CENTER - halfH - 8);
+      const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, Math.round(value)));
+      setStampOffsetX(clamp(stampDrag.ox + coords.cx - stampDrag.startX, maxX));
+      setStampOffsetY(clamp(stampDrag.oy + coords.cy - stampDrag.startY, maxY));
+      return;
+    }
+    if (!selectedId) return;
     const dx = coords.cx - dragStart.current.x;
     const dy = coords.cy - dragStart.current.y;
     const newX = Math.max(0, Math.min(CANVAS, Math.round(dragStart.current.layerX + dx)));
     const newY = Math.max(0, Math.min(CANVAS, Math.round(dragStart.current.layerY + dy)));
     if (dragStart.current.curved) updateLayer(selectedId, { curveCenterX: newX, curveCenterY: newY });
     else updateLayer(selectedId, { x: newX, y: newY });
-  }, [selectedId, getCanvasCoords]);
+  }, [selectedId, getCanvasCoords, shapeType, outerRadius, shapeWidth, shapeHeight]);
 
   const handlePreviewMouseUp = useCallback(() => {
     isDragging.current = false;
+    stampDragRef.current = null;
     isResizing.current = false;
     resizeHandleRef.current = '';
     setDragging(false);
@@ -519,7 +671,7 @@ export default function StampDesignerPage() {
         if (isInner) {
           setInnerRingRadius(Math.round(clamp(resizeStart.current.innerVal + radialDelta, 40, outerRadius - 10)));
         } else {
-          const clamped = Math.round(clamp(resizeStart.current.w / 2 + radialDelta, 80, 290));
+          const clamped = Math.round(clamp(resizeStart.current.w / 2 + radialDelta, 80, 380));
           setOuterRadius(clamped);
           setShapeWidth(clamped * 2);
           setShapeHeight(clamped * 2);
@@ -530,8 +682,8 @@ export default function StampDesignerPage() {
         if (horizontal) setInnerWidth(clampW(resizeStart.current.iw + horizontalDelta * 2));
         if (vertical) setInnerHeight(clampH(resizeStart.current.ih + verticalDelta * 2));
       } else {
-        if (horizontal) setShapeWidth(Math.round(clamp(resizeStart.current.w + horizontalDelta * 2, 100, 580) / 2) * 2);
-        if (vertical) setShapeHeight(Math.round(clamp(resizeStart.current.h + verticalDelta * 2, 100, 580) / 2) * 2);
+        if (horizontal) setShapeWidth(Math.round(clamp(resizeStart.current.w + horizontalDelta * 2, 100, 760) / 2) * 2);
+        if (vertical) setShapeHeight(Math.round(clamp(resizeStart.current.h + verticalDelta * 2, 100, 760) / 2) * 2);
       }
     };
     const onUp = () => { isResizing.current = false; resizeHandleRef.current = ''; };
@@ -548,7 +700,19 @@ export default function StampDesignerPage() {
   // ── Keyboard nudge ──
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (!selectedId || (e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return;
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo(); else undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if (!selectedId) return;
       const step = e.shiftKey ? 10 : 1;
       const layer = layers.find(l => l.id === selectedId);
       if (!layer) return;
@@ -669,6 +833,8 @@ export default function StampDesignerPage() {
   const renderLayerOverlay = (layer: LayerDraft) => {
     if (!layer.enabled) return null;
     const bounds = getLayerBounds(layer);
+    const selectedHere = selectedId === layer.id;
+    const borderOnly = layer.type === 'shape' && layer.fill === 'none';
     const handleStyles: Record<ResizeHandle, React.CSSProperties> = {
       n: { left: '50%', top: 0, cursor: 'ns-resize' }, ne: { right: 0, top: 0, cursor: 'nesw-resize' },
       e: { right: 0, top: '50%', cursor: 'ew-resize' }, se: { right: 0, bottom: 0, cursor: 'nwse-resize' },
@@ -678,14 +844,61 @@ export default function StampDesignerPage() {
     return (
       <div
         key={`overlay-${layer.id}`}
-        className={`absolute border ${selectedId === layer.id ? 'border-blue-500' : 'border-transparent hover:border-blue-300'}`}
-        style={{ left: `${((bounds.x - bounds.width / 2) / CANVAS) * 100}%`, top: `${((bounds.y - bounds.height / 2) / CANVAS) * 100}%`, width: `${(bounds.width / CANVAS) * 100}%`, height: `${(bounds.height / CANVAS) * 100}%`, touchAction: 'none', zIndex: selectedId === layer.id ? 500 : Math.max(0, layer.zIndex) }}
+        className={`absolute border ${borderOnly ? 'pointer-events-none border-transparent' : selectedHere ? 'border-blue-500' : 'border-transparent hover:border-blue-300'}`}
+        style={{ left: `${((bounds.x - bounds.width / 2 + stampOffsetX) / CANVAS) * 100}%`, top: `${((bounds.y - bounds.height / 2 + stampOffsetY) / CANVAS) * 100}%`, width: `${(bounds.width / CANVAS) * 100}%`, height: `${(bounds.height / CANVAS) * 100}%`, touchAction: 'none', zIndex: selectedHere ? 500 : Math.max(0, layer.zIndex) }}
         onPointerDown={e => beginLayerInteraction(layer, null, e)}
       >
-        {selectedId === layer.id && (Object.keys(handleStyles) as ResizeHandle[]).map(handle => (
-          <span key={handle} onPointerDown={e => beginLayerInteraction(layer, handle, e)} className="absolute block h-4 w-4 -translate-x-1/2 -translate-y-1/2 touch-none rounded-md border-2 border-blue-600 bg-white shadow-sm sm:h-3 sm:w-3 sm:rounded-sm" style={handleStyles[handle]} />
+        {borderOnly && (
+          <div
+            className={`pointer-events-auto absolute inset-0 border-4 ${selectedHere ? 'border-blue-500' : 'border-transparent hover:border-blue-300'}`}
+            onPointerDown={e => beginLayerInteraction(layer, null, e)}
+          />
+        )}
+        {selectedHere && (Object.keys(handleStyles) as ResizeHandle[]).map(handle => (
+          <span key={handle} onPointerDown={e => beginLayerInteraction(layer, handle, e)} className="pointer-events-auto absolute block h-4 w-4 -translate-x-1/2 -translate-y-1/2 touch-none rounded-md border-2 border-blue-600 bg-white shadow-sm sm:h-3 sm:w-3 sm:rounded-sm" style={handleStyles[handle]} />
         ))}
       </div>
+    );
+  };
+
+  const renderInlineEditor = (layer: LayerDraft) => {
+    if (editingId !== layer.id || !layer.enabled) return null;
+    const bounds = getLayerBounds(layer);
+    const isLabelField = layer.type === 'date' || layer.type === 'verification-marker';
+    const value = isLabelField ? (layer.label || '') : (layer.content || '');
+    const commit = (next: string) => updateLayer(layer.id, isLabelField ? { label: next } : { content: next });
+    const isBox = layer.type === 'shape' && layer.shape === 'textbox';
+    return (
+      <textarea
+        key={`editor-${layer.id}`}
+        autoFocus
+        value={value}
+        onChange={e => commit(e.target.value)}
+        onFocus={e => e.currentTarget.select()}
+        onBlur={() => setEditingId(null)}
+        onKeyDown={e => {
+          e.stopPropagation();
+          if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey && !isBox)) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        onPointerDown={e => e.stopPropagation()}
+        className="absolute z-[1200] resize-none rounded border-2 border-blue-500 bg-white/95 p-1 text-gray-900 shadow-lg outline-none"
+        style={{
+          left: `${((bounds.x - bounds.width / 2 + stampOffsetX) / CANVAS) * 100}%`,
+          top: `${((bounds.y - bounds.height / 2 + stampOffsetY) / CANVAS) * 100}%`,
+          width: `${Math.max(8, (bounds.width / CANVAS) * 100)}%`,
+          height: `${Math.max(5, (bounds.height / CANVAS) * 100)}%`,
+          minWidth: 90,
+          minHeight: 32,
+          fontSize: `${Math.max(10, layer.fontSize * zoom)}px`,
+          fontFamily: layer.fontFamily,
+          fontWeight: layer.fontWeight as React.CSSProperties['fontWeight'],
+          lineHeight: isBox ? 1.2 : 1.4,
+          textAlign: layer.type === 'curved-text' || isBox ? 'center' : 'left',
+        }}
+      />
     );
   };
 
@@ -693,8 +906,13 @@ export default function StampDesignerPage() {
     if (!cfg || !Array.isArray(cfg.layers)) { notify('err', 'Template has no layer config'); return; }
     const shape = cfg.shape || {};
     const effects = cfg.effects || {};
+    const originalCanvas = Number(cfg.canvas?.width) || 600;
+    const legacyShift = originalCanvas < CANVAS ? (CANVAS - originalCanvas) / 2 : 0;
     setName(tplName);
     setShapeType((shape.type || 'circle') as ShapeType);
+    setStampOffsetX(shape.offsetX ?? 0);
+    setStampOffsetY(shape.offsetY ?? 0);
+    setEditingId(null);
     setBorderColor(shape.borderColor || '#123456');
     setBorderWidth(shape.borderWidth ?? 7);
     setBorderCount(shape.borderCount ?? 2);
@@ -715,19 +933,24 @@ export default function StampDesignerPage() {
     setWatermarkText(effects.watermarkText || '');
     setLayers(cfg.layers.map((l: any): LayerDraft => ({
       id: l.id || uid(), type: l.type, name: l.name || l.type, enabled: true,
-      content: l.content, x: l.x ?? 300, y: l.y ?? 300, rotation: l.rotation ?? 0,
+      content: l.content ?? l.text, x: (l.x ?? (legacyShift ? 300 : CENTER)) + legacyShift, y: (l.y ?? (legacyShift ? 300 : CENTER)) + legacyShift, rotation: l.rotation ?? 0,
       opacity: l.opacity ?? 1, zIndex: l.zIndex ?? 10,
       fontFamily: l.fontFamily || 'serif', fontSize: l.fontSize ?? 14,
       fontWeight: l.fontWeight || 'normal', letterSpacing: l.letterSpacing ?? 0,
       color: l.color || '#123456',
-      curveRadius: l.curve?.radius, startAngle: l.curve?.startAngle, endAngle: l.curve?.endAngle,
-      curveCenterX: l.curve?.centerX, curveCenterY: l.curve?.centerY,
+      curveRadius: l.curve?.radius, curveRadiusY: l.curve?.radiusY, startAngle: l.curve?.startAngle, endAngle: l.curve?.endAngle,
+      curveCenterX: l.curve?.centerX != null ? l.curve.centerX + legacyShift : undefined,
+      curveCenterY: l.curve?.centerY != null ? l.curve.centerY + legacyShift : undefined,
       separator: l.separator || undefined,
       direction: l.direction || undefined,
       assetId: l.assetId || '', width: l.width ?? 130, height: l.height ?? 130,
       showTime: l.showTime, label: l.label ?? l.text,
     })));
     setSelectedId(null);
+    setEditingId(null);
+    historyRef.current = [];
+    historyIndexRef.current = 0;
+    setHistoryIndex(0);
     notify('ok', `Loaded "${tplName}" into the designer`);
   };
 
@@ -788,6 +1011,8 @@ export default function StampDesignerPage() {
           {editingId && (
             <span className="px-2 py-1 text-[11px] font-medium bg-blue-50 text-blue-700 rounded-lg border border-blue-100">Editing saved template</span>
           )}
+          <button type="button" onClick={undo} disabled={historyIndex <= 0} title="Undo (Ctrl+Z)" className="px-2.5 py-2 rounded-lg border border-gray-300 text-xs font-medium hover:bg-gray-50 disabled:opacity-40">↶ Undo</button>
+          <button type="button" onClick={redo} disabled={historyIndex >= historyRef.current.length - 1} title="Redo (Ctrl+Y)" className="px-2.5 py-2 rounded-lg border border-gray-300 text-xs font-medium hover:bg-gray-50 disabled:opacity-40">↷ Redo</button>
           <button disabled={busy} onClick={() => saveTemplate(false)} className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium hover:bg-gray-50 disabled:opacity-50">{editingId ? 'Update Draft' : 'Save New Draft'}</button>
           <button disabled={busy} onClick={() => saveTemplate(true)} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50">{editingId ? 'Update & Publish' : 'Create & Publish'}</button>
           <button disabled={busy} onClick={() => saveAsNewTemplate(false)} className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50">Save As New</button>
@@ -864,6 +1089,7 @@ export default function StampDesignerPage() {
                 setInnerWidth(440);
                 setInnerHeight(280);
                 setLayers(rectangularStampLayers());
+                setStampOffsetX(0); setStampOffsetY(0);
                 setSelectedId(null);
                 notify('ok', 'Loaded rectangular stamp preset');
               }}
@@ -886,6 +1112,7 @@ export default function StampDesignerPage() {
                 setInnerWidth(390);
                 setInnerHeight(390);
                 setLayers(squareStampLayers());
+                setStampOffsetX(0); setStampOffsetY(0);
                 setSelectedId(null);
                 notify('ok', 'Loaded square stamp preset');
               }}
@@ -908,6 +1135,7 @@ export default function StampDesignerPage() {
                 setInnerWidth(460);
                 setInnerHeight(300);
                 setLayers(ovalStampLayers());
+                setStampOffsetX(0); setStampOffsetY(0);
                 setSelectedId(null);
                 notify('ok', 'Loaded oval stamp preset');
               }}
@@ -920,12 +1148,23 @@ export default function StampDesignerPage() {
 
           {/* ── Shape sizing ── */}
           <section className="bg-white rounded-xl border p-4 space-y-3">
-            <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Shape Size</h2>
+            <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Shape Size & Position</h2>
+            <div className="rounded-lg bg-blue-50/70 border border-blue-100 p-2.5 space-y-2">
+              <label className="flex items-center gap-2 text-xs font-medium text-blue-900">
+                <input type="checkbox" checked={moveStampMode} onChange={e => setMoveStampMode(e.target.checked)} />
+                Move whole stamp (or hold Shift and drag canvas)
+              </label>
+              <div className="grid grid-cols-2 gap-2 text-xs text-gray-600">
+                <label>Offset X<input type="number" min={-300} max={300} value={stampOffsetX} onChange={e => setStampOffsetX(parseInt(e.target.value) || 0)} className="mt-1 w-full border rounded px-2 py-1" /></label>
+                <label>Offset Y<input type="number" min={-300} max={300} value={stampOffsetY} onChange={e => setStampOffsetY(parseInt(e.target.value) || 0)} className="mt-1 w-full border rounded px-2 py-1" /></label>
+              </div>
+              <button type="button" onClick={() => { setStampOffsetX(0); setStampOffsetY(0); }} className="text-[10px] px-2 py-0.5 border rounded bg-white hover:bg-gray-50">Centre stamp</button>
+            </div>
             {shapeType === 'circle' ? (
               <>
                 <label className="block text-xs font-medium text-gray-600">Outer radius
                   <div className="flex items-center gap-2 mt-1">
-                    <input type="range" min={80} max={290} step={1} value={outerRadius}
+                    <input type="range" min={80} max={380} step={1} value={outerRadius}
                       onChange={e => { const v = parseInt(e.target.value); setOuterRadius(v); setShapeWidth(v * 2); setShapeHeight(v * 2); }}
                       className="flex-1" />
                     <span className="text-xs text-gray-500 w-10 text-right">{outerRadius}</span>
@@ -944,7 +1183,7 @@ export default function StampDesignerPage() {
               <>
                 <label className="block text-xs font-medium text-gray-600">Width
                   <div className="flex items-center gap-2 mt-1">
-                    <input type="range" min={100} max={580} step={2} value={shapeWidth}
+                    <input type="range" min={100} max={760} step={2} value={shapeWidth}
                       onChange={e => setShapeWidth(parseInt(e.target.value))}
                       className="flex-1" />
                     <span className="text-xs text-gray-500 w-10 text-right">{shapeWidth}</span>
@@ -952,7 +1191,7 @@ export default function StampDesignerPage() {
                 </label>
                 <label className="block text-xs font-medium text-gray-600">Height
                   <div className="flex items-center gap-2 mt-1">
-                    <input type="range" min={100} max={580} step={2} value={shapeHeight}
+                    <input type="range" min={100} max={760} step={2} value={shapeHeight}
                       onChange={e => setShapeHeight(parseInt(e.target.value))}
                       className="flex-1" />
                     <span className="text-xs text-gray-500 w-10 text-right">{shapeHeight}</span>
@@ -1015,21 +1254,21 @@ export default function StampDesignerPage() {
                     <div className="absolute right-0 top-full mt-1 z-30 bg-white border rounded-lg shadow-lg whitespace-nowrap">
                       <button onClick={() => {
                         const id = uid();
-                        const newLayer: LayerDraft = { id, type: 'text', name: 'Custom text', enabled: true, content: 'CUSTOM TEXT', x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 20, fontWeight: 'bold', letterSpacing: 2, color: '#123456', direction: 'horizontal' };
+                        const newLayer: LayerDraft = { id, type: 'text', name: 'Custom text', enabled: true, content: 'CUSTOM TEXT', x: CENTER, y: CENTER, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 20, fontWeight: 'bold', letterSpacing: 2, color: '#123456', direction: 'horizontal' };
                         setLayers(prev => [...prev, newLayer]);
                         setSelectedId(id);
                         setAddMenu(null);
                       }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50 rounded-t-lg">Horizontal</button>
                       <button onClick={() => {
                         const id = uid();
-                        const newLayer: LayerDraft = { id, type: 'text', name: 'Vertical text', enabled: true, content: 'VERTICAL', x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 20, fontWeight: 'bold', letterSpacing: 2, color: '#123456', direction: 'vertical' };
+                        const newLayer: LayerDraft = { id, type: 'text', name: 'Vertical text', enabled: true, content: 'VERTICAL', x: CENTER, y: CENTER, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 20, fontWeight: 'bold', letterSpacing: 2, color: '#123456', direction: 'vertical' };
                         setLayers(prev => [...prev, newLayer]);
                         setSelectedId(id);
                         setAddMenu(null);
                       }} className="block w-full text-left px-3 py-2 text-xs hover:bg-gray-50">Vertical</button>
                       <button onClick={() => {
                         const id = uid();
-                        const newLayer: LayerDraft = { id, type: 'curved-text', name: 'Curved text', enabled: true, content: 'CURVED TEXT', x: 300, y: 120, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 28, fontWeight: 'bold', letterSpacing: 2, color: '#123456', curveRadius: 200, startAngle: -150, endAngle: -30 };
+                        const newLayer: LayerDraft = { id, type: 'curved-text', name: 'Curved text', enabled: true, content: 'CURVED TEXT', x: CENTER, y: CENTER, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 28, fontWeight: 'bold', letterSpacing: 2, color: '#123456', curveRadius: 200, curveRadiusY: 160, startAngle: -150, endAngle: -30 };
                         setLayers(prev => [...prev, newLayer]);
                         setSelectedId(id);
                         setAddMenu(null);
@@ -1044,7 +1283,8 @@ export default function StampDesignerPage() {
                       {SHAPE_OPTIONS.map(opt => (
                         <button key={opt.value} onClick={() => {
                           const id = uid();
-                          const newLayer: LayerDraft = { id, type: 'shape', name: opt.label, enabled: true, x: 300, y: 300, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'serif', fontSize: 12, fontWeight: 'normal', letterSpacing: 0, color: '#123456', shape: opt.value, size: 120, fill: '#1e3a5f', stroke: undefined, strokeWidth: 0, innerRatio: opt.value === 'star' || opt.value.startsWith('star') ? 0.5 : undefined };
+                          const isBox = opt.value === 'textbox';
+                          const newLayer: LayerDraft = { id, type: 'shape', name: opt.label, enabled: true, content: isBox ? 'Type here…' : undefined, x: CENTER, y: CENTER, rotation: 0, opacity: 1, zIndex: 40 + layers.length, fontFamily: 'sans-serif', fontSize: isBox ? 22 : 12, fontWeight: isBox ? 'bold' : 'normal', letterSpacing: 0, color: '#123456', shape: opt.value, size: 120, width: isBox ? 300 : undefined, height: isBox ? 90 : undefined, fill: isBox ? 'none' : '#1e3a5f', stroke: isBox ? '#1e3a5f' : undefined, strokeWidth: isBox ? 2 : 0, rx: isBox ? 6 : undefined, innerRatio: opt.value === 'star' || opt.value.startsWith('star') ? 0.5 : undefined };
                           setLayers(prev => [...prev, newLayer]);
                           setSelectedId(id);
                           setAddMenu(null);
@@ -1084,8 +1324,9 @@ export default function StampDesignerPage() {
                   )}
                   {selected.type === 'curved-text' && (
                     <>
-                      <div className="grid grid-cols-3 gap-2">
-                        <label className="text-xs text-gray-600">Radius<input type="number" value={selected.curveRadius ?? 225} onChange={e => updateLayer(selected.id, { curveRadius: parseInt(e.target.value) })} className="mt-1 w-full border rounded px-2 py-1 text-sm" /></label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-xs text-gray-600">Radius X<input type="number" value={selected.curveRadius ?? 225} onChange={e => updateLayer(selected.id, { curveRadius: Math.max(20, parseInt(e.target.value) || 20) })} className="mt-1 w-full border rounded px-2 py-1 text-sm" /></label>
+                        <label className="text-xs text-gray-600">Radius Y<input type="number" value={selected.curveRadiusY ?? selected.curveRadius ?? 225} onChange={e => updateLayer(selected.id, { curveRadiusY: Math.max(20, parseInt(e.target.value) || 20) })} className="mt-1 w-full border rounded px-2 py-1 text-sm" /></label>
                         <label className="text-xs text-gray-600">Start°<input type="number" value={selected.startAngle ?? -150} onChange={e => updateLayer(selected.id, { startAngle: parseInt(e.target.value) })} className="mt-1 w-full border rounded px-2 py-1 text-sm" /></label>
                         <label className="text-xs text-gray-600">End°<input type="number" value={selected.endAngle ?? -30} onChange={e => updateLayer(selected.id, { endAngle: parseInt(e.target.value) })} className="mt-1 w-full border rounded px-2 py-1 text-sm" /></label>
                       </div>
@@ -1101,7 +1342,7 @@ export default function StampDesignerPage() {
                             const optimal = fitCurvedTextToArc(
                               selected.content, selected.fontSize, selected.letterSpacing,
                               selected.fontFamily, selected.fontWeight,
-                              selected.curveRadius ?? 225, selected.startAngle ?? -150, selected.endAngle ?? -30,
+                              selected.curveRadius ?? 225, selected.startAngle ?? -150, selected.endAngle ?? -30, selected.curveRadiusY,
                             );
                             updateLayer(selected.id, { fontSize: optimal, autoFit: true });
                           }}
@@ -1126,17 +1367,26 @@ export default function StampDesignerPage() {
                       {SHAPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
                   </label>
+                  {selected.shape === 'textbox' && (
+                    <label className="block text-xs font-medium text-gray-600">Text box content
+                      <textarea value={selected.content || ''} onChange={e => updateLayer(selected.id, { content: e.target.value })} rows={2} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" placeholder="Type text here…" />
+                    </label>
+                  )}
                   <div className="grid grid-cols-2 gap-2 text-xs text-gray-600">
                     <label>Size<input type="number" min={20} max={400} value={selected.size ?? 120} onChange={e => updateLayer(selected.id, { size: parseInt(e.target.value) || 20 })} className="mt-1 w-full border rounded px-2 py-1" /></label>
                     <div className="grid grid-cols-2 gap-1">
                       <label>W<input type="number" min={10} max={400} value={selected.width ?? ''} onChange={e => updateLayer(selected.id, { width: e.target.value ? parseInt(e.target.value) : undefined })} className="mt-1 w-full border rounded px-2 py-1" placeholder="auto" /></label>
                       <label>H<input type="number" min={10} max={400} value={selected.height ?? ''} onChange={e => updateLayer(selected.id, { height: e.target.value ? parseInt(e.target.value) : undefined })} className="mt-1 w-full border rounded px-2 py-1" placeholder="auto" /></label>
                     </div>
-                    <label>Ink fill<input type="color" value={selected.fill || '#1e3a5f'} onChange={e => updateLayer(selected.id, { fill: e.target.value })} className="mt-1 w-full h-8 rounded cursor-pointer" /></label>
-                    <label>Stroke colour<input type="color" value={selected.stroke || '#1e3a5f'} onChange={e => updateLayer(selected.id, { stroke: e.target.value })} className="mt-1 w-full h-8 rounded cursor-pointer" /></label>
-                    <label>Stroke width<input type="number" min={0} max={12} step={0.5} value={selected.strokeWidth ?? 0} onChange={e => updateLayer(selected.id, { strokeWidth: parseFloat(e.target.value) })} className="mt-1 w-full border rounded px-2 py-1" /></label>
-                    <label>Corner radius<input type="number" min={0} max={80} value={selected.rx ?? 0} onChange={e => updateLayer(selected.id, { rx: parseInt(e.target.value) })} className="mt-1 w-full border rounded px-2 py-1" /></label>
+                    <label>Fill colour<input type="color" disabled={selected.fill === 'none'} value={selected.fill && selected.fill !== 'none' ? selected.fill : '#1e3a5f'} onChange={e => updateLayer(selected.id, { fill: e.target.value })} className="mt-1 w-full h-8 rounded cursor-pointer disabled:opacity-40" /></label>
+                    <label>Outline colour<input type="color" value={selected.stroke || '#1e3a5f'} onChange={e => updateLayer(selected.id, { stroke: e.target.value, strokeWidth: selected.strokeWidth || 2 })} className="mt-1 w-full h-8 rounded cursor-pointer" /></label>
+                    <label>Outline width<input type="number" min={0} max={12} step={0.5} value={selected.strokeWidth ?? 0} onChange={e => updateLayer(selected.id, { strokeWidth: parseFloat(e.target.value) || 0, stroke: selected.stroke || '#1e3a5f' })} className="mt-1 w-full border rounded px-2 py-1" /></label>
+                    <label>Corner radius<input type="number" min={0} max={80} value={selected.rx ?? 0} onChange={e => updateLayer(selected.id, { rx: parseInt(e.target.value) || 0 })} className="mt-1 w-full border rounded px-2 py-1" /></label>
                   </div>
+                  <label className="flex items-center gap-2 text-xs text-gray-600">
+                    <input type="checkbox" checked={selected.fill === 'none'} onChange={e => updateLayer(selected.id, { fill: e.target.checked ? 'none' : '#1e3a5f', strokeWidth: e.target.checked ? (selected.strokeWidth || 2) : selected.strokeWidth })} />
+                    No fill (outline only — lets elements underneath stay editable)
+                  </label>
                   {(selected.shape === 'star' || (selected.shape && selected.shape.startsWith('star'))) && (
                     <label className="block text-xs font-medium text-gray-600">Star inner ratio (spikiness)
                       <input type="range" min={0.2} max={1} step={0.05} value={selected.innerRatio ?? 0.5} onChange={e => updateLayer(selected.id, { innerRatio: parseFloat(e.target.value) })} className="mt-1 w-full" />
@@ -1158,8 +1408,8 @@ export default function StampDesignerPage() {
 
               {/* Position & alignment */}
               <div className="grid grid-cols-2 gap-2 text-xs text-gray-600">
-                <label>X<input type="number" value={selected.x} onChange={e => updateLayer(selected.id, { x: parseInt(e.target.value) })} className="mt-1 w-full border rounded px-2 py-1" /></label>
-                <label>Y<input type="number" value={selected.y} onChange={e => updateLayer(selected.id, { y: parseInt(e.target.value) })} className="mt-1 w-full border rounded px-2 py-1" /></label>
+                <label>X<input type="number" value={selected.type === 'curved-text' ? (selected.curveCenterX ?? CENTER) : selected.x} onChange={e => updateLayer(selected.id, selected.type === 'curved-text' ? { curveCenterX: parseInt(e.target.value) || 0 } : { x: parseInt(e.target.value) || 0 })} className="mt-1 w-full border rounded px-2 py-1" /></label>
+                <label>Y<input type="number" value={selected.type === 'curved-text' ? (selected.curveCenterY ?? CENTER) : selected.y} onChange={e => updateLayer(selected.id, selected.type === 'curved-text' ? { curveCenterY: parseInt(e.target.value) || 0 } : { y: parseInt(e.target.value) || 0 })} className="mt-1 w-full border rounded px-2 py-1" /></label>
               </div>
               <div className="flex gap-1 flex-wrap">
                 <button onClick={() => alignLayer('cx')} className="px-2 py-1 text-[10px] border rounded hover:bg-gray-50" title="Center horizontally">⇔ Center</button>
@@ -1204,7 +1454,7 @@ export default function StampDesignerPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="font-semibold text-sm text-gray-700 uppercase tracking-wide">Live Preview</h2>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-gray-400">Tap to select · Drag to move · Handles resize · Arrows nudge (Shift = 10px)</span>
+                <span className="text-[11px] text-gray-400">Tap to select · Drag to move · Handles resize · Double-click text to edit · Shift+drag or Move stamp mode repositions whole stamp</span>
                 <span className="text-[11px] px-2 py-0.5 bg-green-50 text-green-700 rounded-full">engine-rendered</span>
               </div>
             </div>
@@ -1239,30 +1489,35 @@ export default function StampDesignerPage() {
                      dangerouslySetInnerHTML={{ __html: svg || '<span style="color:#9ca3af;font-size:13px">Rendering…</span>' }}
                    />
                    <div className="absolute inset-0">{[...layers].sort((a, b) => a.zIndex - b.zIndex).map(renderLayerOverlay)}</div>
+                   {layers.map(renderInlineEditor)}
                    {(() => {
                 const isCircle = shapeType === 'circle';
+                const cx = CENTER + stampOffsetX;
+                const cy = CENTER + stampOffsetY;
+                const cxp = (cx / CANVAS) * 100;
+                const cyp = (cy / CANVAS) * 100;
                 const oR = isCircle ? outerRadius : shapeWidth / 2;
                 const oRB = isCircle ? outerRadius : shapeHeight / 2;
-                const oL = ((300 - oR) / 600) * 100;
-                const oT = ((300 - oRB) / 600) * 100;
-                const oRr = ((300 + oR) / 600) * 100;
-                const oB = ((300 + oRB) / 600) * 100;
+                const oL = ((cx - oR) / CANVAS) * 100;
+                const oT = ((cy - oRB) / CANVAS) * 100;
+                const oRr = ((cx + oR) / CANVAS) * 100;
+                const oB = ((cy + oRB) / CANVAS) * 100;
                 const iRad = isCircle ? innerRingRadius : 0;
                 const iInset = isCircle ? 0 : innerInset;
                 const iHalfW = isCircle ? iRad : shapeType === 'rectangle' || shapeType === 'square' || shapeType === 'oval' ? innerWidth / 2 : shapeWidth / 2 - iInset;
                 const iHalfH = isCircle ? iRad : shapeType === 'rectangle' || shapeType === 'square' || shapeType === 'oval' ? innerHeight / 2 : shapeHeight / 2 - iInset;
-                const iL = ((300 - (isCircle ? iRad : iHalfW)) / 600) * 100;
-                const iT = ((300 - (isCircle ? iRad : iHalfH)) / 600) * 100;
-                const iRr = ((300 + (isCircle ? iRad : iHalfW)) / 600) * 100;
-                const iB = ((300 + (isCircle ? iRad : iHalfH)) / 600) * 100;
+                const iL = ((cx - (isCircle ? iRad : iHalfW)) / CANVAS) * 100;
+                const iT = ((cy - (isCircle ? iRad : iHalfH)) / CANVAS) * 100;
+                const iRr = ((cx + (isCircle ? iRad : iHalfW)) / CANVAS) * 100;
+                const iB = ((cy + (isCircle ? iRad : iHalfH)) / CANVAS) * 100;
                 const showInner = isCircle ? innerRing : true;
                 return (
                   <>
                     {/* Outer handles (blue) */}
-                    <div onPointerDown={e => handleResizeStart('left', e)} className="absolute touch-none cursor-ew-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ left: `${oL}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 14, height: 44 }} />
-                    <div onPointerDown={e => handleResizeStart('right', e)} className="absolute touch-none cursor-ew-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ left: `${oRr}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 14, height: 44 }} />
-                    <div onPointerDown={e => handleResizeStart('top', e)} className="absolute touch-none cursor-ns-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ top: `${oT}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 44, height: 14 }} />
-                    <div onPointerDown={e => handleResizeStart('bottom', e)} className="absolute touch-none cursor-ns-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ top: `${oB}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 44, height: 14 }} />
+                    <div onPointerDown={e => handleResizeStart('left', e)} className="absolute touch-none cursor-ew-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ left: `${oL}%`, top: `${cyp}%`, transform: 'translate(-50%, -50%)', width: 14, height: 44 }} />
+                    <div onPointerDown={e => handleResizeStart('right', e)} className="absolute touch-none cursor-ew-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ left: `${oRr}%`, top: `${cyp}%`, transform: 'translate(-50%, -50%)', width: 14, height: 44 }} />
+                    <div onPointerDown={e => handleResizeStart('top', e)} className="absolute touch-none cursor-ns-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ top: `${oT}%`, left: `${cxp}%`, transform: 'translate(-50%, -50%)', width: 44, height: 14 }} />
+                    <div onPointerDown={e => handleResizeStart('bottom', e)} className="absolute touch-none cursor-ns-resize bg-blue-500/40 hover:bg-blue-500/80 rounded-full z-[1000]" style={{ top: `${oB}%`, left: `${cxp}%`, transform: 'translate(-50%, -50%)', width: 44, height: 14 }} />
                     <div onPointerDown={e => handleResizeStart('tl', e)} className="absolute touch-none cursor-nwse-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-[1000]" style={{ left: `${oL}%`, top: `${oT}%`, transform: 'translate(-50%, -50%)', width: 16, height: 16 }} />
                     <div onPointerDown={e => handleResizeStart('tr', e)} className="absolute touch-none cursor-nesw-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-[1000]" style={{ left: `${oRr}%`, top: `${oT}%`, transform: 'translate(-50%, -50%)', width: 16, height: 16 }} />
                     <div onPointerDown={e => handleResizeStart('bl', e)} className="absolute touch-none cursor-nesw-resize bg-blue-600/50 hover:bg-blue-600 rounded-full z-[1000]" style={{ left: `${oL}%`, top: `${oB}%`, transform: 'translate(-50%, -50%)', width: 16, height: 16 }} />
@@ -1270,10 +1525,10 @@ export default function StampDesignerPage() {
                     {/* Inner handles (orange) */}
                     {showInner && (
                       <>
-                        <div onPointerDown={e => handleResizeStart('i-left', e)} className="absolute touch-none cursor-ew-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ left: `${iL}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 14, height: 36 }} />
-                        <div onPointerDown={e => handleResizeStart('i-right', e)} className="absolute touch-none cursor-ew-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ left: `${iRr}%`, top: '50%', transform: 'translate(-50%, -50%)', width: 14, height: 36 }} />
-                        <div onPointerDown={e => handleResizeStart('i-top', e)} className="absolute touch-none cursor-ns-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ top: `${iT}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 36, height: 14 }} />
-                        <div onPointerDown={e => handleResizeStart('i-bottom', e)} className="absolute touch-none cursor-ns-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ top: `${iB}%`, left: '50%', transform: 'translate(-50%, -50%)', width: 36, height: 14 }} />
+                        <div onPointerDown={e => handleResizeStart('i-left', e)} className="absolute touch-none cursor-ew-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ left: `${iL}%`, top: `${cyp}%`, transform: 'translate(-50%, -50%)', width: 14, height: 36 }} />
+                        <div onPointerDown={e => handleResizeStart('i-right', e)} className="absolute touch-none cursor-ew-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ left: `${iRr}%`, top: `${cyp}%`, transform: 'translate(-50%, -50%)', width: 14, height: 36 }} />
+                        <div onPointerDown={e => handleResizeStart('i-top', e)} className="absolute touch-none cursor-ns-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ top: `${iT}%`, left: `${cxp}%`, transform: 'translate(-50%, -50%)', width: 36, height: 14 }} />
+                        <div onPointerDown={e => handleResizeStart('i-bottom', e)} className="absolute touch-none cursor-ns-resize bg-orange-500/40 hover:bg-orange-500/80 rounded-full z-[1000]" style={{ top: `${iB}%`, left: `${cxp}%`, transform: 'translate(-50%, -50%)', width: 36, height: 14 }} />
                         <div onPointerDown={e => handleResizeStart('i-tl', e)} className="absolute touch-none cursor-nwse-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-[1000]" style={{ left: `${iL}%`, top: `${iT}%`, transform: 'translate(-50%, -50%)', width: 14, height: 14 }} />
                         <div onPointerDown={e => handleResizeStart('i-tr', e)} className="absolute touch-none cursor-nesw-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-[1000]" style={{ left: `${iRr}%`, top: `${iT}%`, transform: 'translate(-50%, -50%)', width: 14, height: 14 }} />
                         <div onPointerDown={e => handleResizeStart('i-bl', e)} className="absolute touch-none cursor-nesw-resize bg-orange-600/50 hover:bg-orange-600 rounded-full z-[1000]" style={{ left: `${iL}%`, top: `${iB}%`, transform: 'translate(-50%, -50%)', width: 14, height: 14 }} />
@@ -1300,10 +1555,10 @@ export default function StampDesignerPage() {
                   title="Zoom out"
                 >－</button>
                 <button
-                  onClick={() => setZoom(1)}
+                  onClick={() => setZoom(0.8)}
                   className="w-8 h-8 mt-1 rounded-lg text-[10px] text-gray-600 hover:bg-blue-50 hover:text-blue-700"
-                  title="Reset zoom to fit"
-                >1:1</button>
+                  title="Reset zoom"
+                >Fit</button>
                 <div className="flex-1 min-h-2" />
                 <span className="w-7 h-24 flex items-center justify-center text-[9px] text-gray-400 [writing-mode:vertical-rl]">scroll · Ctrl+wheel to zoom</span>
               </div>
